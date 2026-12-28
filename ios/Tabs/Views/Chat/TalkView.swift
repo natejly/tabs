@@ -272,6 +272,7 @@ struct TalkView: View {
         flushCurrent()
         feed.expecting = false
         hands.send(.botBusy(false))
+        if !feed.heard, TalkReply.onlyReacted(state.entries[agentId] ?? []) { hands.speak("Okay.") } // a reaction cannot be heard: a spoken "thanks" must not meet silence
     }
 
     /// Approvals on screen pause the call (the machine will not send while one is open) and say so once.
@@ -504,13 +505,15 @@ final class ReplyFeed {
     var currentId: String?
     var expecting = false
     var sawBusy = false
+    /// Words of this turn's reply have come in.
+    private(set) var heard = false
     private(set) var gen = 0
     private var sent = 0
     private var spoken = SpokenFeed()
 
     func begin(baseline: Set<String>, gen: Int) {
         self.baseline = baseline; self.gen = gen; currentId = nil; sent = 0; spoken = SpokenFeed()
-        expecting = true; sawBusy = false
+        expecting = true; sawBusy = false; heard = false
     }
     func start(_ id: String) { currentId = id; sent = 0; spoken = SpokenFeed(); }
     /// Sentences newly complete in `text` (the whole reply so far).
@@ -518,6 +521,7 @@ final class ReplyFeed {
         if text.count < sent { sent = 0; spoken = SpokenFeed() }
         let new = String(text.dropFirst(sent))
         sent = text.count
+        if !new.isEmpty { heard = true }
         return new.isEmpty ? [] : spoken.push(new)
     }
     func finish() -> SpokenTail {

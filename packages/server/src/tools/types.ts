@@ -41,15 +41,19 @@ export interface TurnState {
   why?: string
   /** Set by `reply_to`: the entry this turn's remaining text replies to (default: the message the turn answers). */
   replyTo?: string
-  /** The owner message this turn answers (`react` defaults to it). */
+  /** The owner message this turn answers. */
   messageId?: string
   /**
    * Ids of the owner's messages this turn has read so far, in the order it read them: the one it answers, others that waited and run with it, and each one sent into it (the loop adds
    * to it). A message that a side turn answers is in that turn's list only. A hidden one (a reaction) has no transcript entry. A turn resumed after a restart starts with none.
    */
   read?: readonly string[]
+  /** How many of `read` already had a finished reply when the owner sent the rest into this turn: only the later ones still wait for an answer. */
+  answered?: number
   /** Which of this turn's model replies the calls running now are from (0: the first). Calls of one reply were written together, before the Bot had read what any of them returned. */
   round?: number
+  /** The calls of the model reply being run now, in its order (`def`: undefined for a server-side or unknown tool), so a tool can tell what runs beside it. */
+  batch?: readonly { id: string; name: string; def?: ToolDef }[]
   /** Unattended runs: what the run was started to do, who wrote it, and whether the transcript's owner messages are its context (see ConversationOpts). */
   task?: string
   taskAuthor?: 'owner' | 'bot'
@@ -143,10 +147,20 @@ export interface ToolDef {
   whenNot?: string
   /** Owning plugin id for a per-run `extraTools` tool (it is in no manifest). */
   plugin?: string
-  /** A successful call ends the turn right away: no further model round (`pass`). */
-  endsTurn?: boolean
+  /**
+   * A successful call ends the turn right away: no further model round (`pass`). A function decides per call, from what the model reads of its output; `failed` = another call
+   * of the same model reply failed, so there is something left to say. It does not end a turn whose own words announce work that is still to be done.
+   */
+  endsTurn?: boolean | ((output: string, failed: boolean) => boolean)
   /** This call's output means the next move is the owner's (a question card is up), so an empty reply right after it is correct, not a missed reply. */
   awaitsOwner?: (output: string) => boolean
+  /** This call's output leaves nothing to say, so an empty reply right after it is correct too, unless another call of the same reply failed. Unlike `awaitsOwner` nothing is asked of the owner: a reply that then only announces work is still held to it. */
+  quietAfter?: (output: string) => boolean
+  /**
+   * Words of the same model reply that a call of this tool stands in for. Asked with the text so far while it streams: true holds the block back from the chat (the call may still follow).
+   * When the finished reply has the call, blocks it returns true for are never shown; without the call they show as usual. Asked for every delta, so check the text first; a throw is false.
+   */
+  takesBack?(text: string, c: { ctx: Ctx; t: Target; turn: TurnState }): boolean
   /** The result is a text that code may change and write back (a file, a canvas). When it is too long to give to a script whole, the call fails and says this (how to read less) instead of leaving out the middle. */
   noCut?: string
   /** Images this tool attaches are documents the model reads across rounds, not stale screenshots: the current turn keeps the latest dozen. */

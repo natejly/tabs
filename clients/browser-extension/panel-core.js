@@ -52,6 +52,9 @@ export function approvalActions(b, bot = '') {
 const TONE = { approved: 'ok', auto_approved: 'ok', denied: 'bad', auto_blocked: 'bad' };
 const RESOLVED = { approved: 'Approved', auto_approved: 'Approved automatically', denied: 'Denied', auto_blocked: 'Blocked', expired: 'Expired', skipped: 'Skipped' };
 
+/** The emoji on a message, each once. A Bot's reaction can be its whole reply, so a message must show it. */
+const reactionsOf = (b) => [...new Set((b.reactions || []).map((r) => r.emoji))];
+
 /** Transcript entries -> rows the panel draws. Thinking, tool noise and unknown kinds collapse or drop. */
 export function toRows(entries, bot = '', now = Date.now()) {
   const rows = [];
@@ -59,12 +62,12 @@ export function toRows(entries, bot = '', now = Date.now()) {
     const b = e.body;
     switch (b.kind) {
       case 'user_message':
-        rows.push({ id: e.entryId, type: 'user', plain: !!b.plain, text: stripInjected(b.text || '') || (b.images?.length && !b.attachments?.length ? '(attachment)' : ''), files: (b.attachments || []).map((a) => ({ id: a.id, name: short(a.name, 60), label: attachmentLabel(a), office: OFFICE.has(a.kind) })) });
+        rows.push({ id: e.entryId, type: 'user', plain: !!b.plain, text: stripInjected(b.text || '') || (b.images?.length && !b.attachments?.length ? '(attachment)' : ''), files: (b.attachments || []).map((a) => ({ id: a.id, name: short(a.name, 60), label: attachmentLabel(a), office: OFFICE.has(a.kind) })), reactions: reactionsOf(b) });
         break;
       case 'assistant_text':
         if (b.held) break; // held proactive messages aren't shown until released
         { const text = stripInjected(b.text); if (b.streaming && !text.trim()) break; // an empty bubble would sit above the status line
-          rows.push({ id: e.entryId, type: 'agent', text, plain: !!b.plain, streaming: !!b.streaming, tag: b.tag }); }
+          rows.push({ id: e.entryId, type: 'agent', text, plain: !!b.plain, streaming: !!b.streaming, tag: b.tag, reactions: reactionsOf(b) }); }
         break;
       case 'tool_call':
         // Simple mode (desktop Chat.tsx): a running or finished step is the status line's job, so only a failed one stays as a row.

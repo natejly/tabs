@@ -3,6 +3,7 @@ import type { Entry } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { raceAbort } from '../../decisions.js'
 import { log } from '../../log.js'
+import { isBareAck } from '../../ack.js'
 import { fallbackLabel, scrub } from '../activity/narrator.js'
 
 export const TIMEOUT_MS = 2500
@@ -33,7 +34,7 @@ export function cleanAck(raw: unknown): string | undefined {
 /** Fire-and-forget from `onSteer`: one cheap call, posted only if the steered turn is still running. Resolves when done (tests await it). */
 export async function ack(ctx: Ctx, t: { agentId: string; sessionId: string; since: number; messageId?: string; text?: string }, timeoutMs = TIMEOUT_MS): Promise<void> {
   const agent = ctx.agents.get(t.agentId)
-  if (!agent || !t.text?.trim()) return
+  if (!agent || !t.text?.trim() || isBareAck(t.text, agent.name)) return // a "thanks" needs no "Got it"
   let timer: NodeJS.Timeout | undefined
   try {
     const user = buildUser(t.text, activityNote(afterFresh(ctx.tx.page(t.agentId, undefined, 30, t.sessionId)), t.since))
@@ -42,6 +43,8 @@ export async function ack(ctx: Ctx, t: { agentId: string; sessionId: string; sin
     const r = await raceAbort(ctx.claude.review({ model: ctx.settings.lowModel(agent), system: SYSTEM, user: ctx.vault?.scrubAll?.(user) ?? user, schema: SCHEMA, agentId: t.agentId, sessionId: t.sessionId, source: 'steer_ack', signal: ac.signal }), ac.signal) as { ack?: unknown }
     const text = cleanAck(r?.ack)
     if (!text || ctx.agents.get(t.agentId)?.status === 'idle') return // late: the final answer already landed
+    const asked = t.messageId ? ctx.tx.get(t.messageId)?.body : undefined
+    if (asked?.kind === 'user_message' && asked.reactions?.some((r) => r.by === 'bot')) return // already answered with a reaction: words would come on top
     ctx.tx.add(t.agentId, t.sessionId, { kind: 'assistant_text', text, streaming: false, replyTo: t.messageId, ack: true })
   } catch (e) {
     log.debug('steerack', `[steerack] skipped: ${e instanceof Error ? e.message : 'error'}`)

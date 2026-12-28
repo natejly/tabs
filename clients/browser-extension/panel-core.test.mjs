@@ -251,6 +251,15 @@ test('toRows: attachments become chips with kind and size or pages, not "(attach
   assert.equal(im.text, '(attachment)');
 });
 
+test('toRows: a reaction shows on its message, since it can be the whole reply; a finished react step does not', () => {
+  const rows = toRows([
+    e('1', 1, 5, { kind: 'user_message', text: 'thanks', reactions: [{ emoji: '👍', by: 'bot', at: 1 }, { emoji: '👍', by: 'owner', at: 2 }, { emoji: '🎉', by: 'bot', at: 3 }] }),
+    e('2', 2, 2, { kind: 'tool_call', name: 'react', input: { emoji: '👍' }, status: 'done' }),
+    e('3', 3, 3, text('Hello.', false)),
+  ]);
+  assert.deepEqual(rows.map((r) => [r.type, r.reactions]), [['user', ['👍', '🎉']], ['agent', []]]);
+});
+
 test('closeReason says plainly when another browser is connected', () => {
   assert.equal(closeReason({ code: 4002, reason: 'x' }), 'Another browser is connected');
 });

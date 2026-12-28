@@ -21,7 +21,7 @@ import { LOCAL_SEARCH_NAME } from '../../toolsearch.js'
 const TOOL_LINE = /^- ([\w.-]+):/gm
 const HIT_LINE = /^\[([^\]]+)\] (\w+) · (.*?)(?: · ~|$)/gm
 import { askOwner, closeOnTypedReply, coreWidgets, skipCards, submitPlan, widgetRoutes } from './widgets.js'
-import { dropEmojiEcho, reactTools } from './react.js'
+import { dropEmojiEcho, reactTools, settleReactions } from './react.js'
 import { skillRoutes } from './skillroutes.js'
 
 const PLAN_NOTE = `[Plan mode is on. You are read-only until the owner taps Build: only read tools, ask_owner and submit_plan work, anything else is refused.
@@ -43,6 +43,7 @@ const core: PluginManifest = {
   outbound: [],
   connectPrompt: offerConnect,
   turnDone: (ctx, e) => { if (e.source === 'user') dropEmojiEcho(ctx, e.agentId, e.messageId) }, // a later-round "👍" after react
+  runEvent: (ctx, e) => settleReactions(ctx, e.sessionId), // not in turnDone: a stopped or resumed turn has none
   defaultEnabled: true,
   guide: CORE_GUIDE,
   // Each step on its own: one that fails (a skill over its size limit) must not cost the others. The first error is still the start's to log.

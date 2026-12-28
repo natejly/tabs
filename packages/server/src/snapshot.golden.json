@@ -502,7 +502,7 @@
       },
       {
         "name": "react",
-        "description": "React to one of the owner's messages with an emoji. When their message only acknowledges (thanks, ok, 👍), react instead of replying: a reaction is a complete reply, so send no text with it. Alongside a reply, do it sparingly, never on every message.",
+        "description": "React to an owner message that needs nothing done or said (thanks, ok, 👍). The reaction is the whole reply: it ends your turn, shows no text, and you never write about it. If they asked for something, do it and answer in words, without a reaction.",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -524,7 +524,7 @@
             },
             "message_id": {
               "type": "string",
-              "description": "An earlier owner message, by the id in its <msg> tag (default: the one this turn answers)"
+              "description": "An earlier owner message, by the id in its <msg> tag (default: the newest)"
             }
           },
           "required": [
@@ -1397,7 +1397,7 @@
       },
       {
         "name": "react",
-        "description": "React to one of the owner's messages with an emoji. When their message only acknowledges (thanks, ok, 👍), react instead of replying: a reaction is a complete reply, so send no text with it. Alongside a reply, do it sparingly, never on every message.",
+        "description": "React to an owner message that needs nothing done or said (thanks, ok, 👍). The reaction is the whole reply: it ends your turn, shows no text, and you never write about it. If they asked for something, do it and answer in words, without a reaction.",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -1419,7 +1419,7 @@
             },
             "message_id": {
               "type": "string",
-              "description": "An earlier owner message, by the id in its <msg> tag (default: the one this turn answers)"
+              "description": "An earlier owner message, by the id in its <msg> tag (default: the newest)"
             }
           },
           "required": [

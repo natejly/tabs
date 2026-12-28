@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, test } from 'node:test'
 import type { ReviewRequest } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
-import { FakeClaude, makeCtx, text } from '../../testutil.js'
+import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import type { Target, TurnState } from '../../tools/types.js'
 import { clearErrors, repeatedErrors } from '../../errors.js'
 import { mem, OWNER } from '../optmem/optmem.js'
@@ -141,6 +141,19 @@ test('capture and decide failures reach the repeat counter that feeds Health', a
   } finally { cleanup() }
 })
 
+test('a turn the Bot answered with only a reaction still gives its facts', async () => {
+  const claude = new FakeClaude([[toolUse('r1', 'react', { emoji: '🎉' })], [text('')]], reviewer(['Lives in Berlin']))
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'u1', 'I moved to Berlin last week.')
+    await ctx.loop.idle(main.id)
+    await landed(ctx, main.id, 1)
+    assert.deepEqual(await ownerLines(ctx, main.id), ['Lives in Berlin'])
+    assert.ok(!ctx.tx.page(main.id).some((e) => e.body.kind === 'assistant_text'))
+  } finally { cleanup() }
+})
+
 describe('catch-up', { concurrency: 1 }, () => {
   // Hermetic: TABS_FAKE_PROVIDER=1 (set by e2e and integration runners) makes catchUpAll return 0 (offline.ts), which is not what these tests measure.
   let fakeProvider: string | undefined
@@ -199,6 +212,19 @@ describe('catch-up', { concurrency: 1 }, () => {
       assert.equal(await catchUpAll(ctx, { gapMs: 0 }), 1)
       assert.equal(await catchUpAll(ctx, { gapMs: 0 }), 0)
       assert.equal(captures(claude), 2)
+      assert.deepEqual((await ownerLines(ctx, agent.id)).sort(), ['city is Denver', 'sister is Ada'])
+    } finally { cleanup() }
+  })
+
+  test('boot catch-up takes a reaction for a finished reply; a message with neither waits', async () => {
+    const { ctx, agent, turn, end, cleanup } = setup()
+    try {
+      turn('a', 'My sister is Ada.')
+      await end('a')
+      const said = (id: string, t: string, reactions?: { emoji: '👍'; by: 'bot'; at: number }[]) => ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: t, initiator: 'user', ...(reactions ? { reactions } : {}) }, undefined, id)
+      said('b', 'My city is Denver.', [{ emoji: '👍', by: 'bot', at: 1 }])
+      said('c', 'My job is Chef.')
+      assert.equal(await catchUpAll(ctx, { gapMs: 0 }), 1)
       assert.deepEqual((await ownerLines(ctx, agent.id)).sort(), ['city is Denver', 'sister is Ada'])
     } finally { cleanup() }
   })

@@ -12,7 +12,7 @@ import { log } from '../../log.js'
 import { ProviderError, safeJson, StreamStall } from '../../providers/wire.js'
 import type { Tokens } from '../../usage.js'
 import { NATIVE_PDF_BYTES } from '../../uploads/limits.js'
-import { PAGE_KEEP } from '../../transcript.js'
+import { EMPTY_REPLY, PAGE_KEEP, TURN_DONE } from '../../transcript.js'
 import { PlanStop } from '../chatgpt/pay.js'
 import { assertSafeArgs } from '../claude-code/interactive.js'
 import { childEnv } from '../claude-code/term.js'
@@ -135,7 +135,7 @@ export function fp(msgs: Msg[]): string {
   for (const m of msgs) {
     h.update(`\n${m.role}`)
     for (const b of blocksOf(m)) {
-      if (isMark(b) || isNudge(b)) continue
+      if (isMark(b) || isNudge(b) || isBlank(b)) continue
       if (b.type === 'text') h.update(`\nt:${b.text.length}:${b.text}`)
       else if (b.type === 'tool_use') h.update(`\nu:${b.id}:${b.name}`)
       else if (b.type === 'tool_result') h.update(`\nr:${b.tool_use_id}`)
@@ -146,6 +146,10 @@ export function fp(msgs: Msg[]): string {
 
 /** The context tree tags every message it shows the model with `<m id="mN"/>`; that tag is not part of what was said. */
 export const isMark = (b: any): boolean => b.type === 'text' && /^<m id="[^"]*"\/>$/.test(b.text)
+/** The loop's stand-in for a reply that had no words; the CLI's own copy of it is empty. */
+const isBlank = (b: any): boolean => b.type === 'text' && (b.text === TURN_DONE || b.text === EMPTY_REPLY)
+/** Goes between the result of the call that ended the last turn and the message that starts the next one. */
+const NEXT_MESSAGE = '(That call ended your turn. The next message in this chat:)'
 /** The ctxtree fold reminder (see ctxtree NUDGE_TAG); not part of what was said. */
 export const isNudge = (b: any): boolean => b.type === 'text' && typeof b.text === 'string' && b.text.startsWith('<ctx-nudge/>')
 export const resultText = (b: any): string => (typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((x: any) => (x.type === 'text' ? x.text : x.type === 'image' ? '[image]' : '')).join('\n') : '')
@@ -635,8 +639,12 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     const msgs = req.messages
     let i = msgs.length
     while (i > 0 && msgs[i - 1]!.role === 'user') i--
-    const before = msgs.slice(0, i)
-    const tail = msgs.slice(i).flatMap(blocksOf)
+    let before = msgs.slice(0, i)
+    let tail = msgs.slice(i).flatMap(blocksOf)
+    // A tool ended the last turn (`TURN_DONE`): its results are in the history, but the CLI still waits for them. They go out now with the new message behind them, so its session lives on. A document cannot ride on a result.
+    const ended = !!s && i > 1 && blocksOf(msgs[i - 1]!).every((b) => isMark(b) || (b.type === 'text' && b.text === TURN_DONE)) && tail.every((b) => b.type === 'text' || b.type === 'image')
+      && outstanding(s).length > 0 && s.fp === fp(msgs.slice(0, i - 2)) && outstanding(s).every((id) => blocksOf(msgs[i - 2]!).some((b) => b.type === 'tool_result' && b.tool_use_id === id))
+    if (ended) { before = msgs.slice(0, i - 2); tail = [...blocksOf(msgs[i - 2]!), { type: 'text', text: NEXT_MESSAGE }, ...tail] }
     const results = tail.filter((b) => b.type === 'tool_result')
     const others = tail.filter((b) => b.type !== 'tool_result')
     const ids = results.map((r) => String(r.tool_use_id))
@@ -692,7 +700,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
         // steers and the final-round note ride on the last result
         results.forEach((r, n) => {
           const id = String(r.tool_use_id)
-          const mc = toMcp(r, n === results.length - 1 ? others.filter((b) => !isMark(b)) : [])
+          const mc = toMcp(r, n === results.length - 1 ? [...(ended ? vol : []), ...others.filter((b) => !isMark(b))] : [])
           live.emitted.get(id)!.delivered = true
           const parked = live.parked.get(id)
           if (parked) parked(mc); else live.results.set(id, mc)

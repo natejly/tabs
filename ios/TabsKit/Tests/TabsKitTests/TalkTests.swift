@@ -82,3 +82,16 @@ final class GoodbyeTests: XCTestCase {
         XCTAssertFalse(TalkReply.isGoodbye(""))
     }
 }
+
+final class OnlyReactedTests: XCTestCase {
+    func testNewestOwnerMessageWithABotReaction() {
+        let said = { (id: String, seq: Int, by: String?) in
+            Entry(seq: seq, entryId: id, agentId: "a", body: .userMessage(UserMessageBody(text: "thanks", initiator: "user", reactions: by.map { [Reaction(emoji: "👍", by: $0)] })))
+        }
+        let reply = Entry(seq: 2, entryId: "r", agentId: "a", body: .assistantText(AssistantTextBody(text: "Hello.")))
+        XCTAssertTrue(TalkReply.onlyReacted([reply, said("m", 3, "bot")]))
+        XCTAssertFalse(TalkReply.onlyReacted([said("m", 1, "bot"), reply, said("n", 3, nil)]))
+        XCTAssertFalse(TalkReply.onlyReacted([said("m", 1, "owner")]))
+        XCTAssertFalse(TalkReply.onlyReacted([]))
+    }
+}
