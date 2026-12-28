@@ -76,13 +76,17 @@ export function shiftSigns(ids: readonly string[], from: string, slot: number): 
   return out
 }
 
-/** Live displacement while a tab is dragged along the strip. Reduced motion shows the drop line only. */
-export function previewShift(root: HTMLElement, signs: ReadonlyMap<string, -1 | 1>, w: number): void {
+/** Live displacement while a tab is dragged along the strip. `bands`: the ends of each group's band (lib/tabGroups.ts bandShift; browserstrip.css draws them). Reduced motion shows the drop line only. */
+export function previewShift(root: HTMLElement, signs: ReadonlyMap<string, -1 | 1>, w: number, bands: ReadonlyMap<string, { left: number; right: number }>): void {
   if (reduceMotion()) return
   root.dataset.liveDrag = ''
   for (const t of root.querySelectorAll<HTMLElement>('.bs-tab[data-tab-id]')) {
     const s = signs.get(t.dataset.tabId!)
     t.style.transform = s ? `translateX(${s * w}px)` : ''
+  }
+  for (const u of root.querySelectorAll<HTMLElement>('.bs-ug')) {
+    const b = bands.get(u.dataset.gid ?? '')
+    u.style.setProperty('--slide-l', `${(b?.left ?? 0) * w}px`); u.style.setProperty('--slide-r', `${(b?.right ?? 0) * w}px`)
   }
 }
 
@@ -90,6 +94,7 @@ export function previewShift(root: HTMLElement, signs: ReadonlyMap<string, -1 | 
 export function clearShift(root: HTMLElement): void {
   delete root.dataset.liveDrag
   for (const t of root.querySelectorAll<HTMLElement>('.bs-tab[data-tab-id]')) { t.style.transition = 'none'; t.style.transform = ''; void t.offsetWidth; t.style.transition = '' }
+  for (const u of root.querySelectorAll<HTMLElement>('.bs-ug')) { u.style.removeProperty('--slide-l'); u.style.removeProperty('--slide-r') }
 }
 
 /** A closing tab fades and shrinks where it stood while its neighbours slide in. */
