@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { ToolInputEvent } from '@boathouse/protocol'
+import type { ToolInputEvent } from '@tabs/protocol'
 import { liveUi } from '../renderer/src/plugins/genui/logic'
 import { liveReduce, registerLiveTool, type Live } from '../renderer/src/lib/liveTools'
 

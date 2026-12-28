@@ -65,8 +65,8 @@ export function tailscaleIp(exec: (cmd: string, args: string[]) => string = (c, 
 export function readToken(dataRoot: string): string {
   const f = path.join(dataRoot, 'server.json')
   let t: unknown
-  try { t = JSON.parse(fs.readFileSync(f, 'utf8')).token } catch { throw new Fail(`No owner token in ${f}. Start the server once on this box (it creates it), or set BOATHOUSE_DATA_ROOT to the folder it uses.`) }
-  if (typeof t !== 'string' || t.length < 32) throw new Fail(`No owner token in ${f}. Start the server once on this box (it creates it), or set BOATHOUSE_DATA_ROOT to the folder it uses.`)
+  try { t = JSON.parse(fs.readFileSync(f, 'utf8')).token } catch { throw new Fail(`No owner token in ${f}. Start the server once on this box (it creates it), or set TABS_DATA_ROOT to the folder it uses.`) }
+  if (typeof t !== 'string' || t.length < 32) throw new Fail(`No owner token in ${f}. Start the server once on this box (it creates it), or set TABS_DATA_ROOT to the folder it uses.`)
   return t
 }
 
@@ -99,7 +99,7 @@ export async function ownsDataRoot(o: Pick<Opts, 'port' | 'dataRoot'>, base: str
   const p = await ownServerProof(base, o.dataRoot, d.fetch)
   if (p === 'proved') return
   if (p === 'down') throw new Fail(`Can't reach the server on 127.0.0.1:${o.port}. Start it on this box first (and pass --port if it is not on ${o.port}). Nothing was sent.`)
-  throw new Fail(`The server on 127.0.0.1:${o.port} ${p === 'unknown' ? 'did not prove that it uses' : 'is not the one that uses'} the data folder ${o.dataRoot}, so nothing was sent. ${p === 'unknown' ? 'It may be an older version: restart it, then try again.' : 'Pass the right --port, or set BOATHOUSE_DATA_ROOT to the folder that server uses.'}`)
+  throw new Fail(`The server on 127.0.0.1:${o.port} ${p === 'unknown' ? 'did not prove that it uses' : 'is not the one that uses'} the data folder ${o.dataRoot}, so nothing was sent. ${p === 'unknown' ? 'It may be an older version: restart it, then try again.' : 'Pass the right --port, or set TABS_DATA_ROOT to the folder that server uses.'}`)
 }
 
 /** A link as a QR code for the terminal, with the white border a phone needs to find it whatever the terminal's colours. */
@@ -127,7 +127,7 @@ export async function mint(o: Opts, d: Deps = real): Promise<string[]> {
       throw new Fail(`Can't reach the server on 127.0.0.1:${o.port}. Start it on this box first (and pass --port if it is not on ${o.port}).`)
     }
     const j = (await r.json().catch(() => null)) as (T & { error?: string }) | null
-    if (r.status === 401) throw new Fail(`The server refused the owner token in ${path.join(o.dataRoot, 'server.json')}. Is BOATHOUSE_DATA_ROOT the folder the running server uses?`)
+    if (r.status === 401) throw new Fail(`The server refused the owner token in ${path.join(o.dataRoot, 'server.json')}. Is TABS_DATA_ROOT the folder the running server uses?`)
     if (!r.ok || !j) throw new Fail(`The server said no (${r.status})${j?.error ? `: ${String(j.error).slice(0, 200)}` : ''}.`)
     return j
   }
@@ -160,13 +160,14 @@ export async function mint(o: Opts, d: Deps = real): Promise<string[]> {
     ] : [
       'In Tabs on the other computer, open or paste this link (Settings > Serving > Pair another computer), or type the address and code there:',
       `  ${link}`,
-      `Or in a terminal there, no app needed: bin/boathouse-daemon join ${address} ${code.code}`,
+      `Or in a terminal there, no app needed: bin/tabs-daemon join ${address} ${code.code}`,
     ]),
     '',
   ]
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+const isMain = (): boolean => { try { return !!process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href } catch { return false } } // realpath: a server runs it through a link, /opt/tabs/current
+if (isMain()) {
   loadEnvFiles() // the server's own .env may set PORT or the data root
   const o = parseArgs(process.argv.slice(2))
   if ('error' in o) { console.error(o.error); process.exit(2) }

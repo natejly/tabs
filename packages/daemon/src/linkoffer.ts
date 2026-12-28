@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
-import { serverAt } from '@boathouse/protocol/dataroot'
-import { ownServerProof } from '@boathouse/protocol/proof'
+import { serverAt } from '@tabs/protocol/datalock'
+import { ownServerProof } from '@tabs/protocol/proof'
 import { serverKey } from './servers.js'
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])

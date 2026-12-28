@@ -1,4 +1,4 @@
-import type { CodeGoal } from '@boathouse/protocol'
+import type { CodeGoal } from '@tabs/protocol'
 import type { Rec } from './store.js'
 
 /** Goal text as plain words: bidi and zero-width marks, controls and runs of space are gone, at most 1000 characters. Empty means no goal. */

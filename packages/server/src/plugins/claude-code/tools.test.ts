@@ -4,13 +4,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { CodeEvent, CodeSession, Initiator } from '@boathouse/protocol'
+import type { CodeEvent, CodeSession, Initiator } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { appRows } from '../../apps.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
-import { done, Gate, init, installFake, newRec, say } from './fakesdk.js'
+import { done, fakeCodex, Gate, init, installFake, newRec, say } from './fakesdk.js'
 import { mem } from './memory.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { create, liveRec, stop } from './runner.js'
@@ -687,10 +687,13 @@ t('prepare maps the owner\'s words: effort and model words resolve, an unknown w
   assert.deepEqual([u.engine, u.model, u.effort], ['claude-code', undefined, undefined])
   assert.match(String(u.notes), /engine "banana".*model "zorp-9000".*effort "sideways"|effort "sideways".*model|model "zorp-9000"/s)
   await assert.rejects(prep(x, { action: 'start', repo: 'nope-zzz', prompt: 'fix the flaky login test' }), /Not started: No repo called "nope-zzz"/)
-  assert.equal((await prep(x, { action: 'start', repo: 'r1', prompt: 'add a dark mode toggle', engine: 'use codex', effort: 'go hard', worktree: 'none' })).engine, 'codex')
-  const cx = await prep(x, { action: 'start', repo: 'r1', prompt: 'add a dark mode toggle', engine: 'codex', effort: 'go hard', model: 'opus', worktree: 'none' })
-  assert.deepEqual([cx.effort, cx.model], [undefined, undefined]) // Codex has no effort and its own models
-  assert.match(String(cx.notes), /Codex has no effort setting.*Codex picks its own model/)
+  const undo = fakeCodex()
+  try {
+    assert.equal((await prep(x, { action: 'start', repo: 'r1', prompt: 'add a dark mode toggle', engine: 'use codex', effort: 'go hard', worktree: 'none' })).engine, 'codex')
+    const cx = await prep(x, { action: 'start', repo: 'r1', prompt: 'add a dark mode toggle', engine: 'codex', effort: 'go hard', model: 'opus', worktree: 'none' })
+    assert.deepEqual([cx.effort, cx.model], [undefined, undefined]) // Codex has no effort and its own models
+    assert.match(String(cx.notes), /Codex has no effort setting.*Codex picks its own model/)
+  } finally { undo() }
   registerEngine({ id: 'codex', hint: '', enforcesAsk: true, admit: () => { throw new HttpError(409, 'Codex is not installed.') }, query: (() => { throw new Error('unused') }) as never, isProcess: () => false })
   await assert.rejects(prep(x, { action: 'start', repo: 'r1', prompt: 'fix the flaky login test', engine: 'codex' }), /Not started: Codex is not installed\. Ask the owner whether to use Claude Code instead/) // asked for by name: never swapped silently
   await assert.rejects(prep(x, { action: 'message', prompt: 'x' }), /No session is running|no coding sessions/i) // nothing to talk to

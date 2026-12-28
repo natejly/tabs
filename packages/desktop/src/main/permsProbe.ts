@@ -1,6 +1,6 @@
 import { accessSync, constants } from 'node:fs'
 import { join } from 'node:path'
-import type { PermState } from '@boathouse/protocol'
+import type { PermState } from '@tabs/protocol'
 
 /** Electron's media status string -> our three states ('not-determined' means the prompt has not run yet). */
 export const micState = (platform: string, raw: string): PermState =>

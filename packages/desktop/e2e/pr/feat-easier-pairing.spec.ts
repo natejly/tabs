@@ -115,7 +115,7 @@ test('Pair another computer: one box takes the link, the terminal command or an 
   const dlg = page.getByRole('dialog', { name: 'Pair another computer' })
   const box = dlg.getByLabel('Its address or link'), code = dlg.getByLabel('Pairing code')
 
-  await box.fill('boathouse-daemon join http://100.64.0.6:4000 12345678')
+  await box.fill('tabs-daemon join http://100.64.0.6:4000 12345678')
   await expect(box).toHaveValue('http://100.64.0.6:4000')
   await expect(code).toHaveValue('12345678')
   await code.fill('9221 3017')
@@ -293,7 +293,7 @@ test('a session link from another computer: says which computer could not be ask
   await page.evaluate(() => { (window as unknown as { __away: boolean }).__away = false }) // Studio is back and does not have it either
   await page.getByRole('button', { name: /Retry|Try again/ }).first().click()
   await expect(page.getByText('This session is not here')).toBeVisible()
-  await expect(page.getByText(/Settings > Coding > More > Linked servers/)).toBeVisible()
+  await expect(page.getByText(/Settings > Serving > More > Linked servers/)).toBeVisible()
   await page.screenshot({ path: shotPath('easier-pairing', `${size.width}-${theme}-session-gone.png`) })
   await notHere(page, 'elsewhere1') // the app comes back on this session, also in the tests after this one
   await page.reload() // drops the fetch stub

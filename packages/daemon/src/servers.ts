@@ -2,12 +2,12 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
-import type { CredentialResponse } from '@boathouse/protocol'
-import { isPairableUrl } from '@boathouse/protocol/joinlink'
+import type { CredentialResponse } from '@tabs/protocol'
+import { isPairableUrl } from '@tabs/protocol/joinlink'
 import { describeError } from './errors.js'
 import { writePrivateText } from './state.js'
 
-/** A server this computer joined as a computer (`boathouse-daemon join`): its address and this computer's own device token there. */
+/** A server this computer joined as a computer (`tabs-daemon join`): its address and this computer's own device token there. */
 /** `source: 'desktop'`: handed over by the Tabs app on this computer (its stored device token); the app owns and prunes these entries. `also`: the server's other addresses the app knows; the token goes to one of them only once it proved itself. `was`: addresses taken off it, never connected to; what runs here for it may be filed under one. `id`: the app's own entry for it. */
 export interface ServerEntry { url: string; deviceToken: string; label?: string; source?: 'desktop'; id?: string; also?: string[]; was?: string[] }
 

@@ -1,7 +1,8 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { dataRootId, serverAt } from './dataroot.js'
+import { dataRootId } from './dataroot.js'
+import { serverAt } from './datalock.js'
 // Who answers at an address, asked before a token goes there: an address is only a hint (a number moves to another computer, a port to another program or a tunnel). Node only.
 
 const bare = (url: string): string => url.replace(/\/+$/, '')

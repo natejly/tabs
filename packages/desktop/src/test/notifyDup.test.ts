@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import { CODE_ASK_HOLD_MS, CODE_FOLLOWUP_QUIET_MS, dueNotes, isCodeApproval, quietAfterCode } from '../main/logic'
 
 const approval = (open?: { label: string; kind: string; ref: string }) => ({ entryId: 'e1', agentId: 'a', sessionId: 's', body: { kind: 'approval', status: 'pending', approvalId: 'p1', title: 't', summary: 's', ...(open ? { open } : {}) } }) as unknown as Entry

@@ -2,8 +2,9 @@ import { app, BrowserWindow, clipboard, dialog, shell } from 'electron'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { dataFile, logsDir } from './paths'
-import { redact } from '@boathouse/protocol/redact'
-import { splashText, startupFailureDetail } from './windowLifecycleLogic'
+import { redact, rememberSecret } from '@tabs/protocol/redact'
+import { readLocalToken } from './server'
+import { logTail, redactLog, splashText, startupFailureDetail, startupFailureText } from './windowLifecycleLogic'
 
 const readStep = (): { step: number; of: number } | null => {
   try { const j = JSON.parse(readFileSync(dataFile('upgrade-progress.json'), 'utf8')) as { step?: unknown; of?: unknown }; return typeof j.step === 'number' && typeof j.of === 'number' ? { step: j.step, of: j.of } : null } catch { return null }
@@ -24,16 +25,17 @@ export function showSplashWhenSlow(ready: Promise<unknown>): void {
   void ready.then(done, done)
 }
 
-/** The recovery dialog when the server cannot start: the error with the end of server.log, Open logs, Copy details, Quit. */
+/** The recovery dialog when the server cannot start: the reason the server gave, else the error with the end of server.log. Open logs, Copy details (always with the log), Quit. */
 export async function showStartupFailure(err: unknown): Promise<void> {
   const message = redact(err instanceof Error ? err.message : String(err))
   let log = ''
-  try { log = redact(readFileSync(join(logsDir(), 'server.log'), 'utf8').slice(-4000)) } catch { /* no log yet */ }
-  const detail = startupFailureDetail(message, log)
+  try { log = logTail(readFileSync(join(logsDir(), 'server.log'), 'utf8')) } catch { /* no log yet */ }
+  try { rememberSecret(readLocalToken()) } catch { /* none yet */ } // hidden wherever the log has it
+  const detail = startupFailureText(message, log, Date.now() - process.uptime() * 1000)
   for (;;) {
     const r = await dialog.showMessageBox({ type: 'error', message: 'Tabs could not start its server', detail, buttons: ['Quit', 'Open logs', 'Copy details'], defaultId: 0, cancelId: 0 })
     if (r.response === 1) shell.showItemInFolder(logsDir())
-    else if (r.response === 2) clipboard.writeText(detail)
+    else if (r.response === 2) clipboard.writeText(startupFailureDetail(message, redactLog(log)))
     else return void app.quit()
   }
 }

@@ -1,5 +1,7 @@
-import { resolveDataRoot } from '@boathouse/protocol/dataroot'
+import { resolveDataRoot } from '@tabs/protocol/dataroot'
+import { adoptLegacyEnv } from '@tabs/protocol/envcompat'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -12,13 +14,54 @@ export interface Config {
   claudeSkillsDir: string
   /** Most desktops (running boxes) at once; unset means sized from the machine's memory. */
   maxBoxes?: number
+
+  // For a server that runs with nobody at the computer. All off unless set. Nothing obeys `exec`, `tls`, `tailnetIface` and `standby` yet: what each does is added separately.
+  /** TABS_EXEC=strict: no command that a Bot, a repository or a plugin chose runs without a sandbox. */
+  exec?: 'strict'
+  /** TABS_REQUIRE_DATA=1: a data folder without a server.db stops the start, instead of getting a new, empty one. */
+  requireData?: boolean
+  /** TABS_DB_CORRUPT=stop: a damaged database stops the start, instead of being replaced by its last good copy. It is read through before it is opened for writing, and checked in full before a new version changes it. */
+  dbCorrupt?: 'stop'
+  /** TABS_DRAIN_MS: how long a stop waits for running turns. What arrives meanwhile is kept for the next start, or refused when there is no room for it. */
+  drainMs?: number
+  /** TABS_HOLD_FILE: while this file (a full path) exists, a server that starts migrates and answers health checks but starts no work. It goes on when the file is removed; making the file later changes nothing. */
+  holdFile?: string
+  /** TABS_TLS=1: the tailnet address is served over TLS, with the server's own key. */
+  tls?: boolean
+  /** TABS_TAILNET_IFACE: listen on the address this network interface has now, not on the saved one. */
+  tailnetIface?: string
+  /** TABS_STANDBY=1: only what the owner sends starts work; routines, jobs and triggers do not. */
+  standby?: boolean
 }
 
+/** Unset or empty (`NAME=` in a .env file) is off. Any other value that isn't understood is an error: read as off, a typo would quietly drop a protection. */
+function setting<T>(env: NodeJS.ProcessEnv, name: string, valid: string, read: (v: string) => T | undefined): T | undefined {
+  const v = env[name]
+  if (!v) return undefined
+  const r = read(v)
+  if (r === undefined) throw new Error(`${name} cannot be ${JSON.stringify(v)}, so this server did not start. Set it to ${valid}, or leave it out.`)
+  return r
+}
+const word = <W extends string>(env: NodeJS.ProcessEnv, name: string, w: W): W | undefined => setting(env, name, w, (v) => (v === w ? w : undefined))
+const onOff = (env: NodeJS.ProcessEnv, name: string): boolean | undefined => setting(env, name, '1 for on or 0 for off', (v) => (v === '1' ? true : v === '0' ? false : undefined))
+const TIMER_MAX = 2 ** 31 - 1 // a longer setTimeout fires at once
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, dataRoot?: string): Config {
+  const checked: Partial<Config> = { // before the folder is touched
+    exec: word(env, 'TABS_EXEC', 'strict'),
+    requireData: onOff(env, 'TABS_REQUIRE_DATA'),
+    dbCorrupt: word(env, 'TABS_DB_CORRUPT', 'stop'),
+    drainMs: setting(env, 'TABS_DRAIN_MS', `a whole number of milliseconds up to ${TIMER_MAX}, such as 600000 for 10 minutes`, (v) => (/^\d+$/.test(v) && Number(v) <= TIMER_MAX ? Number(v) : undefined)),
+    holdFile: setting(env, 'TABS_HOLD_FILE', 'the full path of a file, such as /run/tabs/hold', (v) => (path.isAbsolute(v) ? v : undefined)),
+    tls: onOff(env, 'TABS_TLS'),
+    // Not checked against this computer's interfaces: at boot Tailscale may still be starting. The pattern is what Linux allows as a name.
+    tailnetIface: setting(env, 'TABS_TAILNET_IFACE', 'the name of a network interface, such as tailscale0', (v) => (/^[^\s/:]{1,15}$/.test(v) && !net.isIP(v) ? v : undefined)),
+    standby: onOff(env, 'TABS_STANDBY'),
+  }
   const root = dataRoot ?? resolveDataRoot(env)
   fs.mkdirSync(root, { recursive: true, mode: 0o700 })
   fs.chmodSync(root, 0o700)
-  return { dataRoot: root, port: Number(env.PORT ?? 4000), boxImage: env.BOATHOUSE_BOX_IMAGE ?? 'node:20-bookworm', claudeSkillsDir: env.BOATHOUSE_CLAUDE_SKILLS ?? path.join(os.homedir(), '.claude', 'skills'), maxBoxes: /^\d+$/.test(env.BOATHOUSE_MAX_BOXES ?? '') && Number(env.BOATHOUSE_MAX_BOXES) >= 1 ? Number(env.BOATHOUSE_MAX_BOXES) : undefined }
+  return { dataRoot: root, port: Number(env.PORT ?? 4000), boxImage: env.TABS_BOX_IMAGE ?? 'node:20-bookworm', claudeSkillsDir: env.TABS_CLAUDE_SKILLS ?? path.join(os.homedir(), '.claude', 'skills'), maxBoxes: /^\d+$/.test(env.TABS_MAX_BOXES ?? '') && Number(env.TABS_MAX_BOXES) >= 1 ? Number(env.TABS_MAX_BOXES) : undefined, ...checked }
 }
 
 /** .env files checked in order: cwd, repo root, repo's parent folder, then the data root (so a packaged install can be configured there). */
@@ -36,6 +79,7 @@ export function loadEnvFiles(): void {
       /* unreadable .env: ignore */
     }
   }
+  adoptLegacyEnv()
 }
 
 export const apiKey = (env: NodeJS.ProcessEnv = process.env): string | undefined =>

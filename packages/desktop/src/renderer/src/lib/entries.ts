@@ -1,4 +1,4 @@
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 
 /** Merge entries by entryId keeping the highest updatedSeq; result ordered by seq. Does not mutate inputs. */
 export function mergeEntries(current: Entry[], incoming: Entry[]): Entry[] {
@@ -41,7 +41,7 @@ export function unreadWatcher(startedAt: number) {
       const replay = e.updatedSeq <= seen
       seen = Math.max(seen, e.updatedSeq)
       const b = e.body
-      const notable = (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) || b.kind === 'error' || (b.kind === 'approval' && b.status === 'pending')
+      const notable = (b.kind === 'assistant_text' && !b.streaming && !b.held && !b.ack) || (b.kind === 'routine_report' && !b.held) || b.kind === 'error' || (b.kind === 'approval' && b.status === 'pending')
       return notable && !replay && e.createdAt >= startedAt && viewing !== e.agentId
     },
   }

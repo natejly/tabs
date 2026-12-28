@@ -1,4 +1,4 @@
-import type { CodeAgentOption, EngineCommand } from '@boathouse/protocol'
+import type { CodeAgentOption, EngineCommand } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 

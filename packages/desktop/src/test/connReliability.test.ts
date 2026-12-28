@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CodeEvent } from '@boathouse/protocol'
-import { ApiError, ApiTimeoutError, errorFrom, fetchWithTimeout, guardUpload, request, type ReqEnv } from '../renderer/src/lib/net'
+import type { CodeEvent } from '@tabs/protocol'
+import { ApiError, ApiTimeoutError, errorFrom, fetchWithTimeout, guardUpload, limiter, uploadSettleMs, request, type ReqEnv } from '../renderer/src/lib/net'
 import { createStreamController, ES_CONNECTING, ES_OPEN, type ES, type StreamDeps } from '../renderer/src/lib/sseController'
 import { runEventStream } from '../renderer/src/plugins/claude-code/tab/liveEvents'
 
@@ -77,6 +77,26 @@ test('upload with no progress is aborted; progress keeps it alive', async () => 
   const done = guardUpload({ idleMs: 20, capMs: 20, onTimeout: (w: string) => { why.push(w) } })
   done.done(); await wait(50)
   assert.equal(why.length, 2, 'done() disarms both timers')
+})
+
+test('an upload has no total time limit, and the server gets longer to file a bigger one', async () => {
+  const why: string[] = []
+  const g = guardUpload({ idleMs: 40, onTimeout: (w: string) => { why.push(w) } })
+  for (let i = 0; i < 8; i++) { await wait(20); g.progress() }
+  g.progress(200) // the whole body is sent
+  await wait(100)
+  assert.deepEqual(why, [])
+  g.done()
+  assert.ok(uploadSettleMs(10 * 1024 ** 3) > 4 * uploadSettleMs(1))
+})
+
+test('uploads past the limit wait their turn, and a failed one frees its place', async () => {
+  const run = limiter(2)
+  let busy = 0, most = 0
+  const job = (fail: boolean) => run(async () => { most = Math.max(most, ++busy); await wait(5); busy--; if (fail) throw new Error('no'); return 1 })
+  const r = await Promise.allSettled([job(true), job(false), job(true), job(false), job(false)])
+  assert.deepEqual(r.map((x) => x.status), ['rejected', 'fulfilled', 'rejected', 'fulfilled', 'fulfilled'])
+  assert.equal(most, 2)
 })
 
 // ---- stream controller ----

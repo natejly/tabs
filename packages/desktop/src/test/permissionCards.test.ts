@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry, EntryBody } from '@boathouse/protocol'
+import type { Entry, EntryBody } from '@tabs/protocol'
 import { describeTool } from '../renderer/src/components/entries/ToolCard'
 import { summarizeTools } from '../renderer/src/lib/groupEntries'
 

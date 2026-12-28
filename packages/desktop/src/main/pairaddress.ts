@@ -1,5 +1,5 @@
-import { isTailnetIpv4 } from '@boathouse/protocol'
-import { normalizePairUrl } from '@boathouse/protocol/joinlink'
+import { isTailnetIpv4 } from '@tabs/protocol'
+import { normalizePairUrl } from '@tabs/protocol/joinlink'
 // The address half of pairing by hand: what a person types or pastes, to the address the code is sent to. Pure (the Tailscale lookup is injected) so it can be unit-tested.
 
 const EXAMPLE = 'It looks like http://100.101.102.103:4000 or https://name.ts.net.'

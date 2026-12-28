@@ -1,4 +1,4 @@
-import { containBox, keyMsg, pagePoint, type Agent, type PendingApproval } from '@boathouse/protocol'
+import { containBox, keyMsg, pagePoint, type Agent, type PendingApproval } from '@tabs/protocol'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent } from 'react'
 import { useStreamActive, useViewActive } from '../../components/KeepAlive'
 import { api, errText, req } from '../../api'

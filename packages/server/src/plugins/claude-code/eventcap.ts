@@ -1,9 +1,9 @@
-import type { CodeEvent } from '@boathouse/protocol'
+import { codeChecklistCalls, type CodeEvent } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 
 /**
  * A session's log is capped by dropping old tool calls, their output and thinking. Words never go: messages, answers, notes and results stay however long the session gets,
- * and so do plans, questions, failed steps and the call a subagent's rows hang on.
+ * and so do plans, questions, failed steps, the calls the checklist is built from and the call a subagent's rows hang on.
  */
 export const KEEP = 5000
 const RECENT = 1000, EVERY = 500
@@ -18,13 +18,13 @@ export function droppable(evs: CodeEvent[], before: number): number[][] {
     if (e.kind === 'tool_result') { results.set(e.toolUseId, e.seq); if (e.isError) failed.add(e.toolUseId) }
     if ('parent' in e && typeof e.parent === 'string') parents.add(e.parent)
   }
-  const calls = new Set<string>()
+  const calls = new Set<string>(), list = new Set(codeChecklistCalls(evs).map((c) => c.id))
   const out: number[][] = []
   for (const e of evs) {
     if (e.kind === 'tool_use') calls.add(e.id)
     if (e.seq > before) continue
     if (e.kind === 'thinking') out.push([e.seq])
-    else if (e.kind === 'tool_use' && !WORDS.test(e.name) && !failed.has(e.id) && !parents.has(e.id)) out.push([e.seq, ...(results.has(e.id) ? [results.get(e.id)!] : [])])
+    else if (e.kind === 'tool_use' && !WORDS.test(e.name) && !list.has(e.id) && !failed.has(e.id) && !parents.has(e.id)) out.push([e.seq, ...(results.has(e.id) ? [results.get(e.id)!] : [])])
     else if (e.kind === 'tool_result' && !e.isError && !calls.has(e.toolUseId)) out.push([e.seq]) // its call went in an older version's cut
   }
   return out

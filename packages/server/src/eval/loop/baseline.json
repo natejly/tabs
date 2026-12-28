@@ -1,5 +1,5 @@
 {
-  "note": "Written by `pnpm --filter @boathouse/server eval:loop -- --update-baseline`. Scenarios that fail today are recorded as failing on purpose.",
+  "note": "Written by `pnpm --filter @tabs/server eval:loop -- --update-baseline`. Scenarios that fail today are recorded as failing on purpose.",
   "scenarios": {
     "happy_path": {
       "id": "happy_path",

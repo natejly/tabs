@@ -1,4 +1,4 @@
-// Boathouse chat in Chrome's side panel. Talks to the same server transcript and Bot ids as desktop and iOS, so threads match everywhere.
+// Tabs chat in Chrome's side panel. Talks to the same server transcript and Bot ids as desktop and iOS, so threads match everywhere.
 // Looks and navigates like the iOS app: a Bot list, then a chat. Auth is a device token (Settings > Serving > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
 import { parseMarkdown } from './markdown.js';
 import { accentFgOn, activityFor, livePresence, mergeAgent, workingState, skipNeedsConfirm, APPROVAL_WAITING, MODE_LABEL, agentMode, chatUrl, isModeKey, modePatch, nextMode, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, retrying, retryDelay, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
@@ -45,7 +45,7 @@ async function ensurePaired() {
   S.deviceToken = v.deviceToken || '';
   if (S.deviceToken) return true;
   if (!isLocal(S.server)) {
-    banner('Chat in the side panel works with Boathouse on this Mac. For a remote Boathouse, use the Boathouse app; the extension can still send pages (see options).', { action: ['Open options', () => api.runtime.openOptionsPage()] });
+    banner('Chat in the side panel works with Tabs on this Mac. For a remote Tabs, use the Tabs app; the extension can still send pages (see options).', { action: ['Open options', () => api.runtime.openOptionsPage()] });
     return false;
   }
   try {
@@ -209,7 +209,7 @@ const stepLi = (r) => h('li', { className: r.state }, h('span', { className: 'ma
 function drawBrowse() {
   const a = bot(), b = browseNow(), ask = browseApproval(S.pending, S.botId), name = a?.name || 'Your Bot';
   $('tabsLine').textContent = S.tabCount ? `${S.tabCount} tab${S.tabCount > 1 ? 's' : ''}` : '';
-  $('notBrowsing').textContent = `${name} is not using Chrome. Tabs it opens show up here, in the Boathouse tab group.`;
+  $('notBrowsing').textContent = `${name} is not using Chrome. Tabs it opens show up here, in the Tabs tab group.`;
   $('notBrowsing').hidden = b.active;
   $('browseBody').hidden = !b.active;
   const sig = JSON.stringify(b.rows);
@@ -219,7 +219,7 @@ function drawBrowse() {
   if (showAsk) {
     $('askText').replaceChildren(h('strong', { textContent: 'Sending a form always asks. ' }), `${name} wants to: ${ask.summary || ask.title}`);
     $('askYes').hidden = !ask.inline;
-    $('askHint').textContent = ask.inline ? '' : 'This one needs approving in the Boathouse app.';
+    $('askHint').textContent = ask.inline ? '' : 'This one needs approving in the Tabs app.';
     $('askYes').onclick = () => answer(ask, 'allow-once');
     $('askNo').onclick = () => answer(ask, 'deny');
   }
@@ -304,8 +304,8 @@ function fail(e) {
   if (e instanceof AuthError) {
     // Revoked in Settings > Serving (or the server was reset): mint a new chat device and carry on.
     S.deviceToken = '';
-    api.storage.local.remove('deviceToken').then(() => (S.retry++ < 2 ? start() : banner('Boathouse refused this Chrome. Re-pair from Settings > Serving, then reopen the panel.', { bad: true, action: ['Retry', () => { S.retry = 0; start(); }] })));
-  } else banner(isLocal(S.server) ? "Can't reach Boathouse. Is the app running?" : shortError(e.message), { bad: true, action: ['Retry', start] });
+    api.storage.local.remove('deviceToken').then(() => (S.retry++ < 2 ? start() : banner('Tabs refused this Chrome. Re-pair from Settings > Serving, then reopen the panel.', { bad: true, action: ['Retry', () => { S.retry = 0; start(); }] })));
+  } else banner(isLocal(S.server) ? "Can't reach Tabs. Is the app running?" : shortError(e.message), { bad: true, action: ['Retry', start] });
 }
 
 async function connectEvents() {
@@ -443,7 +443,7 @@ function rowEl(r, tone) {
     case 'tool': return h('div', { className: 'note error', textContent: `Couldn't finish: ${r.text}` });
     case 'error': return h('div', { className: 'note error', role: 'alert', textContent: r.text });
     case 'approval': return approvalEl(r);
-    case 'card': return h('div', { className: 'card-row' }, h('span', { className: 'card-title', textContent: r.title }), h('a', { href: chatUrl(S.botId), textContent: 'Open in Boathouse' }));
+    case 'card': return h('div', { className: 'card-row' }, h('span', { className: 'card-title', textContent: r.title }), h('a', { href: chatUrl(S.botId), textContent: 'Open in Tabs' }));
   }
 }
 
@@ -463,7 +463,7 @@ function approvalEl(r) {
       try { await call('POST', `/api/approvals/${encodeURIComponent(r.approvalId)}/resolve`, { resolution: a.resolution, actionHash: r.actionHash }); } catch (e) { err.textContent = shortError(e.message); btns.forEach((b) => (b.disabled = false)); }
     },
   }));
-  const hint = r.stale ? 'This card is out of date. Reopen it in the Boathouse app.' : r.actions.length === 1 ? 'This one needs approving in the Boathouse app (Touch ID or a secret).' : (r.actions.find((a) => a.hint) || {}).hint;
+  const hint = r.stale ? 'This card is out of date. Reopen it in the Tabs app.' : r.actions.length === 1 ? 'This one needs approving in the Tabs app (Touch ID or a secret).' : (r.actions.find((a) => a.hint) || {}).hint;
   return h('div', { className: 'approval pending', role: 'group', ariaLabel: 'Permission request' },
     head(APPROVAL_WAITING),
     r.intent ? h('div', { className: 'intent', textContent: r.intent }) : null,
@@ -537,7 +537,7 @@ async function drawTabChip() {
   b.hidden = !t;
   if (!t) return;
   b.textContent = `${useTab ? 'Using this tab' : 'Not using this tab'} · ${bhTabHost(t.url)}`;
-  b.title = useTab ? 'Boathouse can read and act on this tab. Click to stop.' : 'Click to let Boathouse use this tab.';
+  b.title = useTab ? 'Tabs can read and act on this tab. Click to stop.' : 'Click to let Tabs use this tab.';
   b.setAttribute('aria-pressed', String(useTab));
 }
 $('tabChip').onclick = () => {
@@ -573,7 +573,7 @@ $('text').onkeydown = (e) => {
 $('send').onclick = send;
 $('halt').onclick = () => call('POST', '/api/interrupt', { agentId: S.botId }).catch(fail);
 
-// ---- Chrome sheet: what the popup used to do, plus the Boathouse tab group ----
+// ---- Chrome sheet: what the popup used to do, plus the Tabs tab group ----
 const inSite = (host, sites) => sites.includes(host);
 const say = (t) => ($('msg').textContent = t);
 const OPTIONS_HINT = 'Open options to paste a token for this server.';
@@ -591,7 +591,7 @@ $('on').onchange = async () => {
   try {
     if (!want) await ctl({ type: 'control:disable' });
     else {
-      if (!(await api.permissions.request(BH_CTL_PERMS))) throw new Error('Boathouse needs access to all sites to work in your tabs. Nothing was turned on.');
+      if (!(await api.permissions.request(BH_CTL_PERMS))) throw new Error('Tabs needs access to all sites to work in your tabs. Nothing was turned on.');
       const st = await ctl({ type: 'control:status' });
       if (st.local || !st.hasToken) await ctl({ type: 'control:pair' });
       else await ctl({ type: 'control:enable' });
@@ -620,7 +620,7 @@ async function drawChrome() {
   const [tone, label] = controlLabel(st);
   document.querySelectorAll('.chromeBtn .dot').forEach((d) => (d.className = 'dot ' + (tone === 'off' ? '' : tone)));
   document.querySelectorAll('.chromeLabel').forEach((l) => { l.textContent = 'Chrome · ' + label; l.title = label; });
-  const [grp] = st.enabled && st.granted && api.tabGroups ? await api.tabGroups.query({ title: 'Boathouse' }).catch(() => []) : [];
+  const [grp] = st.enabled && st.granted && api.tabGroups ? await api.tabGroups.query({ title: 'Tabs' }).catch(() => []) : [];
   S.tabCount = grp ? (await api.tabs.query({ groupId: grp.id }).catch(() => [])).length : 0;
   drawBrowse(); drawIdentity();
   if (!S.sheet) return;
@@ -631,21 +631,21 @@ async function drawChrome() {
   if (!st.connected && st.lastClose) say(label); // the full reason; the pill truncates
   $('stop').textContent = st.stopped ? 'Resume' : 'Stop';
   $('stop').onclick = async () => { await ctl({ type: 'control:stop', on: !st.stopped }); drawChrome(); };
-  const [g] = api.tabGroups ? await api.tabGroups.query({ title: 'Boathouse' }) : []; // absent until the owner grants Chrome control
+  const [g] = api.tabGroups ? await api.tabGroups.query({ title: 'Tabs' }) : []; // absent until the owner grants Chrome control
   const tabs = g ? await api.tabs.query({ groupId: g.id }) : [];
   const rows = tabRows(tabs, st);
   $('tabs').replaceChildren(...(rows.length ? rows.map((t) => h('li', { className: t.current ? 'cur' : '' }, h('button', { title: t.host, onclick: () => { api.tabs.update(t.id, { active: true }); api.windows.update(t.windowId, { focused: true }); } },
     t.favicon ? h('img', { src: t.favicon, alt: '' }) : h('span', { className: 'ph' }),
     h('span', { className: 't', textContent: t.title }),
-    t.using ? h('span', { className: 'tag', textContent: 'in use' }) : null))) : [h('li', { className: 'muted', textContent: 'No Boathouse tabs open yet.' })]));
+    t.using ? h('span', { className: 'tag', textContent: 'in use' }) : null))) : [h('li', { className: 'muted', textContent: 'No Tabs tabs open yet.' })]));
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   let host = '';
   try { host = /^https?:$/.test(new URL(tab.url).protocol) ? new URL(tab.url).hostname : ''; } catch { /* no active tab */ }
   $('allow').parentElement.hidden = !host || !st.connected || !host.includes('.') || /^[\d.]+$/.test(host); // localhost and IPs can't be trusted
   $('host').textContent = host;
   $('allow').checked = inSite(host, st.sites);
-  $('allow').disabled = true; // read-only: only the owner changes sites, in the Boathouse app
-  $('sites').replaceChildren(...st.sites.map((s) => h('div', {}, s)), h('p', { className: 'muted', textContent: 'Change allowed sites in the Boathouse app.' }));
+  $('allow').disabled = true; // read-only: only the owner changes sites, in the Tabs app
+  $('sites').replaceChildren(...st.sites.map((s) => h('div', {}, s)), h('p', { className: 'muted', textContent: 'Change allowed sites in the Tabs app.' }));
 }
 api.tabs.onUpdated.addListener(() => S.sheet && drawChrome());
 api.tabs.onRemoved.addListener(() => S.sheet && drawChrome());
@@ -658,7 +658,7 @@ async function start() {
   if (!(await ensurePaired())) return;
   try { await refresh(); } catch (e) { return fail(e); }
   const bots = pickerBots(S.agents, '');
-  if (!bots.length) return banner('No Bots yet. Create one in Boathouse.');
+  if (!bots.length) return banner('No Bots yet. Create one in Tabs.');
   // Reopening lands on the home screen with the Bot you last had open.
   const { panelBot } = await api.storage.local.get('panelBot');
   const mine = pickerBots(S.agents, panelBot).some((b) => b.id === panelBot) ? panelBot : '';

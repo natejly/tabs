@@ -1,17 +1,13 @@
-import { redactSecrets } from '@boathouse/protocol/redact'
+import { HOME_SECRETS, HOME_SECRETS_CODING_ONLY } from '@tabs/protocol'
+import { redactSecrets } from '@tabs/protocol/redact'
 import type { Ctx } from '../../ctx.js'
 
 /**
- * Privacy filters, all run before any provider call. Own copy of the secret-path rules (the coding plugin's live in its own folder and may change shape);
+ * Privacy filters, all run before any provider call. Own copy of the secret name rules (the coding plugin's live in its own folder and may change shape), the home folders from protocol's shared list;
  * filters.test.ts holds a parity test against them.
  */
 export const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains|(^|\/)server\.json\b|(^|\/)service-account[^/]*\.json$|(^|\/)secrets\.ya?ml$|\.pem\.[^/]*$|(^|\/)\.(boathouse|grokbot-clone)(\/|$)/
-export const HOME_SECRET_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/glab-cli', '.config/tea', '.netrc', 'Library/Keychains', '.password-store', '.boathouse', '.grokbot-clone',
-  '.cursor', '.codex', '.claude', '.claude.json', '.config/opencode', '.local/share/opencode', '.gemini', '.t3',
-  '.boathouse-signing', 'Library/Application Support/Boathouse', 'Library/Application Support/@grokbot', 'Library/Application Support/grokbot', 'Library/Application Support/Grok Bot',
-  'Library/Application Support/Google', 'Library/Application Support/BraveSoftware', 'Library/Application Support/Arc', 'Library/Application Support/Firefox', 'Library/Cookies', 'Library/Safari', 'Library/Messages', 'Library/Mail',
-  '.config/Tabs', '.config/Boathouse', '.config/boathouse-desktop', '.config/@boathouse', '.config/google-chrome', '.config/chromium', '.config/BraveSoftware', '.config/microsoft-edge', '.mozilla', '.local/share/keyrings', '.config/gcloud', '.vault-token', '.pki',
-  '.zsh_history', '.bash_history', '.supabase', '.config/github-copilot', 'Library/Application Support/com.vercel.cli', '.cache/huggingface', '.terraform.d', '.npmrc', '.pypirc', '.git-credentials']
+export const HOME_SECRET_DIRS: readonly string[] = [...HOME_SECRETS, ...HOME_SECRETS_CODING_ONLY]
 
 const NAME_SECRET = /(^|\/)\.env($|\.(?!(example|sample|template)$)[^/]*$)|\.env$|(^|\/)\.envrc$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.npmrc|\.pgpass|credentials(\.json)?|server\.json|secrets\.json|\.dev\.vars|\.git-credentials|\.pypirc)$|(^|\/)\.netrc(\.[^/]*)?$|\.tfvars(\.json)?$|(^|\/)service-account[^/]*\.json$|(^|\/)secrets\.ya?ml$|\.pem\.[^/]*$/
 const DIR_SECRET = new Set(['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.password-store', '.boathouse', '.grokbot-clone'])
@@ -75,8 +71,9 @@ export function runFilters(ctx: Ctx, o: { prefix: string; suffix: string; path?:
   if (secretNearCaret(o.prefix)) return { drop: 'secret-text', ...same }
   const scrub = (x: string): string => ctx.vault?.scrubAll?.(x) ?? x
   const tail = o.prefix.slice(-TAIL)
-  const prefix = scrub(redactSecrets(o.prefix))
-  const suffix = scrub(redactSecrets(o.suffix))
+  // Vault first: the pattern pass can cut a saved value in two, and the vault then no longer finds the rest.
+  const prefix = redactSecrets(scrub(o.prefix))
+  const suffix = redactSecrets(scrub(o.suffix))
   if (scrub(tail) !== tail || !prefix.endsWith(tail)) return { drop: 'vault', ...same }
   return { prefix, suffix }
 }

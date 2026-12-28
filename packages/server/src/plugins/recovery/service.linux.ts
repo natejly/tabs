@@ -1,7 +1,7 @@
 // The server as a systemd user service (Linux): same switch as the macOS LaunchAgent, off by default.
 import fs from 'node:fs'
 import path from 'node:path'
-import { dataRootId } from '@boathouse/protocol/dataroot'
+import { dataRootId } from '@tabs/protocol/dataroot'
 import { HttpError } from '../../util.js'
 import { deps, MARKER, specOf, type ServiceSpec, type ServiceStatus } from './service.js'
 
@@ -27,7 +27,7 @@ export function systemNode(pathVar = process.env.PATH ?? ''): string | undefined
 /** What the unit runs: this same server under node, or the packaged bundle under the system's node. */
 export function linuxSpec(dataRoot: string, port: number): ServiceSpec | { why: string } {
   if (!deps.electron) return specOf(dataRoot, port)
-  const resources = process.env.BOATHOUSE_RESOURCES
+  const resources = process.env.TABS_RESOURCES
   const script = resources && path.join(resources, 'server', 'server.mjs')
   if (!script || !fs.existsSync(script)) return { why: 'This copy of Tabs runs its server inside the app, and has no server it can run on its own.' }
   const node = systemNode()
@@ -39,12 +39,12 @@ export function linuxSpec(dataRoot: string, port: number): ServiceSpec | { why: 
 const spec = (s: string) => s.replace(/%/g, '%%')
 const quoted = (s: string) => `"${spec(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 const arg = (s: string) => quoted(s).replace(/\$/g, '$$$$')
-/** Waits until nothing holds the port (the app's own server does while the app is open): a second server must not boot on the same data folder before it fails to listen. */
+/** Waits until nothing holds the port (the app's own server does while the app is open): without this the service would start and give up again (datalock.ts) for as long as the app is open. */
 export const waitForPort = (port: number): string => `const n=require('net');const t=()=>{const s=n.createServer().once('error',()=>setTimeout(t,2000)).listen(${port},'127.0.0.1',()=>s.close())};t()`
 
 export function unit(s: ServiceSpec): string {
-  const env: Record<string, string> = { BOATHOUSE_DATA_ROOT: s.dataRoot, PORT: String(s.port), BOATHOUSE_STDERR_LOGFILE: '1', PATH: process.env.PATH ?? '/usr/bin:/bin' }
-  for (const k of ['BOATHOUSE_RESOURCES', 'BOATHOUSE_CANVAS_KIT', 'PYTHONDONTWRITEBYTECODE']) if (process.env[k]) env[k] = process.env[k]!
+  const env: Record<string, string> = { TABS_DATA_ROOT: s.dataRoot, BOATHOUSE_DATA_ROOT: s.dataRoot /* a build from before the rename reads only this */, PORT: String(s.port), TABS_STDERR_LOGFILE: '1', PATH: process.env.PATH ?? '/usr/bin:/bin' }
+  for (const k of ['TABS_RESOURCES', 'TABS_CANVAS_KIT', 'PYTHONDONTWRITEBYTECODE']) if (process.env[k]) env[k] = process.env[k]!
   return `# ${MARKER}
 [Unit]
 Description=Tabs server (keeps work running while the app is closed)

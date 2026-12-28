@@ -1,4 +1,4 @@
-import { redactSecrets } from '@boathouse/protocol/redact'
+import { redactSecrets } from '@tabs/protocol/redact'
 import type { Ctx } from '../../ctx.js'
 
 /** Luhn-valid 13-19 digit runs (spaces or dashes allowed): card numbers. */

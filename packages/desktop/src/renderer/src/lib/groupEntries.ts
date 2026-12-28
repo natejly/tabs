@@ -1,4 +1,4 @@
-import { toolLabel, toolNoun, type Agent, type AgentStatus, type Entry, type EntryBody } from '@boathouse/protocol'
+import { toolLabel, toolNoun, type Agent, type AgentStatus, type Entry, type EntryBody } from '@tabs/protocol'
 import { botToolKind } from './exchanges'
 import { CALLS } from './bean'
 

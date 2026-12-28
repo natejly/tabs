@@ -1,4 +1,4 @@
-import type { CodePage, CodeSession } from '@boathouse/protocol'
+import type { CodePage, CodeSession } from '@tabs/protocol'
 import { errText } from '../../../api'
 import { useApp } from '../../../context'
 import { botWebKeyOfTab } from '../../../lib/botWeb'

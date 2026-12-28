@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { io, lowerSession } from './agentprio.js'
 
 test('a session\'s own process is lowered, and no other child is', { skip: process.platform !== 'linux' }, async () => {
-  const start = (id?: string) => spawn('sleep', ['30'], { stdio: 'ignore', env: { PATH: process.env.PATH, ...(id ? { BOATHOUSE_CC_SESSION: id } : {}) } })
+  const start = (id?: string) => spawn('sleep', ['30'], { stdio: 'ignore', env: { PATH: process.env.PATH, ...(id ? { TABS_CC_SESSION: id } : {}) } })
   const mine = start('s1'), other = start('s2'), plain = start()
   const score = (p: { pid?: number }) => Number(fs.readFileSync(`/proc/${p.pid}/oom_score_adj`, 'utf8'))
   const nice = (p: { pid?: number }) => os.getPriority(p.pid)

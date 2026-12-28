@@ -1,4 +1,4 @@
-import type { TailnetComputer } from '@boathouse/protocol'
+import type { TailnetComputer } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../api'
 import { SettingRow } from '../../pages/settingRow'

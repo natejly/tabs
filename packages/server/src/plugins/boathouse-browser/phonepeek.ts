@@ -1,28 +1,12 @@
 import type { Hono } from 'hono'
 import { mayDrive, ownerOrWatchPhone } from './phonegate.js'
 import { feedFor } from './view.js'
-import { CHOOSER_MAX_BYTES } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import { discardStaged, stageBuffer } from '../../uploads/blobs.js'
+import { allowStreamedBody, readBody } from '../../uploads/multipart.js'
 import * as B from './session.js'
-
-/** The body, counted as it streams: past `max` bytes the read stops and the request is refused, whatever Content-Length said (a chunked body has none, and a header can lie). */
-export async function readCapped(body: ReadableStream<Uint8Array> | null, max: number): Promise<Buffer> {
-  const parts: Uint8Array[] = []
-  let n = 0
-  const r = body?.getReader()
-  try {
-    for (;;) {
-      const x = await r?.read()
-      if (!x || x.done) break
-      n += x.value.byteLength
-      if (n > max) throw new HttpError(413, 'That file is larger than 100 MB')
-      parts.push(x.value)
-    }
-  } catch (e) { await r?.cancel().catch(() => {}); throw e }
-  return Buffer.concat(parts)
-}
 
 /** Same one-picture-a-second pace as the desktop peek (peek.ts PEEK_MS). */
 export const PHONE_FRAME_MS = 1000
@@ -59,7 +43,8 @@ export function phonePeekRoutes(app: Hono, ctx: Ctx): void {
     m.set(id, { at: Date.now(), body })
     return c.json(body)
   }))
-  // A file for the file chooser a streamed tab opened (P77): the owner, or a phone that may take control. One file a request, the last one (`last=1`) hands them to the page.
+  allowStreamedBody('POST', /^\/api\/boathouse-browser\/[^/]+\/chooser$/)
+  // A file (of any size, streamed to disk) for the file chooser a streamed tab opened (P77): the owner, or a phone that may take control. One file a request, the last one (`last=1`) hands them to the page.
   app.post('/api/boathouse-browser/:id/chooser', async (c: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
     const no = ownerOrWatchPhone(ctx, c); if (no) return no
     if (ctx.settings.get().halted) return c.json({ error: 'Stopped' }, 403)
@@ -67,8 +52,9 @@ export function phonePeekRoutes(app: Hono, ctx: Ctx): void {
     if (!mayDrive(ctx, owner ? 'owner' : 'phone')) return c.json({ error: 'Turn on "Let a paired phone take control of Bot browsers" in Browser settings to send files' }, 403)
     const id = c.req.param('id')
     if (ctx.agents.get(id)?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
-    if (Number(c.req.header('content-length') ?? 0) > CHOOSER_MAX_BYTES) throw new HttpError(413, 'That file is larger than 100 MB')
-    const bytes = await readCapped(c.req.raw.body, CHOOSER_MAX_BYTES)
-    try { return c.json({ staged: await feedFor(ctx, id).stage(c.req.query('name') ?? 'file', bytes, c.req.query('last') === '1') }) } catch (e) { throw new HttpError(409, (e as Error).message) }
+    const feed = feedFor(ctx, id)
+    try { feed.expectsFile() } catch (e) { throw new HttpError(409, (e as Error).message) } // before the upload, not after it
+    const root = ctx.cfg.dataRoot, f = c.req.raw.body ? await readBody(c.req.raw, root) : await stageBuffer(root, Buffer.alloc(0)) // an empty file has no body
+    try { return c.json({ staged: await feed.stage(c.req.query('name') ?? 'file', f.path, c.req.query('last') === '1') }) } catch (e) { throw e instanceof HttpError ? e : new HttpError(409, (e as Error).message) } finally { discardStaged(f) }
   })
 }

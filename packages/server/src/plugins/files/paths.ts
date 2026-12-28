@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { assertRoomFor, diskError, roomWatch } from '../../uploads/blobs.js'
 
 /**
  * Where Bot and crew files live on disk, and the one place that decides whether a relative path may be touched.
@@ -119,19 +120,58 @@ export function assertUnder(root: string, dir: string): void {
 }
 
 /**
- * Read a regular file the Bot's box could have swapped: never follows a link at the end (O_NOFOLLOW), never blocks on a fifo
- * (O_NONBLOCK), and refuses anything that is not a regular file or is over `max` bytes. Returns undefined for those.
+ * Open a regular file the Bot's box could have swapped: never follows a link at the end (O_NOFOLLOW), never blocks on a fifo
+ * (O_NONBLOCK), and refuses anything that is not a regular file. The caller closes `fd`. Undefined when it is refused or missing.
  */
-export function readFileSafe(abs: string, max = Infinity, root?: string): Buffer | undefined {
+export function openFileSafe(abs: string, root?: string): { fd: number; size: number } | undefined {
   let fd: number | undefined
   try {
     fd = fs.openSync(abs, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0))
     const st = fs.fstatSync(fd)
-    if (!st.isFile() || st.size > max) return undefined
-    if (root) { // a parent swapped for a link between the listing and this open: the opened inode must be the one at the real path, inside the root
+    let ok = st.isFile()
+    if (ok && root) { // a parent swapped for a link between the listing and this open: the opened inode must be the one at the real path, inside the root
       const real = fs.realpathSync.native(abs), r = fs.realpathSync.native(root), at = fs.lstatSync(real)
-      if (!real.startsWith(r + path.sep) || at.ino !== st.ino || at.dev !== st.dev) return undefined
+      ok = real.startsWith(r + path.sep) && at.ino === st.ino && at.dev === st.dev
     }
-    return fs.readFileSync(fd)
-  } catch { return undefined } finally { if (fd !== undefined) fs.closeSync(fd) }
+    if (ok) return { fd, size: st.size }
+  } catch { /* refused below */ }
+  if (fd !== undefined) fs.closeSync(fd)
+  return undefined
+}
+
+/** The bytes of such a file (see `openFileSafe`). Undefined when it is refused, unreadable or over `max` bytes: that is not an empty file, so never store or serve it as one. */
+export function readFileSafe(abs: string, max = Infinity, root?: string): Buffer | undefined {
+  const f = openFileSafe(abs, root)
+  if (!f) return undefined
+  try { return f.size > max ? undefined : fs.readFileSync(f.fd) } catch { return undefined } finally { fs.closeSync(f.fd) }
+}
+
+const CHUNK = 1_048_576
+/** Whether such a file holds the same bytes as `ours` (a file of the server's own), at any size, a chunk at a time. */
+export function sameBytes(abs: string, ours: string, root?: string): boolean {
+  const a = openFileSafe(abs, root), b = a && openFileSafe(ours)
+  try {
+    if (!a || !b || a.size !== b.size) return false
+    const x = Buffer.allocUnsafe(Math.min(CHUNK, a.size)), y = Buffer.allocUnsafe(x.length)
+    for (let left = a.size; left > 0;) {
+      const n = fs.readSync(a.fd, x, 0, Math.min(x.length, left), null)
+      if (!n) return false // cut short meanwhile
+      for (let got = 0, k; got < n; got += k) if (!(k = fs.readSync(b.fd, y, got, n - got, null))) return false
+      if (x.compare(y, 0, n, 0, n)) return false
+      left -= n
+    }
+    return true
+  } catch { return false } finally { if (a) fs.closeSync(a.fd); if (b) fs.closeSync(b.fd) }
+}
+/** Copy such a file of any size to `dest`, which must not exist yet, a chunk at a time and with the free space checked. Throws when it cannot be read or does not fit; nothing half-written stays. */
+export function copyFileSafe(abs: string, dest: string, root?: string): void {
+  const f = openFileSafe(abs, root), dir = path.dirname(dest)
+  if (!f) throw new Error('That file could not be read')
+  let out: number | undefined
+  try {
+    assertRoomFor(dir, f.size)
+    out = fs.openSync(dest, 'wx')
+    const b = Buffer.allocUnsafe(CHUNK), room = roomWatch(dir) // it may still grow while it is read
+    for (let n; (n = fs.readSync(f.fd, b, 0, CHUNK, null)) > 0;) { room(n); fs.writeFileSync(out, b.subarray(0, n)) } // on a descriptor this appends, and never writes short
+  } catch (e) { if (out !== undefined) fs.rmSync(dest, { force: true }); throw diskError(e, dir) } finally { fs.closeSync(f.fd); if (out !== undefined) fs.closeSync(out) }
 }

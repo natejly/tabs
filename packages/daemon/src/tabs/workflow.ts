@@ -1,5 +1,5 @@
 // tabs workflow: signals and the shared store of durable workflows (Labs). Each subcommand calls one route of a running server.
-import { WORKFLOW_TERMINAL, type WorkflowJournalEntry, type WorkflowRun, type WorkflowRunView, type WorkflowsView } from '@boathouse/protocol'
+import { WORKFLOW_TERMINAL, type WorkflowJournalEntry, type WorkflowRun, type WorkflowRunView, type WorkflowsView } from '@tabs/protocol'
 import { api, CliError, flags, out, printJson, sleep, type Conn, type Global } from './client.js'
 
 export const WORKFLOW_USAGE = `tabs workflow list [--status <s>] [--workflow <name>] [--definitions]   runs (newest first), or the loaded definitions

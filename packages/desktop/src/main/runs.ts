@@ -1,5 +1,5 @@
 // Who is working and on which tool. Pure: no electron imports. Never reads tool input or thread text.
-import type { AgentStatus } from '@boathouse/protocol'
+import type { AgentStatus } from '@tabs/protocol'
 
 export interface RunTrack { startedAt: number; tool: string | null; step: number; seen: Set<string> }
 

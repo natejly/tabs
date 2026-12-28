@@ -1,6 +1,6 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import type { Principal } from '@boathouse/protocol'
+import type { Principal } from '@tabs/protocol'
 import { appOwner } from '../../auth.js'
 import { readExtraBind } from '../../bind.js'
 import type { Ctx } from '../../ctx.js'

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
 import { isHtmlFileName } from '../../../../../shared/htmlPage'
@@ -17,7 +17,7 @@ import { isRemoteServer } from '../FolderBrowser'
 import type { TabCtx } from './index'
 import { useFilesHere } from '../useCodeMachines'
 import { on } from '../../../lib/bus'
-import { takeOpenFile } from './openFile'
+import { isFolder, takeOpenFile } from './openFile'
 import { openFileTab } from './fileTab'
 import { rememberScroll, scrollOf } from './fileScroll'
 import { ReviewSelection } from './ReviewSelection'
@@ -28,6 +28,7 @@ import { PdfFile, previewKind, TableFile, ZipFile } from './FilePreviews'
 import { isMarkdownName, isMermaidName, isNotebookName, LargeText, MarkdownPreview, mediaKind, MediaPreview, MermaidFile, NotebookPreview } from './FileViews'
 import './view.css'
 import { codeWrapDefault } from '../../../lib/codeWrap'
+import { canCopyFile, copyFile } from '../../../lib/copyFile'
 import { onViewSetting } from '../viewPrefs'
 import { t } from '../../../../../shared/i18n'
 
@@ -50,7 +51,7 @@ function useHighlighted(name: string, text: string): ReactNode {
 
 /** The visual rows each logical line of a wrapped `<pre>` takes, so the gutter can number a wrapped line once and leave its other rows blank. */
 export function wrapRows(pre: HTMLElement): number[] {
-  const lh = parseFloat(getComputedStyle(pre).lineHeight) || 18
+  const lh = (parseFloat(getComputedStyle(pre).lineHeight) || 18) * (pre.offsetHeight ? pre.getBoundingClientRect().height / pre.offsetHeight : 1) // a dialog still scaling in measures small
   const rowsOf = (r: Range) => Math.max(1, Math.round(r.getBoundingClientRect().height / lh))
   const w = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT)
   const out: number[] = []
@@ -87,17 +88,20 @@ function Code({ name, text, line, wrap, review, startLine = 1 }: { name: string;
   useEffect(() => { const pre = box.current?.querySelector('pre'); if (pre) { const cs = getComputedStyle(pre); setMetric({ lh: parseFloat(cs.lineHeight) || 18, pad: parseFloat(cs.paddingTop) || 0 }) } }, [wrap, text])
   /** Rows above line n (1-based): wrapped lines take several. */
   const above = (n: number): number => (rows ? rows.slice(0, n - 1).reduce((a, b) => a + b, 0) : n - 1)
+  const went = useRef('') // the line already scrolled to, wrapped or not: the file changing on disk must not pull the reader back to it
   useEffect(() => { // a Search in files pick or a path:line link scrolls to its line and marks it
     const el = box.current
+    const to = line ? `${line}:${!!wrap}` : ''
+    if (!to) went.current = ''
     if (!el || !line || !metric || (wrap && !rows)) return setHit(null)
-    el.scrollTop = Math.max(0, above(Math.max(1, line - 2)) * metric.lh)
-    setHit(metric.pad + above(line) * metric.lh)
-  }, [line, wrap, rows, metric]) // eslint-disable-line react-hooks/exhaustive-deps -- `above` reads rows
+    if (went.current !== to) { went.current = to; el.scrollTop = Math.max(0, above(Math.max(1, Math.min(line, lines) - 2)) * metric.lh) }
+    setHit(line > lines ? null : metric.pad + above(line) * metric.lh)
+  }, [line, wrap, rows, metric, lines]) // eslint-disable-line react-hooks/exhaustive-deps -- `above` reads rows
   const kept = useReviews(review?.sid ?? '') // comments and quotes waiting in the composer show a bar beside their lines
   const marks = review && metric && (!wrap || rows) ? kept.filter((i) => i.path === review.path && i.start !== undefined && !i.old) : []
   const gutter = Array.from({ length: lines }, (_, i) => `${startLine + i}${rows ? '\n'.repeat((rows[i] ?? 1) - 1) : ''}`).join('\n')
   return (
-    <div className="fr-code" data-testid="files-code" data-wrap={wrap || undefined} ref={box}>
+    <div className="fr-code" data-testid="files-code" data-wrap={wrap || undefined} ref={box} tabIndex={0}>
       {review && <ReviewSelection root={box} sid={review.sid} mode="file" path={review.path} />}
       {marks.map((i) => <div key={i.id} className="fr-mark" style={{ top: metric!.pad + above(i.start!) * metric!.lh, height: (above((i.end ?? i.start!) + 1) - above(i.start!)) * metric!.lh }} aria-hidden="true" />)}
       {hit !== null && <div className="fr-hit" style={{ top: hit, height: ((rows?.[line! - 1] ?? 1) * (metric?.lh ?? 18)) }} aria-hidden="true" />}
@@ -115,8 +119,11 @@ const saveFailure = (e: unknown): { text: string; stale: boolean; retry?: boolea
   return { text: errText(e), stale: status === 409 }
 }
 
-/** A file's viewer and editor. In the Files view it has a Back and clickable crumbs; as a tab of its own (`FilePane`) it has neither. */
-export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onList, onGo }: { session: TabCtx['session']; path: string; line?: number; onBack?: () => void; onDirty(d: boolean): void; onCrumb?: (dir: string) => void; onList?: (dir: string) => Promise<FileEntry[]>; onGo?: (e: FileEntry) => void }) {
+/** Asks the pane whether its file may be left. What Autosave has not written yet is saved first; only what could not be saved, or an edit with Autosave off, is asked about. */
+export type LeaveFile = MutableRefObject<(() => Promise<boolean>) | null>
+
+/** A file's viewer and editor. In the Files view it has a Back and clickable crumbs; as a tab of its own (`FilePane`) or over the chat (`FileDialog`) it has neither. `line` shows the source at that line, whatever view the file was last left in. */
+export function PreviewPane({ session, path, line, autoFocus, onBack, onDirty, leaving, onCrumb, onList, onGo }: { session: TabCtx['session']; path: string; line?: number; /** The text takes the focus once it is in, so the arrow keys scroll it. */ autoFocus?: boolean; onBack?: () => void; onDirty(d: boolean): void; leaving?: LeaveFile; onCrumb?: (dir: string) => void; onList?: (dir: string) => Promise<FileEntry[]>; onGo?: (e: FileEntry) => void }) {
   const [crumbMenu, setCrumbMenu] = useState<{ x: number; y: number; items: MenuEntry[]; label: string } | null>(null)
   const sibMenu = (parent: string, ev: React.MouseEvent) => { // the crumb's dropdown: the entries beside it, to jump to one
     const r = (ev.currentTarget as HTMLElement).getBoundingClientRect()
@@ -129,7 +136,7 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   const [saveErr, setSaveErr] = useState<{ text: string; stale: boolean; retry?: boolean } | null>(null)
   const [gone, setGone] = useState(false) // the file was renamed or deleted: it does not come back
   const [saved, setSaved] = useState(false)
-  const load = useCallback(() => { setP(null); setErr(null); setDraft(null); setSaveErr(null); let live = true; viewApi.file(session.id, path).then((x) => live && setP(x), (e) => live && setErr(errText(e))); return () => { live = false } }, [session.id, path])
+  const load = useCallback(() => { setP(null); setErr(null); setDraft(null); setSaveErr(null); let live = true; viewApi.file(session.id, path).then((x) => live && setP(x), (e) => live && setErr((e as { status?: number }).status === 404 ? t('This file was not found. It may have been renamed, moved or deleted.') : errText(e))); return () => { live = false } }, [session.id, path])
   useEffect(() => load(), [load])
   const dirty = draft !== null && p !== null && draft !== normalizeLf(p.text)
   useEffect(() => { // an edit not saved yet must not vanish on reload or quit without a warning
@@ -147,13 +154,18 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   useEffect(() => onViewSetting((s) => { if (s.setting === 'fileWrap') { setWrapDef(s.value !== false); setWrapSet(null) } }), [])
   const wrap = wrapSet ?? (wrapDef || codeWrapDefault()) // Display > wrap code lines turns it on too
   const setWrap = (v: boolean) => { setWrapSet(v); try { localStorage.setItem('fv.wrap', v ? '1' : '0') } catch { /* private mode */ } }
-  const [rendered, setRendered] = usePref('fv.rendered', false) // Markdown / Mermaid: source or rendered
+  const [atLine, setAtLine] = useState(!!line) // a linked line is a line of the source: the view the file would open in waits until a toggle asks for it
+  useEffect(() => { if (line) setAtLine(true) }, [line])
+  const [renderedPref, setRenderedPref] = usePref('fv.rendered', false) // Markdown / Mermaid: source or rendered
+  const rendered = renderedPref && !atLine
+  const setRendered = (v: boolean) => { setAtLine(false); setRenderedPref(v) }
   const [copied, setCopied] = useState(false)
   const inflight = useRef(false)
+  const held = useRef(false) // the Discard question is up: no save may run behind it, or Discard would keep the edit
   const [tick, setTick] = useState(0)
   /** `auto` keeps the editor open (autosave); the Save button leaves it. */
   const save = async (auto = false) => {
-    if (!p?.version || draft === null || inflight.current || !dirty) return
+    if (!p?.version || draft === null || inflight.current || !dirty || (auto && held.current)) return
     inflight.current = true; if (!auto) setSaving(true); setSaveErr((e) => (e?.retry ? e : null))
     const sent = restoreEndings(p.text, draft) // the textarea holds LF only; the file keeps its own line endings
     try {
@@ -176,6 +188,26 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
     const t = setTimeout(() => void save(true), 500)
     return () => clearTimeout(t)
   }, [draft, autosave, tick]) // eslint-disable-line react-hooks/exhaustive-deps -- save reads the latest state through this render
+  /** Asks before an edit is dropped; no lets Autosave go on. A save already sent cannot be taken back, so while one runs the question does not promise to discard it. */
+  const discard = async (then: (ok: boolean) => void) => {
+    held.current = true
+    const ok = await askConfirm(inflight.current
+      ? { title: t('Leave before this file is saved?'), body: t('The save has not finished. Your latest edits may or may not end up in the file.'), confirmLabel: t('Leave'), danger: true }
+      : { title: t('Discard your changes?'), body: t('This file has unsaved edits.'), confirmLabel: t('Discard'), danger: true })
+    if (ok) { setDraft(null); setSaveErr(null) } else { held.current = false; setTick((n) => n + 1) }
+    then(ok)
+  }
+  const [leave, setLeave] = useState<{ go(ok: boolean): void; /** The editor's Cancel: nothing more is saved. */ drop?: boolean } | null>(null)
+  useEffect(() => { if (!leaving) return; leaving.current = () => new Promise((go) => setLeave({ go })); return () => { leaving.current = null } }, [leaving])
+  useEffect(() => { // on the way out: runs again after each save, so it always judges what is on disk now
+    if (!leave || held.current) return
+    const end = (ok: boolean) => { setLeave(null); leave.go(ok) }
+    const ask = () => void discard(end)
+    if (!dirty) return end(true)
+    if (!inflight.current) { if (leave.drop || !autosave || saveErr) return ask(); void save() }
+    const h = setTimeout(ask, 2000) // a server that does not answer must not keep the owner here
+    return () => clearTimeout(h)
+  }, [leave, dirty, tick]) // eslint-disable-line react-hooks/exhaustive-deps -- the rest is read as of that save
   useEffect(() => { // no connection, or no write access for now: the edit stays in the editor and is saved again when it returns
     if (!saveErr?.retry || draft === null) return
     const again = () => void save(true)
@@ -200,11 +232,15 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   const { select } = useApp()
   const asPage = filesHere && !session.id.startsWith(HOST) && isHtmlFileName(name) && typeof window.desktop?.htmlPage?.open === 'function' // an HTML file of a session on this computer opens as a web page; a pick on it goes to this session
   const working = session.live && session.state === 'running'
-  const [svgSrc, setSvgSrc] = useState(false) // an SVG shows as an image; this shows and edits its source
+  const [svgPick, setSvgPick] = useState(false) // an SVG shows as an image; this shows and edits its source
+  const isSvg = name.toLowerCase().endsWith('.svg'), svgSrc = svgPick || (isSvg && atLine)
+  const setSvgSrc = (v: boolean) => { setAtLine(false); setSvgPick(v) }
   const media = svgSrc ? null : mediaKind(name)
   const mdFile = isMarkdownName(name), mmdFile = isMermaidName(name), nbFile = isNotebookName(name)
   const doc = previewKind(name)
-  const [table, setTable] = usePref('fv.table', true) // CSV / TSV: the table or the source
+  const [tablePref, setTablePref] = usePref('fv.table', true) // CSV / TSV: the table or the source
+  const table = tablePref && !atLine
+  const setTable = (v: boolean) => { setAtLine(false); setTablePref(v) }
   const whole = doc === 'pdf' || doc === 'zip' // bytes, not text: nothing to copy, wrap or edit
   const asTable = doc === 'table' && table && draft === null && !!p && !p.binary && !p.truncated
   const toggleBox = (next: string) => { if (!p?.version) return; setSaveErr(null); void viewApi.saveFile(session.id, path, next, p.version).then((r) => setP((x) => (x ? { ...x, text: next, size: r.size, version: r.version } : x)), (e) => setSaveErr(saveFailure(e))) }
@@ -212,11 +248,13 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
   const ta = useRef<HTMLTextAreaElement>(null)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => { // back on a file: the scroll position it had (the first scrolling child, once its text is in)
-    const top = scrollOf(session.id, path)
+    const top = line ? 0 : scrollOf(session.id, path) // a linked line wins
     if (!p || !top) return
     const f = requestAnimationFrame(() => { const el = Array.from(box.current?.querySelectorAll<HTMLElement>('*') ?? []).find((x) => x.scrollHeight > x.clientHeight && /auto|scroll/.test(getComputedStyle(x).overflowY)); if (el) el.scrollTop = top })
     return () => cancelAnimationFrame(f)
   }, [p === null, session.id, path]) // eslint-disable-line react-hooks/exhaustive-deps -- once per file load
+  useEffect(() => { if (autoFocus && p && document.activeElement?.contains(box.current)) box.current?.querySelector<HTMLElement>('.fr-code')?.focus({ preventScroll: true }) }, [p === null]) // eslint-disable-line react-hooks/exhaustive-deps -- once per file load, and only if nothing inside was focused meanwhile
+  const past = line && atLine && draft === null && p && !p.binary && !p.truncated && p.text ? p.text.replace(/\n$/, '').split('\n').length : 0
   useEffect(() => { if (draft !== null && p && draft === normalizeLf(p.text)) ta.current?.focus() }, [draft === null]) // eslint-disable-line react-hooks/exhaustive-deps -- focus once when editing starts
   return (
     <div className="fv-preview" data-testid="files-preview" ref={box} onScrollCapture={(e) => { if (e.target instanceof HTMLElement && e.target.scrollHeight > e.target.clientHeight) rememberScroll(session.id, path, e.target.scrollTop) }}>
@@ -230,13 +268,13 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
         {p && <span className="hint tnum">{kb(p.size)}</span>}
         {saved && <span className="hint" role="status" data-testid="files-saved">{t('Saved')}</span>}
         {p && !p.binary && !media && !whole && !p.truncated && <Button size="sm" variant="ghost" data-testid="files-copy" onClick={() => void navigator.clipboard.writeText(draft ?? p.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) })}>{copied ? t('Copied') : t('Copy')}</Button>}
-        {name.toLowerCase().endsWith('.svg') && draft === null && <Button size="sm" variant="ghost" aria-pressed={svgSrc} data-testid="files-svg-src" onClick={() => setSvgSrc(!svgSrc)}>{svgSrc ? t('Image') : t('Source')}</Button>}
+        {isSvg && draft === null && <Button size="sm" variant="ghost" aria-pressed={svgSrc} data-testid="files-svg-src" onClick={() => setSvgSrc(!svgSrc)}>{svgSrc ? t('Image') : t('Source')}</Button>}
         {p && !p.binary && !media && !whole && !asTable && !nbFile && draft === null && !(rendered && (mdFile || mmdFile)) && <Button size="sm" variant="ghost" aria-pressed={wrap} data-testid="files-wrap" onClick={() => setWrap(!wrap)}>{t('Wrap')}</Button>}
         {(mdFile || mmdFile) && draft === null && p && !p.binary && <Button size="sm" variant="ghost" aria-pressed={rendered} data-testid="files-render" onClick={() => setRendered(!rendered)}>{rendered ? t('Source') : t('Preview')}</Button>}
         {doc === 'table' && draft === null && p && !p.binary && !p.truncated && <Button size="sm" variant="ghost" aria-pressed={table} data-testid="files-table-toggle" onClick={() => setTable(!table)}>{table ? t('Source') : t('Table')}</Button>}
-        {p?.version && !gone && !media && !whole && !asTable && !(rendered && (mdFile || mmdFile)) && draft === null && <Button size="sm" variant="ghost" icon="edit" data-testid="files-edit" onClick={() => { setSaveErr(null); setDraft(normalizeLf(p.text)) }}>{t('Edit')}</Button>}
+        {p?.version && !gone && !media && !whole && !asTable && !(rendered && (mdFile || mmdFile)) && draft === null && <Button size="sm" variant="ghost" icon="edit" data-testid="files-edit" onClick={() => { held.current = false; setSaveErr(null); setDraft(normalizeLf(p.text)) }}>{t('Edit')}</Button>}
         {draft !== null && <>
-          <Button size="sm" variant="ghost" data-testid="files-cancel" disabled={saving} onClick={() => { if (!dirty) { setDraft(null); setSaveErr(null); return } void askConfirm({ title: t('Discard your changes?'), body: `${name} has unsaved edits.`, confirmLabel: t('Discard'), danger: true }).then((ok) => { if (ok) { setDraft(null); setSaveErr(null) } }) }}>{t('Cancel')}</Button>
+          <Button size="sm" variant="ghost" data-testid="files-cancel" disabled={saving} onClick={() => setLeave({ drop: true, go: (ok) => { if (ok) { setDraft(null); setSaveErr(null) } } })}>{t('Cancel')}</Button>
           <Checkbox checked={autosave} onChange={setAutosave} label={t('Autosave')} />
           <Button size="sm" variant="primary" data-testid="files-save" disabled={saving || (!autosave && !dirty)} aria-busy={saving || undefined} onClick={() => { if (!dirty) setDraft(null); else void save() }}>{autosave ? t('Done') : t('Save')}</Button>
         </>}
@@ -248,7 +286,8 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
       {saveErr?.stale && draft !== null ? <EditConflict read={() => viewApi.file(session.id, path)} mine={draft} at={saveErr} onKeep={(x) => void keepMine(x)} onTake={(x) => { setP(x); setDraft(null); setSaveErr(null) }} />
         : saveErr && <div className="fv-note" data-testid="files-save-err"><Banner kind="error">{saveErr.text}</Banner>{saveErr.stale && <Button size="sm" variant="ghost" data-testid="files-reload" onClick={() => { load() }}>{t('Load the file as it is now')}</Button>}</div>}
       {draft !== null && working && !saveErr && <p className="hint fv-note" data-testid="files-working-hint">{t('The session is working. If it changes this file first, your save is refused and nothing is overwritten.')}</p>}
-      {err ? <div className="fv-note"><Banner kind="error">{err}</Banner></div>
+      {line !== undefined && past > 0 && line > past && <p className="hint fv-note" role="status" data-testid="files-past-end">{t('Line {line} is past the end of this file. It has {n} lines.', { line, n: past })}</p>}
+      {err ? <div className="fv-note" data-testid="files-err"><Banner kind="error" onRetry={load}>{err}</Banner></div>
         : !p ? <div className="fv-note"><Skeleton lines={4} /></div>
         : media ? <MediaPreview sessionId={session.id} path={path} stamp={`${p.size}:${p.mtimeMs ?? 0}`} cwd={filesHere ? session.cwd.replace(/\/$/, '') : undefined} onSave={saveAs} />
         : doc === 'pdf' ? <PdfFile sessionId={session.id} path={path} stamp={`${p.size}:${p.mtimeMs ?? 0}`} />
@@ -258,7 +297,7 @@ export function PreviewPane({ session, path, line, onBack, onDirty, onCrumb, onL
         : draft !== null ? <textarea ref={ta} className="fv-edit" data-testid="files-editor" aria-label={`Edit ${name}`} spellCheck={false} autoCapitalize="off" autoCorrect="off" value={draft} readOnly={saving} data-wrap={wrap || undefined} onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save() } }} />
         : <>
-          {p.truncated ? <LargeText sessionId={session.id} path={path} size={p.size} lang={langOf(name) || shebangLang(p.text)} onSave={saveAs} remote={!filesHere} />
+          {p.truncated ? <LargeText sessionId={session.id} path={path} size={p.size} lang={langOf(name) || shebangLang(p.text)} onSave={saveAs} remote={!filesHere} line={line} />
             : p.text === '' ? <p className="hint fv-note">{t('Empty file.')}</p>
             : nbFile ? <NotebookPreview text={p.text} />
             : rendered && mdFile ? <MarkdownPreview text={p.text} onToggle={p.version ? toggleBox : undefined} sessionId={session.id} path={path} />
@@ -276,14 +315,16 @@ const readW = (): number => { try { return clampTreeW(Number(localStorage.getIte
 const EXPAND_CAP = 150 // Expand all reads at most this many folders; ignored ones are skipped
 
 /** Files view of the coding tab: the session worktree as a tree (folders load as they open; the open ones are remembered per worktree; single-folder runs show as one row) with a file preview the owner can edit and save back. `.git` is never listed and ignored files are hidden until asked. */
-function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left side (the folder switcher); absent: the word Files. */ head?: ReactNode }) {
+function FilesTree({ session, setDirty, head, leaveOpen }: TabCtx & { /** The header's left side (the folder switcher); absent: the word Files. */ head?: ReactNode; /** For the switcher, whose pick remounts this tree: asks the open file whether it may be left. */ leaveOpen?: LeaveFile }) {
   const id = session.id
   const host = id.startsWith(HOST) // a host folder outside the workspace: read only, no search, no chat mentions
   const cwd = session.cwd.replace(/\/$/, '')
   const filesHere = useFilesHere(session.machineId)
   const dirty = useRef(false)
   const onDirty = useCallback((d: boolean) => { dirty.current = d; setDirty?.(d) }, [setDirty])
-  const leave = useCallback(async () => !dirty.current || askConfirm({ title: t('Discard your changes?'), body: 'This file has unsaved edits.', confirmLabel: t('Discard'), danger: true }), [])
+  const leaving: LeaveFile = useRef(null)
+  const leave = useCallback(async () => !dirty.current || !leaving.current || leaving.current(), [])
+  useEffect(() => { if (!leaveOpen) return; leaveOpen.current = leave; return () => { leaveOpen.current = null } }, [leave, leaveOpen])
   const [ignored, setIgnored] = useState(false)
   const [nodes, setNodes] = useState<Record<string, Node>>({})
   const [open, setOpen] = useState<Set<string>>(() => new Set(readOpen(cwd)))
@@ -292,7 +333,7 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
   const [w, setW] = useState(readW)
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<string[] | null>(null)
-  const [menu, setMenu] = useState<{ x: number; y: number; e: FileEntry } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; e: FileEntry; copyable: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   const [hidden, setHidden] = usePref('fv.tree-hidden', false) // the tree column can be hidden to give the file the whole panel
   const search = useRef<HTMLInputElement>(null)
@@ -324,16 +365,20 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
   useEffect(() => { // Go to file / Search in files (Finder.tsx) hand a path over, possibly before this view mounted
     const take = () => { const f = takeOpenFile(id); if (f) void leave().then(async (ok) => {
       if (!ok) return
-      // a link in a reply may name a folder: only the server knows, and listing a file fails
+      // a link in a reply may name a folder: only the server knows
       const dirs = f.line === undefined && f.path ? f.path.split('/').map((_, i, a) => a.slice(0, i + 1).join('/')) : []
-      const folder = f.path === '' || (dirs.length > 0 && await viewApi.files(id, f.path, ignored).then(() => true, () => false))
+      const folder = f.path === '' || (dirs.length > 0 && await isFolder(id, f.path).catch(() => false))
       if (!folder) { setSel(f.path); setLine(f.line); return }
       setHidden(false); setSel(null); setOpen((o) => new Set([...o, ...dirs])); for (const d of dirs) void load(d)
     }) }
     take()
     return on('code:open-file', (d) => { if ((d as { sessionId?: string } | undefined)?.sessionId === id) take() })
   }, [id, leave]) // eslint-disable-line react-hooks/exhaustive-deps -- load and ignored only matter at the moment of the pick
-  const pick = async (path: string) => { if (path !== sel && !(await leave())) return; setLine(undefined); setSel(path) }
+  const pick = async (path: string, preview = false) => { // asked before anything changes: a preview remounts the pane, and with it goes the editor
+    if ((preview || path !== sel) && !(await leave())) return
+    if (preview) { setRendered(true); setPv((n) => n + 1) }
+    setLine(undefined); setSel(path)
+  }
   const toggle = async (e: FileEntry) => {
     if (e.kind !== 'dir') return pick(e.path)
     const next = new Set(open)
@@ -391,12 +436,19 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
   const download = (e: FileEntry) => void viewApi.download(id, e.path).then((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = e.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000) }).catch((x) => void askConfirm({ title: t('Could not download'), body: errText(x), confirmLabel: t('OK') }))
   const here = filesHere && typeof window.desktop?.openInEditor === 'function'
   const listDir = async (dir: string): Promise<FileEntry[]> => { const n = nodes[dir]; return n && typeof n === 'object' && 'entries' in n ? n.entries : (await viewApi.files(id, dir, ignored)).entries }
-  const goTo = (e: FileEntry) => { if (e.kind !== 'dir') return void pick(e.path); setHidden(false); setSel(null); setOpen((o) => new Set(o).add(e.path)); if (!nodes[e.path]) void load(e.path) }
+  const goTo = async (e: FileEntry) => { if (e.kind !== 'dir') return pick(e.path); if (!(await leave())) return; setHidden(false); setSel(null); setOpen((o) => new Set(o).add(e.path)); if (!nodes[e.path]) void load(e.path) }
   const copy = (t: string) => void navigator.clipboard?.writeText(t).catch(() => {})
-  const menuItems = (e: FileEntry): MenuEntry[] => [
+  const openMenu = (ev: React.MouseEvent, e: FileEntry) => {
+    ev.preventDefault()
+    const at = { x: ev.clientX, y: ev.clientY, e, copyable: false }
+    if (e.kind === 'dir' || !filesHere) return setMenu(at)
+    void canCopyFile(abs(e.path), true).then((copyable) => setMenu({ ...at, copyable })) // asked first: a real OS menu cannot gain a row once it is up
+  }
+  const menuItems = (e: FileEntry, copyable: boolean): MenuEntry[] => [
     ...(e.kind === 'dir' ? [] : [{ label: t('Open'), icon: 'file' as const, onSelect: () => void pick(e.path) }, ...(host ? [] : [{ label: t('Open in new tab'), icon: 'file' as const, onSelect: () => openFileTab(session, e.path, false) }])]),
-    ...(e.kind !== 'dir' && isMarkdownName(e.name) ? [{ label: t('Open preview'), icon: 'eye' as const, onSelect: () => { setRendered(true); setPv((n) => n + 1); void pick(e.path) } }] : []),
+    ...(e.kind !== 'dir' && isMarkdownName(e.name) ? [{ label: t('Open preview'), icon: 'eye' as const, onSelect: () => void pick(e.path, true) }] : []),
     ...(host ? [] : [{ label: multi.size > 1 && multi.has(e.path) ? t('Add {n} to chat', { n: multi.size }) : t('Add to chat'), icon: 'chat' as const, onSelect: () => emit('code-insert', { sessionId: id, text: multi.size > 1 && multi.has(e.path) ? mentionText([...multi].filter(isFile)) : `@${e.path}` }) }, 'sep' as const]),
+    ...(copyable ? [{ label: t('Copy file'), icon: 'copy' as const, onSelect: () => void copyFile(abs(e.path)) }] : []),
     { label: t('Copy path'), icon: 'copy', onSelect: () => copy(e.path) },
     ...(host ? [] : [{ label: t('Copy mention'), icon: 'copy' as const, onSelect: () => copy(`@${e.path}`) }]),
     { label: t('Copy absolute path'), icon: 'copy', onSelect: () => copy(abs(e.path)) },
@@ -426,7 +478,7 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
         <li key={e.path}>
           <Button size="sm" variant="ghost" className="fv-row" data-path={e.path} data-kind={e.kind} data-ignored={e.ignored || undefined} data-selected={sel === e.path || undefined} data-multi={multi.has(e.path) || undefined} aria-selected={multi.size ? multi.has(e.path) : undefined} disabled={e.blocked}
             draggable={e.kind !== 'dir' && !e.blocked} onDragStart={(ev) => dragRow(ev, e.path)}
-            onContextMenu={(ev) => { ev.preventDefault(); setMenu({ x: ev.clientX, y: ev.clientY, e }) }}
+            onContextMenu={(ev) => openMenu(ev, e)}
             aria-expanded={e.kind === 'dir' ? open.has(e.path) : undefined} aria-current={sel === e.path ? 'true' : undefined} onClick={(ev) => { if (ev.shiftKey || ev.metaKey || ev.ctrlKey) { ev.preventDefault(); pickRows(e.path, { shift: ev.shiftKey, toggle: ev.metaKey || ev.ctrlKey }); return } if (multi.size) setMulti(new Set()); anchor.current = e.path; void toggle(e) }} onDoubleClick={e.kind === 'dir' || host ? undefined : () => openFileTab(session, e.path, false)} style={{ paddingLeft: 8 + depth * 14 }}>
             <span className="fv-chev" aria-hidden="true">{e.kind === 'dir' && <Icon name="chevron" size={12} />}</span>
             <Icon name={fileIcon(e)} size={14} />
@@ -462,8 +514,8 @@ function FilesTree({ session, setDirty, head }: TabCtx & { /** The header's left
           onKeyDown={(e) => { if (e.key === 'ArrowLeft') { e.preventDefault(); nudge(-16) } else if (e.key === 'ArrowRight') { e.preventDefault(); nudge(16) } }} />
       </div>
       {hidden && <Tip label={t('Show the file tree (Cmd+F searches it)')}><Button size="sm" variant="ghost" icon="panel" className="fv-show" aria-label={t('Show file tree')} onClick={() => setHidden(false)} /></Tip>}
-      {sel ? <PreviewPane key={`${sel}:${pv}`} session={session} onList={listDir} onGo={goTo} path={sel} line={line} onDirty={onDirty} onBack={() => void leave().then((ok) => { if (ok) setSel(null) })} onCrumb={(dir) => void leave().then((ok) => { if (ok) { setSel(null); setOpen((o) => new Set(o).add(dir)); if (!nodes[dir]) void load(dir) } })} /> : <div className="fv-preview fv-empty"><EmptyState title={t('Pick a file')} desc={host ? t('Files in this folder open read only.') : t('Open a file, then Edit to change it. Saved into the session\'s folder.')} /></div>}
-      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.e)} onClose={() => setMenu(null)} label={menu.e.name} />}
+      {sel ? <PreviewPane key={`${sel}:${pv}`} session={session} onList={listDir} onGo={(e) => void goTo(e)} path={sel} line={line} onDirty={onDirty} leaving={leaving} onBack={() => void leave().then((ok) => { if (ok) setSel(null) })} onCrumb={(dir) => void leave().then((ok) => { if (ok) { setSel(null); setOpen((o) => new Set(o).add(dir)); if (!nodes[dir]) void load(dir) } })} /> : <div className="fv-preview fv-empty"><EmptyState title={t('Pick a file')} desc={host ? t('Files in this folder open read only.') : t('Open a file, then Edit to change it. Saved into the session\'s folder.')} /></div>}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.e, menu.copyable)} onClose={() => setMenu(null)} label={menu.e.name} />}
     </div>
   )
 }
@@ -478,13 +530,15 @@ export default function FilesView(props: TabCtx) {
   const reload = useCallback(() => hostApi.list().then(setFolders, () => setFolders([])), [])
   useEffect(() => { void reload() }, [reload])
   useEffect(() => { void isRemoteServer().then((r) => setCanAdd(!r && typeof window.desktop?.pickFolder === 'function')) }, [])
+  const leaveOpen: LeaveFile = useRef(null)
+  const show = async (to: string | null) => { if (to === at || !leaveOpen.current || (await leaveOpen.current())) setAt(to) }
   const cur = at ? folders.find((f) => f.id === at) : undefined
   useEffect(() => { if (at && folders.length && !cur) setAt(null) }, [at, cur, folders.length]) // a folder removed elsewhere: back to the worktree
   const add = async () => {
     setErr(null)
     const p = await window.desktop.pickFolder().catch(() => null)
     if (!p) return
-    try { const f = await hostApi.add(p); await reload(); setAt(f.id) } catch (e) { setErr(errText(e)) }
+    try { const f = await hostApi.add(p); await reload(); await show(f.id) } catch (e) { setErr(errText(e)) }
   }
   const remove = async (f: HostFolder) => {
     if (!(await askConfirm({ title: t('Stop showing {name}?', { name: f.label }), body: t('{path} is no longer readable from Tabs. Nothing on disk changes.', { path: f.path }), confirmLabel: t('Remove') }))) return
@@ -492,8 +546,8 @@ export default function FilesView(props: TabCtx) {
     setAt(null); void reload()
   }
   const items: MenuEntry[] = [
-    { label: t('Worktree'), icon: 'branch', onSelect: () => setAt(null) },
-    ...folders.map((f) => ({ label: f.label, icon: 'folder' as const, onSelect: () => setAt(f.id) })),
+    { label: t('Worktree'), icon: 'branch', onSelect: () => void show(null) },
+    ...folders.map((f) => ({ label: f.label, icon: 'folder' as const, onSelect: () => void show(f.id) })),
     ...(canAdd ? ['sep' as const, { label: t('Add a folder…'), icon: 'plus' as const, onSelect: () => void add() }] : []),
     ...(cur ? [{ label: t('Remove {name}', { name: cur.label }), icon: 'x' as const, onSelect: () => void remove(cur) }] : []),
   ]
@@ -503,6 +557,6 @@ export default function FilesView(props: TabCtx) {
   const shown: TabCtx['session'] = cur ? { ...session, id: `${HOST}${cur.id}`, cwd: cur.path, machineId: undefined, live: false } : session
   return <>
     {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-    <FilesTree key={shown.id} {...props} session={shown} head={head} />
+    <FilesTree key={shown.id} {...props} session={shown} head={head} leaveOpen={leaveOpen} />
   </>
 }

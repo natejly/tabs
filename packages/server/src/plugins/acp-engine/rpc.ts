@@ -1,4 +1,4 @@
-import { deprioritize } from '@boathouse/protocol/priority'
+import { deprioritize } from '@tabs/protocol/priority'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { killGroup } from '../codex-cli/cli.js'
 

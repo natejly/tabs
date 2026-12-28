@@ -22,7 +22,7 @@ export function initLog(dataRoot: string, o?: { maxBytes?: number }): void {
 export const logRoot = (): string => root
 
 function level(): Level {
-  const v = process.env.BOATHOUSE_LOG_LEVEL?.toLowerCase()
+  const v = process.env.TABS_LOG_LEVEL?.toLowerCase()
   return v === 'debug' || v === 'info' || v === 'warn' || v === 'error' ? v : 'info'
 }
 
@@ -78,7 +78,7 @@ function write(lv: Level, scope: string, msg: string, fields?: Record<string, un
   if (RANK[lv] < RANK[level()]) return
   const line = JSON.stringify({ ts: new Date().toISOString(), level: lv, scope, msg: redact(msg), fields: redactDeep(plain(fields ?? {})) })
   emit(lv, line)
-  if (process.env.BOATHOUSE_STDERR_LOGFILE !== '1') append(line) // the desktop already redirects our stderr into this same file
+  if (process.env.TABS_STDERR_LOGFILE !== '1') append(line) // the desktop already redirects our stderr into this same file
 }
 
 export const log = {

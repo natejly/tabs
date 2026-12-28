@@ -1,4 +1,4 @@
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api'
 import { Skeleton } from '../../ui'

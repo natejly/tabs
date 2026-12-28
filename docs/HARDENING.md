@@ -95,7 +95,7 @@ a control. Every limit below is enforced in code, outside the model.
   /api/audit?agentId=&limit=200&before=` (newest first). Never log the API key, owner token or credentials.
 - **H7 Kill switch.** `POST /api/stop-all` → interrupt every run, deny every pending approval, pause all
   routines and heartbeats, set global `halted: true`; while halted, every model call and bridge request is
-  refused and sendPrompt returns 409 "Boathouse is stopped. Resume in Settings." `POST /api/resume` clears it
+  refused and sendPrompt returns 409 "Tabs is stopped. Resume in Settings." `POST /api/resume` clears it
   (routines stay paused until individually resumed; show that). Both audited.
 - **H8 Bridge expiry + presence.** A bridge request not picked up by the daemon within 30 s, or not finished
   within its timeout, resolves as tool error "Your computer is offline or not responding" (ordinary tool
@@ -114,11 +114,14 @@ a control. Every limit below is enforced in code, outside the model.
 ## D — Daemon hardening
 
 - **D1 Hard deny list** (cannot be overridden by settings, approvals or auto-review):
-  - Paths (read/ls/upload, resolved after symlinks): the data root `~/.boathouse` (so the agent can't
-    change its own permission), `~/.boathouse` (or `~/.grokbot-clone` if that folder still holds data), `~/.grokbot` (another app), `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gcloud`,
-    `~/Library/Keychains`, browser profile stores (`~/Library/Application Support/Google/Chrome`,
-    `.../BraveSoftware`, `.../Firefox`, `~/Library/Safari`, `~/Library/Cookies`), `~/Library/Messages`,
-    `~/.claude/.credentials*`, any `.env` file → refused "Boathouse never touches that location".
+  - Paths (read/ls/upload, resolved after symlinks): the data root (so the agent can't change its own permission), any `.env` file, and every
+    place on the shared list `packages/protocol/src/secretPaths.ts`: Tabs' own data folders and browser profile, SSH, cloud and package sign-ins,
+    the coding tools' sign-ins, browser profiles, keychains, mail and messages, shell history, in their Linux and macOS names. Refused
+    "Tabs never touches that location". Coding sessions refuse the same list (`plugins/claude-code/secretpaths.ts`): add a new place there once,
+    and `secretpaths.shared.test.ts` checks both sides.
+  - Entries marked coding side only (`~/.claude`, `~/.docker`, ...) are refused whole to coding sessions; the daemon refuses just the sign-in
+    files in them (`~/.claude/.credentials*`, `~/.docker/config.json`, ...). It also leaves open what holds no sign-in inside a protected folder:
+    a Bot's saved downloads, checkouts the coding tools keep (`~/.codex/worktrees`), and their programs (`OPEN` in `daemon/src/deny.ts`).
   - Shell: refuse commands that reference any of those paths literally, or match: `security
     (find|dump|export)-`, `dump-keychain`, `csrutil`, `diskutil (erase|zero|secureErase)`, `mkfs`, `dd .*of=/dev/`,
     `rm -rf (/|~|\$HOME)(\s|$)`, `launchctl (load|bootstrap|unload|bootout)`, `defaults write .*(grokbot|boathouse)`,
@@ -128,7 +131,7 @@ a control. Every limit below is enforced in code, outside the model.
   if the file's hash still equals what that write produced. Both use the same `resolveScoped` + deny checks and the same permission as the write.
   Files over 50 MB get no backup (the result says so). Kept: 200 entries, 500 MB, 7 days, pruned at write time and at start.
 - **D2 Env scrubbing.** The daemon strips from its own env, and from every shell it spawns, variables matching
-  `/(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH)/i` plus `BOATHOUSE_UC_CREDENTIAL`; shells get `BOATHOUSE_AGENT=1`.
+  `/(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH)/i` plus `TABS_UC_CREDENTIAL`; shells get `TABS_AGENT=1`.
 - **D3 Local audit log** `local-exec-audit.jsonl` (0600): every frame received, the permission decision and
   reason, exit code, bytes. Independent of the server.
 - **D4 Local kill.** If `local-settings.json`/`settings.json` has `halted: true` (written by the desktop kill
@@ -139,7 +142,7 @@ a control. Every limit below is enforced in code, outside the model.
 
 - **U1 Tray (menu bar)**: status (running / N waiting for approval / stopped), "Stop all agents" (calls
   `/api/stop-all` and **also** writes `halted: true` to the local settings file so the daemon stops even if
-  the server is unreachable), "Resume", "Open Boathouse", "Quit". Global shortcut `CommandOrControl+Alt+Shift+.`
+  the server is unreachable), "Resume", "Open Tabs", "Quit". Global shortcut `CommandOrControl+Alt+Shift+.`
   triggers Stop all. The app must start minimized-to-tray friendly (closing the window keeps the tray; Quit quits).
 - **U2 Daemon lifecycle**: respawn the daemon if it exits (backoff 2 s→60 s); exit code 3 → mint a new
   credential and respawn. The server env passed to a spawned server keeps the API key; the daemon's spawn env
@@ -149,10 +152,10 @@ a control. Every limit below is enforced in code, outside the model.
 - **U4 Prod CSP** in the renderer HTML: `default-src 'self'; connect-src 'self' http://127.0.0.1:4000
   http://localhost:4000; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src 'none'` except
   the Library HTML preview iframe uses `srcdoc` with `sandbox=""`.
-- **U5 Screenshot hook for verification**: if `BOATHOUSE_SCREENSHOT=<dir>` is set, after the renderer loads,
+- **U5 Screenshot hook for verification**: if `TABS_SCREENSHOT=<dir>` is set, after the renderer loads,
   capture `webContents.capturePage()` for each main view (chat with the main Bot, Settings, Activity, Usage)
   by sending a renderer navigation IPC, write PNGs to that dir, then continue normally. Dev only.
-- **U6 UI design pass** (no new deps). Direction: calm, dense, Boathouse-like dark UI with a refined light theme.
+- **U6 UI design pass** (no new deps). Direction: calm, dense, Tabs-like dark UI with a refined light theme.
   - Type scale (13/14/15/18/22), 4 px spacing grid, one accent (tokens), hairline borders, soft surfaces,
     `prefers-reduced-motion` respected, focus rings, ≥ 4.5:1 contrast.
   - Sidebar: Bot avatars (emoji on colored circle) with live status rings (idle/thinking/working/waiting),

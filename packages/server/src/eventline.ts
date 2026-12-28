@@ -1,4 +1,4 @@
-import type { EntryBody } from '@boathouse/protocol'
+import type { EntryBody } from '@tabs/protocol'
 import type { Ctx } from './ctx.js'
 
 export type EventOpen = NonNullable<Extract<EntryBody, { kind: 'event_line' }>['open']>

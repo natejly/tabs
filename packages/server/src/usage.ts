@@ -1,5 +1,5 @@
-import { featureOf, resolveTimezone } from '@boathouse/protocol'
-import type { BillingSource, PayReason, UsageBreakdownRow, UsageGroup, Settings, UsageResponse, UsageRow } from '@boathouse/protocol'
+import { featureOf, resolveTimezone } from '@tabs/protocol'
+import type { BillingSource, PayReason, UsageBreakdownRow, UsageGroup, Settings, UsageResponse, UsageRow } from '@tabs/protocol'
 import type { BetaMessage } from './claude.js'
 import { kvGet, kvSet, type DB } from './db.js'
 import { isCliChat, priceOf, providerOf } from './providers/models.js'

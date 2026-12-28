@@ -3,7 +3,7 @@ import { log } from './log.js';
 import { redact } from './redact.js'
 import { HttpError } from './util.js'
 import Anthropic from '@anthropic-ai/sdk'
-import { NEEDS_UNATTENDED_MODEL, REVIEWER_MODEL, type BillingSource, type Effort, type Initiator, type PayReason, type Settings } from '@boathouse/protocol'
+import { NEEDS_UNATTENDED_MODEL, REVIEWER_MODEL, type BillingSource, type Effort, type Initiator, type PayReason, type Settings } from '@tabs/protocol'
 import { PlanImageRejected, PlanStop } from './plugins/chatgpt/pay.js'
 import { capsOf } from './providers/caps.js'
 import { normModel } from './providers/models.js'
@@ -183,7 +183,7 @@ export class NeedsUnattendedModel extends ConfigError { readonly code = NEEDS_UN
 export class HaltedError extends Error {}
 
 /** No stream event for this long = a dead connection; abort so the transient retry / error path runs. */
-export const stallMs = (): number => Number(process.env.BOATHOUSE_STREAM_STALL_MS) || 90_000
+export const stallMs = (): number => Number(process.env.TABS_STREAM_STALL_MS) || 90_000
 const REVIEW_TIMEOUT_MS = 120_000
 /** Retry policy timing for `withGuards`. Fields so tests and the loop eval can shrink them; production never touches them. `retryMs` is the first backoff step (500ms·2^n, cap 16 steps), `scale` shrinks a provider's Retry-After. */
 export const guardTiming = { retryMs: 500, scale: 1 }
@@ -261,7 +261,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
           }
         }
         const fin = await s.finalMessage()
-        if (process.env.BOATHOUSE_DEBUG_API) log.info('claude', '[claude] betas', { extra: [betas.join(','), 'usage', JSON.stringify(fin.usage)] })
+        if (process.env.TABS_DEBUG_API) log.info('claude', '[claude] betas', { extra: [betas.join(','), 'usage', JSON.stringify(fin.usage)] })
         return fin
       } catch (e) {
         if (stalled && !req.signal?.aborted) throw new StreamStall(stallMs())
@@ -349,6 +349,8 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
 export interface Guards {
   usage: Usage
   settings(): Settings
+  /** The server has its data ready and waits to be let go (bootstate.ts): a call now is work that must not start. */
+  onHold?(): boolean
   trace?(row: Record<string, unknown>): void
   /** A turn call was answered by the owner's fallback model after the chosen one failed transiently. The caller posts the chat notice (once per turn). */
   onFallback?(info: { agentId: string | undefined; sessionId: string | undefined; signal: AbortSignal | undefined; from: string; to: string }): void
@@ -385,6 +387,7 @@ function fallbackFor(fb: string | undefined, req: TurnRequest): string | undefin
 export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
   const before = (): void => {
     if (g.settings().halted) throw new HaltedError('Tabs is stopped. Resume in Settings.')
+    if (g.onHold?.()) throw new HaltedError('Tabs is being updated. Nothing starts until that is done.')
   }
   const billingOf = (model: string, paid?: { billing: BillingSource }): BillingSource => paid?.billing ?? (model.startsWith('local:') ? 'local' : 'api_key')
   const why = (paid?: { reason?: PayReason }) => ({ reason: paid?.reason })
@@ -602,6 +605,12 @@ export function isTransient(e: unknown): boolean {
   if (e instanceof ProviderError) return e.status !== undefined ? e.status >= 500 || e.status === 408 || e.status === 409 : !e.code || /server_error|overloaded|internal_error/i.test(e.code)
   return isNodeNet(e)
 }
+
+/**
+ * The provider is down or out of reach, whatever was asked of it. Wider than `isTransient`, which also decides retries and the fallback model:
+ * it takes in a client that has already retried (`outage`), and siwc, whose errors say `retryable` themselves.
+ */
+export const isOutage = (e: unknown): boolean => isTransient(e) || (e as { outage?: boolean } | undefined)?.outage === true || (e as { retryable?: boolean } | undefined)?.retryable === true
 
 const LOST = (e: unknown): string => { const c = causes(e)[0]; return `Lost connection to the model provider${c?.message ? ` (${c.message})` : ''}; try again` }
 

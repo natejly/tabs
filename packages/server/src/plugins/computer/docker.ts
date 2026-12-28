@@ -1,9 +1,11 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { log } from '../../log.js';
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import type { BoxState } from '@boathouse/protocol'
+import type { BoxState } from '@tabs/protocol'
 import type { ExecArgvOpts, ExecOpts, ExecResult, Sandbox, SandboxProc } from '../../slots.js'
 import { recordError } from '../../errors.js'
+import { foregroundLaunch, stopInBox } from '../../jobs.js'
 import { Capture, errMsg } from '../../util.js'
 import { ComputerOff } from './off.js'
 import { dockerBackend, spawnCli, wrapBackend, type ComputerBackend } from './backend.js'
@@ -58,6 +60,13 @@ export interface RunOpts {
   signal?: AbortSignal
   killAfterMs?: number
   onChunk?: (s: string) => void
+  /** Characters of output to keep (default 100,000; the middle goes first, and the result says `cut`). For callers that read the output as data. */
+  maxOutput?: number
+  /**
+   * For a command the caller ends itself: killing the CLI ends only our side of an `exec`, the program stays in the box. With this, `signal` ends the wait at once with
+   * the output so far and leaves the CLI running (up to `killAfterMs`). `line` gets each line of stderr until it answers true (that line is not output), `closed` runs when the CLI has ended.
+   */
+  own?: { line(s: string): boolean; closed(): void }
 }
 export interface RunResult {
   stdout: string
@@ -65,11 +74,12 @@ export interface RunResult {
   /** stdout+stderr interleaved in arrival order, capped. */
   combined: string
   code: number | null
+  cut?: boolean
 }
 
 export type DockerFn = (args: string[], o?: RunOpts) => Promise<RunResult>
 /** Like DockerFn but stdout stays raw bytes; stops (and reports `truncated`) once more than `maxBytes` arrive. */
-export type DockerBinFn = (args: string[], o: { maxBytes: number; signal?: AbortSignal }) => Promise<{ stdout: Buffer; stderr: string; code: number | null; truncated: boolean }>
+export type DockerBinFn = (args: string[], o: { maxBytes: number; signal?: AbortSignal; killAfterMs?: number }) => Promise<{ stdout: Buffer; stderr: string; code: number | null; truncated: boolean }>
 
 const bytesCli = (bin: string): DockerBinFn => (args, o) =>
   new Promise((resolve, reject) => {
@@ -82,9 +92,15 @@ const bytesCli = (bin: string): DockerBinFn => (args, o) =>
       chunks.push(b)
     })
     child.stderr.on('data', (b: Buffer) => { if (stderr.length < 4000) stderr += b.toString('utf8') })
-    o.signal?.addEventListener('abort', () => child.kill('SIGKILL'), { once: true })
-    child.on('error', reject)
-    child.on('close', (code) => resolve({ stdout: truncated ? Buffer.alloc(0) : Buffer.concat(chunks), stderr, code, truncated }))
+    const kill = () => child.kill('SIGKILL')
+    const timer = o.killAfterMs ? setTimeout(kill, o.killAfterMs) : undefined
+    o.signal?.addEventListener('abort', kill, { once: true })
+    child.on('error', (e) => { clearTimeout(timer); reject(e) })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      o.signal?.removeEventListener('abort', kill)
+      resolve({ stdout: truncated ? Buffer.alloc(0) : Buffer.concat(chunks), stderr, code, truncated })
+    })
   })
 
 /**
@@ -116,25 +132,39 @@ const PROBE = 'p="$1"; [ -e "$p" ] || { echo missing; exit 0; }; [ "$(readlink -
 function namedCli(bin: string, missing: string): DockerFn {
   return (args, o = {}) => new Promise((resolve, reject) => {
     const child = spawnCli(bin, args, { stdio: ['pipe', 'pipe', 'pipe'] })
-    const out = new Capture(), err = new Capture(), both = new Capture()
-    const feed = (cap: Capture) => (b: Buffer) => {
-      const s = b.toString('utf8')
+    const out = new Capture(o.maxOutput), err = new Capture(o.maxOutput), both = new Capture(o.maxOutput)
+    const feed = (cap: Capture) => (s: string) => {
       cap.push(s)
       both.push(s)
       o.onChunk?.(both.recent())
     }
-    child.stdout.on('data', feed(out))
-    child.stderr.on('data', feed(err))
+    const { own } = o, toErr = feed(err)
+    let held: string | undefined = own && '' // stderr up to the line `own` waits for; the CLI can print a warning of its own before it
+    const lines = (s: string) => {
+      held += s
+      for (let nl; held !== undefined && (nl = held.indexOf('\n') + 1); ) {
+        const line = held.slice(0, nl), rest = held.slice(nl), ours = own!.line(line.slice(0, -1))
+        held = ours ? undefined : rest
+        if (!ours) toErr(line); else if (rest) toErr(rest)
+      }
+    }
+    child.stdout.setEncoding('utf8').on('data', feed(out)) // a character can be split between two chunks
+    child.stderr.setEncoding('utf8').on('data', (s: string) => (held === undefined ? toErr(s) : lines(s)))
     const kill = () => child.kill('SIGKILL')
     const timer = o.killAfterMs ? setTimeout(kill, o.killAfterMs) : undefined
-    o.signal?.addEventListener('abort', kill, { once: true })
-    child.on('error', (e) =>
-      reject((e as NodeJS.ErrnoException).code === 'ENOENT' ? new Error(missing) : e),
-    )
+    const settle = (code: number | null) => resolve({ stdout: out.toString(), stderr: err.toString(), combined: both.toString(), code, ...(both.cut ? { cut: true } : {}) })
+    const stop = own ? () => settle(null) : kill
+    o.signal?.addEventListener('abort', stop, { once: true })
+    child.on('error', (e) => {
+      own?.closed()
+      reject((e as NodeJS.ErrnoException).code === 'ENOENT' ? new Error(missing) : e)
+    })
     child.on('close', (code) => {
       clearTimeout(timer)
-      o.signal?.removeEventListener('abort', kill)
-      resolve({ stdout: out.toString(), stderr: err.toString(), combined: both.toString(), code })
+      o.signal?.removeEventListener('abort', stop)
+      if (held) toErr(held)
+      settle(code)
+      own?.closed()
     })
     child.stdin.on('error', () => {})
     child.stdin.end(o.input ?? '')
@@ -160,6 +190,8 @@ export function bindMount(host: string, dest: string): string[] {
 /** box-display's tint2 line, run as `chrome` to bring a hidden dock back. */
 export const DOCK_UP = 'export DISPLAY=:1; pgrep -r R,S,D -u chrome -x tint2 >/dev/null || (nohup tint2 -c /etc/xdg/tint2/tint2rc >/home/chrome/log/tint2.log 2>&1 &)'
 export const BOX_IDLE_MS = 30 * 60_000
+/** How long a busy box is looked at again before it counts as working: longer than a preview's peek takes, shorter than the gap between two of them (and than the 3 s a quit gives stopIdle). */
+const SETTLE_MS = 2_000
 /** The display image's long-lived screen daemons (box-display, and box-browser's chromium, its children and box-cdp-broker); they never count as work. A viewer or CDP pipe is a `socat`, which does. */
 const SCREEN_DAEMON = /^((\S*\/)?(Xvfb|openbox|tint2|x11vnc|chromium|chrome_crashpad_handler)|node \S*box-cdp-broker)(\s|$)/
 
@@ -172,8 +204,8 @@ export const DISPLAY_BOX_IMAGE = 'boathouse-box-display:4'
 const LEGACY_DISPLAY_BOX_IMAGE = 'grokbot-box-display:2'
 
 /**
- * The image a new box starts from: an explicit BOATHOUSE_BOX_IMAGE wins; otherwise the local display image when it was built; otherwise the plain node image.
- * ponytail: setting BOATHOUSE_BOX_IMAGE to the default name itself reads as unset; add a flag in Config if that ever matters.
+ * The image a new box starts from: an explicit TABS_BOX_IMAGE wins; otherwise the local display image when it was built; otherwise the plain node image.
+ * ponytail: setting TABS_BOX_IMAGE to the default name itself reads as unset; add a flag in Config if that ever matters.
  */
 export async function resolveImage(configured: string, run: DockerFn): Promise<string> {
   if (configured !== DEFAULT_BOX_IMAGE) return configured
@@ -222,15 +254,19 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   }
   /** Bots whose box runs the plain node image: its display image may have been built since, so each start looks again. */
   const onNode = new Set<string>()
-  /** `docker exec` that failed to run (spawn error or no exit status). A command's own non-zero exit is not recorded. */
-  const execRun = (agentId: string, args: string[], o?: RunOpts): Promise<RunResult> => run(args, o).then((r) => {
-    if (r.code === null) recordError(new Error(r.stderr.trim() || 'container exec ended without a status'), { source: 'exec', scope: 'box', botId: agentId })
+  /** `docker exec` that failed to run (spawn error or no exit status). A command's own non-zero exit is not recorded, nor is a Stop. */
+  const recorded = <R extends { stderr: string; code: number | null }>(agentId: string, p: Promise<R>, signal?: AbortSignal): Promise<R> => p.then((r) => {
+    if (r.code === null && !signal?.aborted) recordError(new Error(r.stderr.trim() || 'container exec ended without a status'), { source: 'exec', scope: 'box', botId: agentId })
     return r
   }, (e) => {
     recordError(e, { source: 'exec', scope: 'box', botId: agentId })
     throw e
   })
-  const bin: DockerBinFn = o.dockerBin ?? ((args, bo) => {
+  const execRun = (agentId: string, args: string[], o?: RunOpts): Promise<RunResult> => recorded(agentId, run(args, o), o?.signal)
+  const bin: DockerBinFn = o.dockerBin ?? (o.docker ? async (args, { maxBytes, ...ro }) => { // tests that fake only the text runner
+    const r = await run(args, ro), stdout = Buffer.from(r.stdout, 'utf8')
+    return { stdout, stderr: r.stderr, code: r.code, truncated: stdout.length > maxBytes }
+  } : (args, bo) => {
     const spec = backend.prepare(args)
     if (spec.reply) return Promise.resolve({ stdout: Buffer.alloc(0), stderr: spec.reply.stderr, code: spec.reply.code, truncated: false })
     return bytesCli(backend.bin)(spec.args, bo)
@@ -273,7 +309,8 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     const name = boxName(agentId)
     try {
       if ((await state(agentId)) !== 'running') return
-      if (await running(name)) return arm(agentId, idleMs)
+      if (await working(name)) return arm(agentId, idleMs)
+      if (idle.has(agentId)) return // used while we looked: that use armed the next stop
       await preStop(agentId)
       const r = await run(['stop', name])
       if (r.code !== 0) return log.warn('box', '[box] idle stop failed:', { extra: r.stderr.trim() })
@@ -309,6 +346,15 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     const r = await run(['top', name, '-eo', 'args']).catch(() => undefined)
     if (!r || r.code !== 0) return true
     return r.stdout.split('\n').slice(1).some((l) => l.trim() && l.trim() !== 'sleep infinity' && !SCREEN_DAEMON.test(l.trim()))
+  }
+  /** `running`, for whoever wants to stop the box: a preview's peek (display.ts) runs in it for a moment every few seconds and must not pass for use, so a busy box is looked at again for a short while. What is really working is still there. */
+  async function working(name: string): Promise<boolean> {
+    const settle = Math.min(SETTLE_MS, idleMs / 10), until = Date.now() + settle
+    while (await running(name)) {
+      if (Date.now() >= until) return true
+      await new Promise((r) => { setTimeout(r, settle / 5) })
+    }
+    return false
   }
 
   /** `docker rename` keeps the home and browser volumes mounted. A failed rename must not start a second, empty computer. */
@@ -396,8 +442,11 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     if (used([...others]) + w(agentId) > cap) {
       const list = [...others]
       let freed = 0, freedN = 0
-      for (const n of list.filter((n) => !inflight.get(idOf(n))).sort((a, b) => (lastTouch.get(idOf(a)) ?? 0) - (lastTouch.get(idOf(b)) ?? 0))) {
-        if (await running(n)) continue
+      // Looked at together, so several busy boxes cost the second look's wait once.
+      const looks = list.filter((n) => !inflight.get(idOf(n))).sort((a, b) => (lastTouch.get(idOf(a)) ?? 0) - (lastTouch.get(idOf(b)) ?? 0)).map((n) => [n, working(n)] as const)
+      for (const [n, look] of looks) {
+        // In use. The first look is old once the boxes before this one were waited out or stopped (a job may have started since), so an idle box is looked at once more right before its stop.
+        if ((await look) || inflight.get(idOf(n)) || (await working(n)) || inflight.get(idOf(n))) continue
         lastTouch.delete(idOf(n)); clearTimeout(idle.get(idOf(n))); idle.delete(idOf(n))
         await preStop(idOf(n))
         await run(['stop', n])
@@ -431,9 +480,11 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   /**
    * The Bot drives the box browser's GUI, so keep it from opening the cookie DB or the profile as a page (file://, view-source:, DevTools). A root-owned
    * managed policy (Debian's path) that the chrome user cannot edit; rewritten on every start, a failure fails the provision. CDP over the pipe is unaffected.
+   * No file dialogs either, to open or to save: the Bot is told to attach files with boathouse_browser's upload (library files only, with its own card). The setting covers dialogs and
+   * nothing else. A page's own downloads and DOM.setFileInputFiles need no dialog, and a Chromium that is already running rereads the policy by itself (both checked on Chrome 159).
    */
   const POLICY_FILE = '/etc/chromium/policies/managed/boathouse.json'
-  const POLICY = JSON.stringify({ URLBlocklist: ['file://*', 'devtools://*', 'chrome://settings/*', 'chrome://password-manager/*'] }) // not DeveloperToolsAvailability: it blocks our own CDP (Target.attachToTarget)
+  const POLICY = JSON.stringify({ URLBlocklist: ['file://*', 'devtools://*', 'chrome://settings/*', 'chrome://password-manager/*'], AllowFileSelectionDialogs: false }) // not DeveloperToolsAvailability: it blocks our own CDP (Target.attachToTarget)
   const POLICY_CMD = `install -d -m 755 -o root -g root /etc/chromium/policies/managed && printf '%s' '${POLICY}' > ${POLICY_FILE}.tmp && chown root:root ${POLICY_FILE}.tmp && chmod 644 ${POLICY_FILE}.tmp && mv -f ${POLICY_FILE}.tmp ${POLICY_FILE}`
   /** Chown /home/box ourselves (mount points pruned) before box-provision: images in the wild chown host-folder mounts, which Apple containers refuse. */
   const PROVISION = String.raw`command -v box-provision >/dev/null || exit 3; [ -e /root/.box-owned ] || { find /home/box -xdev -mindepth 1 -type d -exec mountpoint -q {} \; -prune -o -exec chown -h box:box {} + ; touch /root/.box-owned; }; box-provision && ${RAMSTORE} && ${POLICY_CMD} && echo isolated`
@@ -465,16 +516,34 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   async function exec1(agentId: string, command: string, o: ExecOpts): Promise<ExecResult> {
     await ensure(agentId, o.signal)
     const sec = Math.max(1, Math.min(o.timeoutSec ?? 120, 3600))
+    const job = o.signal && foregroundLaunch(randomUUID(), command, sec) // only a command that can be stopped needs its pid
+    let open = true, known!: (pid?: number) => void
+    const pid = new Promise<number | undefined>((r) => { known = r })
+    const closed = () => { open = false; known() }
+    // On Stop the caller has its answer at once; the command is ended after that. Its pid can still be on the way, when Stop came while the box was starting it.
+    const end = () => void busy(agentId, async () => {
+      const n = await pid
+      if (!n || !open) return // it never ran, or it finished in the same moment
+      await stopInBox({ state, exec }, agentId, n, job!.log, o.as).catch((e: unknown) => {
+        if (!open) return
+        log.warn('box', '[box] could not stop a command:', { extra: errMsg(e) })
+        o.onStopFailed?.({ pid: n, logPath: job!.log })
+      })
+    }).catch((e: unknown) => log.warn('box', '[box] stop:', { extra: errMsg(e) }))
+    o.signal?.addEventListener('abort', end, { once: true })
     // `timeout` inside the container kills the command itself; the host-side kill is only a backstop.
-    const r = await execRun(agentId, ['exec', ...(o.input !== undefined ? ['-i'] : []), ...who(agentId, o.as), boxName(agentId), 'timeout', '-k', '5', String(sec), 'bash', '-lc', command], {
+    const r = await execRun(agentId, ['exec', ...(o.input !== undefined ? ['-i'] : []), ...who(agentId, o.as), boxName(agentId), ...(job?.argv ?? ['timeout', '-k', '5', String(sec), 'bash', '-lc', command])], {
       input: o.input,
       signal: o.signal,
       killAfterMs: (sec + 15) * 1000,
       onChunk: o.onChunk,
-    })
+      maxOutput: o.maxOutput,
+      ...(job ? { own: { line: (l) => { const n = job.pid(l); if (n) known(n); return !!n }, closed } } : {}),
+    }).catch((e: unknown) => { closed(); throw e }).finally(() => o.signal?.removeEventListener('abort', end))
     const notice = stale.has(agentId) ? `\n[notice: this computer will be rebuilt (a newer image or a ~/files folder) the next time nothing is running in it; your files in ${BOX_HOME} are kept]` : ''
-    if (r.code === 124 || r.code === 137) return { output: `${r.combined}\n[timed out after ${sec}s]${notice}`, exitCode: r.code }
-    return { output: r.combined + notice, exitCode: r.code }
+    const cut = r.cut ? { cut: true } : {}
+    if (r.code === 124 || r.code === 137) return { output: `${r.combined}\n[timed out after ${sec}s]${notice}`, exitCode: r.code, ...cut }
+    return { output: r.combined + notice, exitCode: r.code, ...cut }
   }
 
   /** One program, one argv: every element reaches the program as is (no shell). Server code only; there is no root. */
@@ -489,6 +558,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
       input: o.input,
       signal: o.signal,
       killAfterMs: (sec + 15) * 1000,
+      maxOutput: o.maxOutput,
     })
     if (o.detach) {
       if (r.code !== 0) throw new Error(`Could not start it in the background: ${(r.stderr || r.stdout).trim().slice(-300) || `exit code ${r.code}`}`)
@@ -499,13 +569,16 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   }
 
   const FILE_OP_SEC = 60
-  const mustRun = (agentId: string, args: string[], input?: string, signal?: AbortSignal): Promise<string> =>
+  /** One file operation as the Bot's user: bounded inside and outside the box, ended by `signal`; a non-zero exit throws the program's own words. */
+  const fileOp = <R extends { stderr: string; code: number | null }>(agentId: string, args: string[], signal: AbortSignal | undefined, go: (argv: string[], o: { signal?: AbortSignal; killAfterMs: number }) => Promise<R>): Promise<R> =>
     busy(agentId, async () => {
       await ensure(agentId, signal)
-      const r = await execRun(agentId, ['exec', '-i', ...who(agentId), boxName(agentId), 'timeout', '-k', '5', String(FILE_OP_SEC), ...args], { input, signal, killAfterMs: (FILE_OP_SEC + 15) * 1000 })
+      const r = await recorded(agentId, go(['exec', '-i', ...who(agentId), boxName(agentId), 'timeout', '-k', '5', String(FILE_OP_SEC), ...args], { signal, killAfterMs: (FILE_OP_SEC + 15) * 1000 }), signal)
       if (r.code !== 0) throw new Error(r.stderr.trim() || `exit code ${r.code}`)
-      return r.stdout
+      return r
     })
+  /** Its stdout is for reading by eye only: past 100,000 characters the middle is cut. File contents go through `bin`. */
+  const mustRun = async (agentId: string, args: string[], input?: string, signal?: AbortSignal): Promise<string> => (await fileOp(agentId, args, signal, (argv, o) => run(argv, { input, ...o }))).stdout
 
   async function spawnProc(agentId: string, argv: string[], so: BoxSpawnOpts): Promise<SandboxProc> {
     await ensure(agentId)
@@ -568,13 +641,13 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     execArgv,
     spawn: spawnProc,
     readFile: async (a, p, ro) => {
-      const out = await mustRun(a, ['head', '-c', String(READ_MAX + 1), '--', normBox(deny(a, 'readFile', p))], undefined, ro?.signal)
-      const buf = Buffer.from(out, 'utf8')
-      return buf.length > READ_MAX ? `${buf.subarray(0, READ_MAX).toString('utf8')}\n[truncated: only the first ${READ_MAX / 1_048_576} MB of this file is shown]` : out
+      const { stdout, truncated } = await fileOp(a, ['head', '-c', String(READ_MAX + 1), '--', normBox(deny(a, 'readFile', p))], ro?.signal, (argv, bo) => bin(argv, { maxBytes: READ_MAX + 1, ...bo }))
+      if (truncated) throw new Error(`Could not read ${p} whole`)
+      return stdout.length > READ_MAX ? `${stdout.subarray(0, READ_MAX).toString('utf8')}\n[truncated: only the first ${READ_MAX / 1_048_576} MB of this file is shown]` : stdout.toString('utf8')
     },
-    // tmp + mv: a kill mid-write leaves the previous file intact (the trap removes the partial tmp).
+    // tmp + mv: a kill mid-write leaves the previous file intact (the trap removes the partial tmp). A killed docker client only ends the input, so the size is checked before the move.
     writeFile: async (a, p, c, ro) => {
-      await mustRun(a, ['sh', '-c', 't="$1.tmp.$$"; trap \'rm -f "$t"\' EXIT; trap \'exit 143\' INT TERM; mkdir -p "$(dirname "$1")" && cat > "$t" && mv -f "$t" "$1"', 'sh', normBox(deny(a, 'writeFile', p))], c, ro?.signal)
+      await mustRun(a, ['sh', '-c', `t="$1.tmp.$$"; trap 'rm -f "$t"' EXIT; trap 'exit 143' INT TERM; mkdir -p "$(dirname "$1")" && cat > "$t" && { [ $(wc -c < "$t") -eq ${Buffer.byteLength(c, 'utf8')} ] || { echo 'the text did not arrive whole, so the file was not changed' >&2; exit 74; }; } && mv -f "$t" "$1"`, 'sh', normBox(deny(a, 'writeFile', p))], c, ro?.signal)
     },
     list: async (a, p, ro) => mustRun(a, ['ls', '-la', '--', normBox(deny(a, 'list', p))], undefined, ro?.signal),
     copyOut: (agentId, p, co = {}) =>
@@ -598,9 +671,12 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
       }),
     /** App quit: stop every box that is running nothing but its screen daemons. Busy ones are left to finish. */
     async stopIdle() {
+      const names = new Set<string>()
       for (const label of ['boathouse.clone=1', 'grokbot.clone=1'])
         for (const n of ((await run(['ps', '--filter', `label=${label}`, '--format', '{{.Names}}']).catch(() => undefined))?.stdout ?? '').split('\n').map((l) => l.trim()))
-          if (BOX_PREFIXES.some((p) => n.startsWith(p)) && !(await running(n))) { await preStop(boxId(n)); await run(['stop', n]).catch(() => {}) }
+          if (BOX_PREFIXES.some((p) => n.startsWith(p))) names.add(n)
+      // All at once: a quit waits 3 s, and the time a busy box is looked at again must not use up an idle one's turn.
+      await Promise.all([...names].map(async (n) => { if (!(await working(n))) { await preStop(boxId(n)); await run(['stop', n]).catch(() => {}) } }))
     },
     async adoptRunning() {
       for (const label of ['boathouse.clone=1', 'grokbot.clone=1'])

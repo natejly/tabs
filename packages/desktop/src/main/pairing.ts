@@ -1,6 +1,6 @@
 import { hostname, networkInterfaces } from 'node:os'
 import { BrowserWindow, dialog } from 'electron'
-import type { Backend, JoinResult, PairBack, PairBackOffer, PairGrant, TailnetComputer } from '@boathouse/protocol'
+import type { Backend, JoinResult, PairBack, PairBackOffer, PairGrant, TailnetComputer } from '@tabs/protocol'
 import { machineId, syncDaemonServers } from './daemon'
 import { addBackend, addRemovedComputer, getBackendState, getRemovedComputers, keepOutLists, renameBackend, setBackendMachine, setBackendRoutes } from './local-settings'
 import { mintJoinBundle, parseJoin, phoneThatPaired, type PhoneWatch } from './join'
@@ -18,7 +18,7 @@ import { removeBackendAndSwitch, switchBackend } from './workspaceMain'
 import { pairRequestText } from './pairtext'
 import { alreadyPaired, isOwnAddress, pairFailure, pairTarget } from './pairaddress'
 import { isPairableUrl, LOCAL_URL } from './remote'
-import { provenAddress, smallJson } from '@boathouse/protocol/proof'
+import { provenAddress, smallJson } from '@tabs/protocol/proof'
 
 /** Native yes/no before this computer is paired with another server; the renderer cannot answer it. What the code grants is not known until it is redeemed, so the result says it afterwards. */
 export async function confirmServerSwitch(url: string): Promise<boolean> {
@@ -283,7 +283,7 @@ const watch: PhoneWatch = { servers: new Map(), told: null }
 export const mintJoin = (first = false) => { if (first) { watch.servers = new Map(); watch.told = null } return mintJoinBundle({ watch, backends: getBackendState().backends, localUrl: LOCAL_URL, localToken: ownServerToken, fetch, serveUrl: async () => { const s = await tailscale.status(); return s.funnel ? undefined : s.serveUrl } }) }
 export const phonePaired = () => phoneThatPaired(watch, fetch)
 
-/** What a server in a join link may do here before the question: run commands (`yes`), the same because it was joined with `boathouse-daemon join` (`terminal`: the box cannot change that), or nothing. */
+/** What a server in a join link may do here before the question: run commands (`yes`), the same because it was joined with `tabs-daemon join` (`terminal`: the box cannot change that), or nothing. */
 type Now = 'yes' | 'terminal' | undefined
 async function mayNow(url: string): Promise<Now> {
   if (await reusablePairing(dataRoot(), url, machineId())) return 'terminal'

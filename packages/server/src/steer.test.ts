@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
-import type { Entry, EntryBody } from '@boathouse/protocol'
+import type { Entry, EntryBody } from '@tabs/protocol'
 import type { Block, Msg } from './claude.js'
 import { createApp } from './http.js'
 import { ensureToken } from './config.js'
@@ -9,9 +9,15 @@ import { log } from './log.js'
 import { ProviderError } from './providers/wire.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { holdSend, outbox } from './plugins/google/outbox.js'
-import { addMac, FakeBox, FakeClaude, holdFirstCall, makeCtx, text, toolUse, waitFor } from './testutil.js'
+import { addMac, FakeBox, FakeClaude, holdFirstCall, makeCtx as baseCtx, text, toolUse, waitFor } from './testutil.js'
 import type { Target } from './tools/types.js'
 
+/** The clock block ends in the owner's zone, and not every zone is one word like "ET" (UTC reads "GMT+0"): pin it so CLOCK does not depend on the machine zone. */
+const makeCtx: typeof baseCtx = (...args) => {
+  const made = baseCtx(...args)
+  made.ctx.settings.put({ timezone: 'America/New_York' }, 'owner')
+  return made
+}
 type Ctx = ReturnType<typeof makeCtx>['ctx']
 const send = (ctx: Ctx, agentId: string, id: string, msg: string, extra: { initiator?: 'routine' | 'task' | 'user'; queue?: boolean; now?: boolean; parallel?: boolean } = {}) =>
   ctx.loop.sendPrompt({ agentId, messageId: id, text: msg, ...extra })

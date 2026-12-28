@@ -1,5 +1,5 @@
-import { PERMISSION_ORDER } from '@boathouse/protocol'
-import type { CommandsSetting, Machine, PermissionLevel } from '@boathouse/protocol'
+import { PERMISSION_ORDER } from '@tabs/protocol'
+import type { CommandsSetting, Machine, PermissionLevel } from '@tabs/protocol'
 
 /** The lower of two levels (never < ask < always). */
 export const lowest = (a: PermissionLevel, b?: PermissionLevel): PermissionLevel => (b && PERMISSION_ORDER[b] < PERMISSION_ORDER[a] ? b : a)

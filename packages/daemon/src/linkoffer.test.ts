@@ -4,8 +4,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { ResponseFrame } from '@boathouse/protocol'
-import { dataRootId, writeServerAt } from '@boathouse/protocol/dataroot'
+import type { ResponseFrame } from '@tabs/protocol'
+import { dataRootId } from '@tabs/protocol/dataroot'
+import { LOCK_NOTE, writeLockNote } from '@tabs/protocol/datalock'
 import { createExecutor } from './executor.js'
 import { makeLinkOffer, ownServer, ownServerUrls } from './linkoffer.js'
 
@@ -41,11 +42,11 @@ test('where this computer\'s own server may be: a loopback address as given, els
   assert.deepEqual(ownServerUrls('http://100.64.1.2:4321', root, { PORT: '4555' }), ['http://localhost:4321', 'http://localhost:4555']) // its own tailnet number: asked here, also before Tailscale is up
   for (const url of ['https://box.tail.ts.net', 'not a url', '']) assert.deepEqual(ownServerUrls(url, root, { PORT: '4555' }), ['http://localhost:4555'], url)
   assert.deepEqual(ownServerUrls('https://box.tail.ts.net', root, {}), ['http://localhost:4000'])
-  writeServerAt(root, 4100)
+  writeLockNote(root, 4100)
   assert.deepEqual(ownServerUrls('https://box.tail.ts.net:8443', root, {}), ['http://localhost:4100', 'http://localhost:4000']) // the https name says nothing about the port here
   assert.deepEqual(ownServerUrls('http://localhost:4000', root, { PORT: '3000' }), ['http://localhost:4100', 'http://localhost:4000'])
   assert.deepEqual(ownServerUrls('http://127.0.0.1:4100', root, {}), ['http://127.0.0.1:4100'])
-  writeFileSync(join(root, 'server-at.json'), 'junk')
+  writeFileSync(join(root, LOCK_NOTE), 'junk')
   assert.deepEqual(ownServerUrls('http://localhost:4321', root, {}), ['http://localhost:4321'])
 })
 

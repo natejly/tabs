@@ -8,7 +8,7 @@ Sync coding sessions between your computers and keep a copy of your backups, on 
 | --- | --- | --- |
 | Worker | `packages/cloud` | One owner's store on Cloudflare: signs computers in, holds sealed bytes in D1 |
 | Server plugin | `packages/server/src/plugins/cloudsync` | Seals and uploads, downloads and opens, continues a session here |
-| Page | `packages/desktop/src/renderer/src/plugins/cloudsync` | Settings > Connections > Tabs Cloud, and other computers' sessions in the coding tab |
+| Page | `packages/desktop/src/renderer/src/plugins/cloudsync` | Settings > Backup & storage > Tabs Cloud, and other computers' sessions in the coding tab |
 
 ## Rules
 
@@ -86,7 +86,7 @@ interface CloudSession {
 | `GET /sessions/:id` | | `CloudSession & { prompt: string; lines: { who: 'owner' \| 'assistant' \| 'bot' \| 'note'; text: string }[] }` |
 | `POST /sessions/:id/continue` | `{ path?: string }` | `{ sessionId }`, or 409 `{ error, needsFolder: true, project, remote? }` when no project here matches |
 | `GET /backups` | | `{ repo: string; mine: boolean; bytes: number; snapshots: { id: string; at: number }[] }[]` |
-| `POST /backups/:repo/download` | | `{ files: number }`; it then shows under Settings > Backups, which restores it |
+| `POST /backups/:repo/download` | | `{ files: number }`; it then shows under Settings > Backup & storage > Backups, which restores it |
 
 ## Free limits (read from Cloudflare's docs on 2026-12-25)
 

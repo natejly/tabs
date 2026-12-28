@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Hono } from 'hono'
-import { CODE_PLAN_MAX, type CodeQuestionCard } from '@boathouse/protocol'
+import { CODE_PLAN_MAX, type CodeQuestionCard } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import type { WidgetEntry } from '../types.js'

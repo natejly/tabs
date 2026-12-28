@@ -2,7 +2,7 @@ import { log } from './log.js';
 import crypto from 'node:crypto'
 import { isIP } from 'node:net'
 import type { MiddlewareHandler } from 'hono'
-import { CLI_VIA, isTailnetIpv4, SSE_HEARTBEAT_MS, type Principal } from '@boathouse/protocol'
+import { CLI_VIA, isTailnetIpv4, SSE_HEARTBEAT_MS, type Principal } from '@tabs/protocol'
 import type { Ctx } from './ctx.js'
 import { CtxWeakMap } from './rawctx.js'
 
@@ -74,8 +74,8 @@ export function isTailnet(c: { env?: unknown }): boolean {
   return !!addr && isTailnetIpv4(addr)
 }
 
-/** Proxies whose X-Forwarded-For is believed: the local tailscaled by default, or BOATHOUSE_TRUSTED_PROXIES (comma-separated addresses; empty = none). */
-const trustedProxies = (): string[] => { const e = process.env.BOATHOUSE_TRUSTED_PROXIES; return e === undefined ? LOOPBACK : e.split(',').map((x) => x.trim()).filter(Boolean) }
+/** Proxies whose X-Forwarded-For is believed: the local tailscaled by default, or TABS_TRUSTED_PROXIES (comma-separated addresses; empty = none). */
+const trustedProxies = (): string[] => { const e = process.env.TABS_TRUSTED_PROXIES; return e === undefined ? LOOPBACK : e.split(',').map((x) => x.trim()).filter(Boolean) }
 const bareIp = (s: string): string => s.trim().replace(/^\[(.*)\]$/, '$1').replace(/^::ffff:/i, '')
 
 /** Rate-limit key per client. X-Forwarded-For is read only when the TCP peer is a configured proxy, and then from the right: the entries the proxy itself added, never the client-sent front of the list, and only if they are real addresses. */
@@ -206,7 +206,7 @@ export function trackSession(ctx: Ctx, p: Principal | undefined, close: () => vo
   const m = sessions.get(ctx) ?? sessions.set(ctx, new Map()).get(ctx)!
   const set = m.get(id) ?? m.set(id, new Set()).get(id)!
   set.add(close)
-  const timer = token ? setInterval(() => { if (recheckToken(ctx, token) === 'gone') close() }, Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) : undefined // env override is for tests only
+  const timer = token ? setInterval(() => { if (recheckToken(ctx, token) === 'gone') close() }, Number(process.env.TABS_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) : undefined // env override is for tests only
   timer?.unref()
   return () => { clearInterval(timer); set.delete(close) }
 }

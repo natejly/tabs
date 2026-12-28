@@ -1,4 +1,4 @@
-import type { MeetingCardData } from '@boathouse/protocol'
+import type { MeetingCardData } from '@tabs/protocol'
 import type { FC } from 'react'
 import { useApp } from '../../context'
 import { useRecorder } from './hooks'

@@ -1,4 +1,4 @@
-import type { BillingSource } from '@boathouse/protocol'
+import type { BillingSource } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { estimateUsd, isPriced, payerOf } from '../../usage.js'
 

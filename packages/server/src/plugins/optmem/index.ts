@@ -1,11 +1,11 @@
-import type { MemoryScope } from '@boathouse/protocol'
+import type { MemoryScope } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { CtxWeakMap } from '../../rawctx.js'
-import { labelledSource } from '../memory/facts.js'
+import { labelledSource, writtenSource } from '../memory/facts.js'
 import type { MemoryStore } from '../../slots.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
-import { ownerBlockReason, ownerWriteBlock, seenAtCall } from '../memory/gate.js'
+import { ownerSkip, ownerWriteBlock, seenAtCall } from '../memory/gate.js'
 import type { PluginManifest } from '../types.js'
 import { ENTRY_BYTES, fitLine, legacy, mem, migrateMemory, OWNER, oneLine, parseBlock, scheduleCompress, scopeKey, type Scope } from './optmem.js'
 
@@ -28,7 +28,7 @@ const built = new CtxWeakMap<Map<string, { v: string; blocks: string[]; lines: [
 const builtOf = (ctx: Ctx) => built.get(ctx) ?? (built.set(ctx, new Map()), built.get(ctx)!)
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
 
-const GUIDE = `- memory_nap / memory_zoom / memory_forget (OptMem): if memory_note or your memory asks for a compression, do what it says with memory_nap (already loaded) before your next real action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves (lines noted after reading outside content come back labelled, and reading them counts as reading that content), memory_forget drops a bad summary. The shared owner memory is compressed in the background; you are not asked to.`
+const GUIDE = `- If memory_note or your memory asks for a compression, do what it says with memory_nap before your next real action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves (lines noted after reading outside content come back labelled, and reading them counts as reading that content), memory_forget drops a bad summary. The shared owner memory is compressed for you.`
 
 const range = (i: Record<string, unknown>) => parseBlock(str(i.range, 'range'))
 const RANGE = S('Block id like 16-31')
@@ -50,7 +50,7 @@ const tools: ToolDef[] = [
     async run(i, c) {
       const m = mem(c.ctx), scope = scopeOf(i), a = scopeKey(scope, c.t.agent.id)
       const block = scope === 'owner' ? ownerWriteBlock(c) : undefined
-      if (block) return `Skipped: the shared memory is only compressed in a chat with the owner (${ownerBlockReason(block, c)}). It is compressed in the background instead; carry on.`
+      if (block) return `${ownerSkip(block, c, 'compressed')} It is compressed in the background instead; carry on.`
       const [lo, hi] = range(i)
       const first = m.pending(a)[0]
       if (!first) return 'Nothing left to compress.'
@@ -58,7 +58,8 @@ const tools: ToolDef[] = [
         if (m.node(a, lo, hi) !== undefined) return `${idOf(lo, hi)} is already settled.`
         throw new Error(`Wrong block: ${idOf(lo, hi)} is not due. Blocks are built in order; the next is ${idOf(first[0], first[1])}.`)
       }
-      const { text, cut } = fitLine((seenAtCall(c).tainted ? `[unverified: ${seenAtCall(c).sources[0] ?? 'outside'}] ` : '') + str(i.text, 'text'))
+      const source = writtenSource(seenAtCall(c))
+      const { text, cut } = fitLine((source ? `[unverified: ${source}] ` : '') + str(i.text, 'text'))
       m.putNode(a, lo, hi, text)
       const nap = m.nextNap(a)
       const note = cut ? `, cut from ${cut.from} to ${Buffer.byteLength(text)} bytes at ${cut.at} (the limit is ${ENTRY_BYTES}). Saved: "${text}". If that lost something, memory_forget {range: "${idOf(lo, hi)}"${scope === 'owner' ? ', scope: "owner"' : ''}} and send a shorter one` : ''
@@ -87,7 +88,7 @@ const tools: ToolDef[] = [
     async run(i, c) {
       const m = mem(c.ctx), scope = scopeOf(i), a = scopeKey(scope, c.t.agent.id)
       const block = scope === 'owner' ? ownerWriteBlock(c) : undefined
-      if (block) return `Skipped: the shared memory is only edited in a chat with the owner (${ownerBlockReason(block, c)}).`
+      if (block) return ownerSkip(block, c, 'edited')
       const [lo, hi] = range(i)
       if (m.node(a, lo, hi) === undefined) throw new Error(`No summary at ${idOf(lo, hi)}.`)
       const n = m.forget(a, lo, hi)

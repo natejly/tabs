@@ -1,5 +1,5 @@
 {
-  "name": "@boathouse/desktop",
+  "name": "@tabs/desktop",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -16,8 +16,8 @@
     "build:canvas-kit": "node scripts/build-canvas-kit.mjs"
   },
   "devDependencies": {
-    "@boathouse/protocol": "workspace:*",
-    "@boathouse/server": "workspace:*",
+    "@tabs/protocol": "workspace:*",
+    "@tabs/server": "workspace:*",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-markdown": "^6.5.2",
     "@codemirror/language": "^6.13.1",
@@ -89,6 +89,6 @@
     "qrcode": "1.5.4",
     "remark-stringify": "^11.0.0",
     "sileo": "0.1.6",
-    "ws": "8.22.0"
+    "ws": "8.23.4"
   }
 }

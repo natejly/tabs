@@ -1,4 +1,4 @@
-import type { CodeSession, CodexLogin, CodexStatus } from '@boathouse/protocol'
+import type { CodeSession, CodexLogin, CodexStatus } from '@tabs/protocol'
 import { req } from '../../api'
 
 // codex-cli plugin routes (owner auth). Kept beside the feature instead of in api.ts.

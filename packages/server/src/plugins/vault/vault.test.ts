@@ -3,11 +3,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import crypto from 'node:crypto'
-import type { Entry } from '@boathouse/protocol'
+import type { Entry } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { Target, ToolDef, TurnState } from '../../tools/types.js'
+import { refuseSecret } from '../memory/secret.js'
 import { boxTools } from '../computer/tools.js'
 import { webFetchTool } from '../web/tools.js'
 import { deps, vaultFetch } from './http.js'
@@ -97,6 +98,62 @@ test('scrubValue: plain, url-encoded and base64 forms; short values only on toke
   const v = 'p@ss word/1234'
   for (const f of forms(v)) assert.equal(scrubValue(`a ${f} b`, 'x', v), 'a {{vault:x}} b')
   assert.equal(scrubValue('abc abcd abc_', 'x', 'abc'), '{{vault:x}} abcd abc_')
+})
+
+test('scrubAll: a full vault is opened once, not for every string, and every kind of change is seen at once', () => {
+  const s = setup()
+  const real = fs.readFileSync
+  let opened = 0
+  fs.readFileSync = ((...a: Parameters<typeof real>) => { if (String(a[0]).endsWith('secrets.key')) opened++; return real(...a) }) as typeof real
+  try {
+    const all = (t: string) => s.ctx.vault!.scrubAll!(t)
+    const pw = (i: number) => `xK9!mQ2z-${i}-Pw`
+    for (let i = 0; i < 200; i++) upsert(s.ctx, { name: `site-${i}`, kind: 'login', fields: { username: `sam${i}@example.com`, password: pw(i) } })
+    assert.equal(all(`a ${pw(0)} b ${pw(199)}`), 'a {{vault:site-0.password}} b {{vault:site-199.password}}')
+    opened = 0
+    for (let i = 0; i < 50; i++) assert.equal(all('Edit'), 'Edit')
+    assert.equal(opened, 0, 'nothing changed, so nothing is opened')
+    s.ctx.audit.log('vault_use', undefined, {})
+    assert.equal(all(pw(7)), '{{vault:site-7.password}}')
+    assert.equal(opened, 0, 'another table changed: no secret is opened again')
+
+    upsert(s.ctx, { name: 'renamed' }, byName(s.ctx, 'site-1')!)
+    assert.equal(all(pw(1)), '{{vault:renamed.password}}')
+    upsert(s.ctx, { fields: { password: 'rotated-Pw-11x' } }, byName(s.ctx, 'site-2')!)
+    assert.equal(all(`rotated-Pw-11x ${pw(2)}`), `{{vault:site-2.password}} ${pw(2)}`)
+    secrets(s.ctx).del(byName(s.ctx, 'site-3')!.id)
+    assert.equal(all(pw(3)), pw(3))
+    upsert(s.ctx, { name: 'new', value: 'brand-New-Pw-1' })
+    assert.equal(all('brand-New-Pw-1'), '{{vault:new}}')
+    // A write that is taken back: what scrubAll saw in between is not kept.
+    assert.throws(() => s.ctx.db.transaction(() => { s.ctx.db.exec('DELETE FROM vault_secrets'); assert.equal(all(pw(4)), pw(4)); throw new Error('undo') })(), /undo/)
+    assert.equal(all(pw(4)), '{{vault:site-4.password}}')
+  } finally { fs.readFileSync = real; s.cleanup() }
+})
+
+test('scrubAll: a login saved without a password hides nothing', () => {
+  const s = setup()
+  try {
+    upsert(s.ctx, { name: 'acme-example', kind: 'login', fields: { username: 'sam@example.com', url: 'https://acme.example' } })
+    const text = 'const o = {}; cb(o, {}) %7B%7D e30= e30 sam@example.com https://acme.example'
+    assert.equal(s.ctx.vault!.scrubAll!(text), text)
+    assert.doesNotThrow(() => refuseSecret(s.ctx, 'Default options are {} in this repo'))
+    upsert(s.ctx, { fields: { username: 'sam@example.com', password: 'later-Pw-11x' } }, byName(s.ctx, 'acme-example')!)
+    assert.equal(s.ctx.vault!.scrubAll!('{} later-Pw-11x'), '{} {{vault:acme-example.password}}')
+  } finally { s.cleanup() }
+})
+
+test('scrubAll: a secret that cannot be opened for a while is hidden again as soon as it can', () => {
+  const s = setup()
+  const file = path.join(s.root, 'secrets.key')
+  try {
+    s.add()
+    const key = fs.readFileSync(file)
+    fs.writeFileSync(file, 'damaged')
+    assert.equal(s.ctx.vault!.scrubAll!(`x ${VALUE}`), `x ${VALUE}`)
+    fs.writeFileSync(file, key)
+    assert.equal(s.ctx.vault!.scrubAll!(`x ${VALUE}`), 'x {{vault:gh}}')
+  } finally { s.cleanup() }
 })
 
 test('resolve: substitutes nested input and leaves the original untouched', async () => {

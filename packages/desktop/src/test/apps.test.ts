@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 import { groupPage, moreEntries, pluginCards } from '../renderer/src/lib/plugins'
 import { defaultBadge, groupApps, mcpUrlError, outboxLabel, pillOf, runOAuth, suggestionText } from '../renderer/src/lib/apps'
 
@@ -44,6 +44,7 @@ test('suggestionText is the expandable full text', () => {
   assert.equal(suggestionText({ kind: 'skill', name: 'n', description: 'd', body: 'BODY' }), 'BODY')
   assert.equal(suggestionText({ kind: 'agent', name: 'n', instructions: 'I' }), 'I')
   assert.match(suggestionText({ kind: 'routine', name: 'n', prompt: 'P', cron: '0 9 * * *' }), /P[\s\S]*Daily at 9:00 AM/)
+  assert.match(suggestionText({ kind: 'routine', name: 'n', prompt: 'P', cron: '', at: new Date(2030, 9, 21, 20, 0).getTime() }), /P[\s\S]*Schedule: Once October 21 at 8:00 PM/)
   assert.equal(suggestionText({ kind: 'integration', pluginId: 'g' }), '')
 })
 

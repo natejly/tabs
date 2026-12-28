@@ -223,7 +223,7 @@ test('a Bot asks to open a dev server (a card), drives it in a Preview tab the o
     expect(await urlOf(env, guest), 'the page is still on its dev server').toMatch(new RegExp(`^http://127\\.0\\.0\\.1:${port}/`))
     expect(await env.app.evaluate(({ webContents }) => webContents.getAllWebContents().filter((w) => w.getType() === 'webview').map((w) => w.getURL()).filter((u) => /example\.org|example\.com|evil/.test(u))), 'no webview anywhere went to a public page').toEqual([])
     expect(hits).toEqual([])
-    // the Boathouse server was never reached through the redirect (the page URL would have moved)
+    // the Tabs server was never reached through the redirect (the page URL would have moved)
     expect(await urlOf(env, guest)).not.toContain(new URL(env.url).port)
 
     // e. Owner input on the preview pauses the Bot (soft hold); the Bot's own clicks never counted as the owner's.

@@ -5,8 +5,8 @@ import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { after, mock, test } from 'node:test'
-import type { Backend, TailnetComputer } from '@boathouse/protocol'
-import { encodeJoin } from '@boathouse/protocol/joinlink'
+import type { Backend, TailnetComputer } from '@tabs/protocol'
+import { encodeJoin } from '@tabs/protocol/joinlink'
 import { endAccess } from './localserving'
 
 // The owner's computers pairing by themselves, end to end: a real server each, on its own port and data folder, and the app's real pairing code against them. Only Tailscale, native windows and the

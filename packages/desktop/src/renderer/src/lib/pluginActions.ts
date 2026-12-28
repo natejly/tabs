@@ -1,4 +1,4 @@
-import type { Settings } from '@boathouse/protocol'
+import type { Settings } from '@tabs/protocol'
 import type { PanelItem } from './panel'
 
 /** What a plugin's ⌘K command may do; ⌘K supplies the real implementations. */

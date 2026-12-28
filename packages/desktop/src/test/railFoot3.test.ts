@@ -53,7 +53,7 @@ test('home 1: Search (the omnibox) is a menu-bar item (File > Open…) with the 
 
 test('home 3: Usage is its own Settings page', () => {
   const s = rr('pages/Settings.tsx')
-  assert.match(s, /cur === 'usage' && <Usage \/>/)
+  assert.match(s, /\busage: Usage,/)
 })
 
 test('home 4: the update badge dot shows only while an update is ready, and Check for Updates… opens the Update dialog', () => {
@@ -104,4 +104,5 @@ test('home 5: registering rail-nav logs a Dev mode warning naming the plugin (an
   assert.deepEqual(run(false), [])
   assert.equal(retiredSlotWarning('a', 'shell'), null)
   assert.match(rd('../../../docs/PLUGINS.md'), /`rail-nav` slot is retired/)
+  assert.match(retiredSlotWarning('acme', 'chat-status')!, /"acme".*"chat-status".*`chat-dock`/)
 })

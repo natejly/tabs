@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import { engineLabel, type CodeSession } from '@boathouse/protocol'
+import { engineLabel, type CodeSession } from '@tabs/protocol'
 import { req } from '../api'
 import { useDesktopPlugins } from './useDesktopPlugins'
 import { terminalsApi, type CodingTerminal } from '../plugins/coding/api'

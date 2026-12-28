@@ -1,0 +1,37 @@
+[Unit]
+Description=Tabs server
+Wants=network-online.target
+After=network-online.target tailscaled.service tabs-firewall@accounts.service tabs-firewall@guard.service tabs-boot.service
+Requires=tabs-firewall@accounts.service tabs-boot.service
+StartLimitIntervalSec=0
+
+[Service]
+User=tabs
+Group=tabs
+EnvironmentFile=/etc/tabs/server.env
+WorkingDirectory=/var/lib/tabs
+ExecStartPre=+/usr/local/sbin/tabs-server precheck
+ExecStart=/opt/tabs/current/node/bin/node /opt/tabs/current/server/server.mjs
+Restart=always
+RestartSec=5
+# Migrations run before it answers.
+TimeoutStartSec=infinity
+# At a stop the server waits for running turns (TABS_DRAIN_MS, 10 minutes). Only then is what is left ended.
+KillMode=mixed
+TimeoutStopSec=720
+UMask=0077
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/tabs /home/tabs
+InaccessiblePaths=-/home/tabs-work -/home/tabs-admin -/run/docker.sock
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+LockPersonality=yes
+RestrictSUIDSGID=yes
+# Do not hide or protect more of /proc here (kernel tunables, kernel logs): bwrap can then no longer start a sandbox inside this service.
+
+[Install]
+WantedBy=multi-user.target

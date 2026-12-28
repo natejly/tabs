@@ -1,5 +1,5 @@
 import { bodyLimit } from 'hono/body-limit'
-import { INSTANT_COMMAND_KINDS, INSTANT_COMMAND_TARGETS, SETTINGS_PATHS, type VoiceInfo } from '@boathouse/protocol'
+import { INSTANT_COMMAND_KINDS, INSTANT_COMMAND_TARGETS, SETTINGS_PATHS, type VoiceInfo } from '@tabs/protocol'
 import { denyNonApp, denyNonOwner } from '../../auth.js'
 import type { PluginManifest } from '../types.js'
 import { SlotError } from '../../slots.js'
@@ -15,7 +15,7 @@ import { clearVoiceThread, pushVoiceLine, setVoiceLive, voiceCallLive, voiceThre
 import { S, str, botIdOf, type ToolDef } from '../../tools/types.js'
 
 const TYPES = ['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/wav']
-const MAX_BYTES = 10 * 1024 * 1024
+const MAX_BYTES = 10 * 1024 * 1024, OWNER_BYTES = 25 * 1024 * 1024 // 25 MB is the most OpenAI takes
 const LANG = /^(auto|[a-z]{2,3})$/i
 const MAX_SPEAK_CHARS = 4000
 const GUIDE = `Voice: a voice call is already read aloud from your reply, so do not call voice_speak on it. When the owner types a request to hear something ("say it", "read that out loud"), call voice_speak with the plain words and also write them in the chat. While a voice call is open, a short update the person on the call should hear goes to voice_handback. The finished reply is read to them on its own, so do not also hand that back.`
@@ -132,7 +132,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
         if (typeof b.text !== 'string' || !b.text.trim()) return c.json({ error: 'empty', message: 'Nothing to say.' }, 400)
         if (b.text.length > MAX_SPEAK_CHARS) return c.json({ error: 'too_large', message: 'That text is too long to read aloud.' }, 413)
         if (typeof b.voice !== 'string' || !OPENAI_VOICES.includes(b.voice)) return c.json({ error: 'bad_voice', message: 'Unknown voice.' }, 400)
-        if (process.env.BOATHOUSE_VOICE_MOCK === '1') return new Response(new Uint8Array(tinyWav()), { headers: { 'content-type': 'audio/wav' } })
+        if (process.env.TABS_VOICE_MOCK === '1') return new Response(new Uint8Array(tinyWav()), { headers: { 'content-type': 'audio/wav' } })
         if (!allowSpeak()) return c.json({ error: 'rate_limited', message: 'Too many voice requests. Try again in a minute.' }, 429)
         const t0 = Date.now()
         try {
@@ -163,10 +163,12 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
         return c.json({ live: voiceCallLive(id), lines: voiceThread(ctx, id) })
       })
 
-      app.use('/api/voice/transcribe', bodyLimit({ maxSize: MAX_BYTES, onError: (c) => c.json({ error: 'too_large', message: 'That recording is too long.' }, 413) }))
+      const upTo = (maxSize: number) => bodyLimit({ maxSize, onError: (c) => c.json({ error: 'too_large', message: 'That recording is too long.' }, 413) })
+      const own = upTo(OWNER_BYTES), others = upTo(MAX_BYTES)
+      app.use('/api/voice/transcribe', (c, next) => (denyNonOwner(c) ? others : own)(c, next))
       app.post('/api/voice/transcribe', async (c) => {
         const no = denyNonApp(c); if (no) return no
-        if (process.env.BOATHOUSE_VOICE_MOCK === '1') { ctx.audit.log('voice.transcribe', undefined, { bytes: 1, ms: 0, ok: true }); return c.json({ text: 'mocked transcript' }) }
+        if (process.env.TABS_VOICE_MOCK === '1') { ctx.audit.log('voice.transcribe', undefined, { bytes: 1, ms: 0, ok: true }); return c.json({ text: 'mocked transcript' }) }
         const mime = (c.req.header('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
         if (!TYPES.includes(mime)) return c.json({ error: 'unsupported', message: 'Unsupported audio type.' }, 415)
         const partial = c.req.query('partial') === '1'

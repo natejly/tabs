@@ -1,6 +1,6 @@
 import { log } from './log.js';
 import { Cron } from 'croner'
-import { MIN_ROUTINE_INTERVAL_MIN, type Routine, type RoutineTrigger } from '@boathouse/protocol'
+import { MIN_ROUTINE_INTERVAL_MIN, type Routine, type RoutineTrigger } from '@tabs/protocol'
 import { proactivityOf } from './agents.js'
 import type { Ctx } from './ctx.js'
 import { outsideActor } from './actor.js'
@@ -26,6 +26,8 @@ export class Scheduler {
   private coll: Coll<Stored>
   private jobs = new Map<string, Cron>()
   private timer?: NodeJS.Timeout
+  /** When the 60 s clock last ran (also when Stop all made it do nothing); 0 before the first start. An old value means it died. */
+  lastTickAt = 0
   private caught = new Map<string, number>()
   constructor(private ctx: Ctx) {
     this.coll = new Coll<Stored>(ctx.db, 'routines')
@@ -44,6 +46,7 @@ export class Scheduler {
     // P3/P5: heartbeat + digest clock. ponytail: one 60 s tick for all Bots; fine into the hundreds of Bots. Set before catchUp, whose row writes can throw.
     this.timer = setInterval(() => this.tick(), 60_000)
     this.timer.unref()
+    this.lastTickAt = Date.now()
     this.catchUp(now)
     this.ctx.triggers.tickOnce()
   }
@@ -70,7 +73,8 @@ export class Scheduler {
   /** Due heartbeats and digests. `now` is injectable for tests. */
   tick(now = new Date()): void {
     const { ctx } = this
-    if (ctx.settings.get().halted) return
+    this.lastTickAt = Date.now()
+    if (ctx.settings.get().halted || ctx.boot.quiet) return
     ctx.triggers.tickOnce(now.getTime())
     this.catchUp(now.getTime())
     const tz = ctx.settings.timezone()
@@ -121,12 +125,13 @@ export class Scheduler {
       if (t.kind !== 'webhook') dropSecret(next)
     }
     if (paused !== undefined && next.state !== 'done') next.state = paused ? 'paused' : 'active'
-    if (paused !== undefined) { if (paused && pausedBy) next.pausedBy = pausedBy; else delete next.pausedBy } // any explicit pause/resume replaces the Stop-all tag
+    if (paused !== undefined) { if (paused && pausedBy) next.pausedBy = pausedBy; else delete next.pausedBy; next.errStreak = 0 } // any explicit pause/resume replaces the tag of an automatic one, and its error count starts again
     next.paused = next.state !== 'active'
     if (t || next.timezone !== r.timezone || (r.state !== 'active' && next.state === 'active')) checkTrigger(this.ctx, next.trigger, next.timezone)
     this.save(next)
     this.ctx.audit.log('routine_updated', r.agentId, { routineId: r.id, patch: { ...patch, ...(trigger ? { trigger: trigger.kind } : {}) }, ...by })
     if (next.state !== r.state && next.state !== 'done') this.event(next, next.paused ? 'paused' : 'resumed')
+    if (next.pausedBy !== r.pausedBy) this.ctx.triggers.syncPaused(id)
     return next
   }
 
@@ -148,9 +153,15 @@ export class Scheduler {
     this.event(r, 'deleted')
   }
 
+  /** Throws while the server is stopping or on hold: a run the owner asks for now would not start. */
+  checkOpen(): void {
+    if (this.ctx.boot.quiet) throw new HttpError(503, 'Tabs is restarting. Run this routine again in a minute.')
+  }
+
   runNow(id: string): void {
     const r = this.get(id)
     if (!r) throw new HttpError(404, 'No such routine')
+    this.checkOpen()
     this.fire(id, true)
   }
 
@@ -197,7 +208,7 @@ export class Scheduler {
   /** A croner slot fired. If the run is busy the fire is queued and nextRunAt stays at this slot, so mark it taken or catchUp would queue it a second time. */
   private onCron(id: string): void {
     const at = this.get(id)?.nextRunAt
-    if (at != null && !this.ctx.settings.get().halted) this.caught.set(id, at) // halted: the fire is dropped and Resume must still retry the slot
+    if (at != null && !this.ctx.settings.get().halted && !this.ctx.boot.quiet) this.caught.set(id, at) // halted (or on hold): the fire is dropped and Resume (the start) must still retry the slot
     this.fire(id)
   }
 

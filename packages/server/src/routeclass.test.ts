@@ -26,6 +26,9 @@ const CLASS: Record<string, Class> = {
   // owner
   'POST /api/devices/pair/requests/:id': 'owner', // the owner's yes or no to a pairing code the `tabs` command asked for; handler refuses the command's own token
   'POST /api/tabscli/db/reclaim': 'owner', // the `tabs` command's server side: the whole /api/tabscli prefix is ownerOnly
+  'POST /api/botfile/:id/duplicate': 'owner', // makes a Bot with another one's apps, limits and picked routines
+  'POST /api/botfile/read': 'owner', // makes nothing, but only the owner's own app imports a Bot
+  'POST /api/botfile/import': 'owner', // makes a Bot, with apps and routines, from a file somebody else may have written
   'POST /api/provider-updates/update-all': 'owner', // installs and updates the coding CLIs: the whole /api/provider-updates prefix is ownerOnly
   'POST /api/provider-updates/cancel': 'owner',
   'DELETE /api/provider-updates/antigravity/runtime': 'owner', // deletes Tabs' own downloaded agy
@@ -55,6 +58,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/watches/:id/check': 'owner',
   'POST /api/watches/:id/:decision': 'owner', // allows a Bot-made watch that reaches outside its computer
   'PUT /api/botcomputer/hosts/:machineId/always-on': 'owner',
+  'POST /api/screenagent/runs': 'owner', // starts a screen agent on a Bot's computer: the owner or an owner-grant device (a limited device types /screenagent in the chat instead)
+  'POST /api/screenagent/runs/:id/stop': 'owner',
   'PUT /api/botcomputer/:id/settings': 'owner', // autonomy, budgets, host: what a Bot may do unattended
   'POST /api/botcomputer/:id/stop-all': 'owner',
   'POST /api/botcomputer/:id/wipe': 'owner',
@@ -184,6 +189,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/host-folders': 'owner', // approves a folder outside the workspace for the Files view, read only (hostfolders.ts)
   'DELETE /api/claude-code/host-folders/:rid': 'owner',
   'PUT /api/claude-plan/config': 'owner',
+  'POST /api/claude-plan/models/refresh': 'owner',
   'DELETE /api/claude-plan/signin': 'owner',
   'POST /api/claude-plan/signin': 'owner',
   'POST /api/claude-plan/signin/code': 'owner',
@@ -280,6 +286,8 @@ const CLASS: Record<string, Class> = {
   'POST /api/steerplan/retry': 'owner',
   'POST /api/steerplan/skip': 'owner',
   'POST /api/vault': 'owner',
+  'POST /api/vault/import': 'owner',
+  'POST /api/vault/import/preview': 'owner',
   'DELETE /api/vault/:id': 'owner',
   'PATCH /api/vault/:id': 'owner',
   'POST /api/vault/:id/reveal': 'owner',
@@ -312,6 +320,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/attachments': 'device',
   'DELETE /api/attachments/:id': 'device',
   'POST /api/attachments/:id/save': 'device',
+  'POST /api/attachments/:id/transcript': 'device', // local speech to text of a file the caller can already read
   'POST /api/botid/append': 'device',
   'POST /api/botid/avatar/:id': 'device',
   'POST /api/botid/suggest': 'device',
@@ -387,6 +396,7 @@ const CLASS: Record<string, Class> = {
   'DELETE /api/memories/:id': 'owner', // L5: a deletion changes what every Bot remembers; restore was already owner-only
   'PATCH /api/memories/:id': 'owner',
   'POST /api/memories/import': 'owner',
+  'POST /api/memories/import/preview': 'owner', // says which lines are already in memory
   'POST /api/memories/restore': 'owner', // Undo of a delete: the line returns with its original source
   'POST /api/routines/restore': 'owner', // Undo of a delete: re-arms the routine with its original creator and trust flags
   'POST /api/onboarding/complete': 'device',
@@ -709,10 +719,10 @@ const PHONE_OWNER: Record<string, string> = {
   'POST /api/approvals/:id/rule': 'no card offers the rule button (ApprovalRules.ui)',
   'GET /api/claude-code/machines': 'only the new-session sheet asks, which WorkView does not open',
   'GET /api/claude-code/browse': 'the same sheet', 'POST /api/claude-code/repos': 'the same sheet', 'GET /api/claude-code/start-engines': 'the same sheet',
-  'POST /api/claude-code/sessions': 'WorkView and PullRequestsView have no start button',
+  'POST /api/claude-code/sessions': 'WorkView and PullRequestsView have no start button, and the one in the Home menu (SidebarView) is off',
   'POST /api/claude-code/sessions/:id/stop': 'WorkView.sortable', 'POST /api/claude-code/sessions/:id/pin': 'WorkView.sortable', 'POST /api/claude-code/sessions/:id/settle': 'WorkView.sortable',
   'POST /api/claude-code/sessions/:id/unread': 'WorkView.sortable, and opening a session does not mark it read', 'POST /api/claude-code/sessions/:id/snooze': 'WorkView.sortable', 'PATCH /api/claude-code/sessions/:id': 'WorkView.sortable (rename)',
-  'PUT /api/devices/:id/name': 'nothing in the app calls renameDevice',
+  'PUT /api/devices/:id/name': 'DevicesView offers Rename only with full control',
   'PUT /api/agents/:id/chatprefs': 'the model sheet is disabled with a note; /model and /effort say why',
   'PUT /api/plugins/:id/enabled': 'the plugin switches are disabled with a note',
   'POST /api/coding/terminals/:id/input': 'the list says interactive: false, so there is no keyboard', 'POST /api/coding/terminals/:id/resize': 'the same',
@@ -771,7 +781,7 @@ async function withServer<T>(fn: (h: { ctx: ReturnType<typeof boot>['ctx']; app:
 /** Runs `fn` where no route can reach the programs and sign-ins of whoever runs this test: a read such as the plan's limits asks the real coding CLI. */
 async function sealed(fn: () => Promise<void>): Promise<void> {
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'rc-sealed-'))
-  const env = { BOATHOUSE_FAKE_PROVIDER: '1', PATH: empty, HOME: empty, SHELL: path.join(empty, 'none') }
+  const env = { TABS_FAKE_PROVIDER: '1', PATH: empty, HOME: empty, SHELL: path.join(empty, 'none') }
   const was = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]))
   Object.assign(process.env, env)
   try { await fn() } finally {

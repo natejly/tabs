@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import { SURFACES, autonomyPatch, type Mode } from '@boathouse/protocol'
+import { SURFACES, autonomyPatch, type Mode } from '@tabs/protocol'
 import { ADVANCED_PAGES, ALIASES, AUTONOMY, SETTINGS_PAGES, VIEWS, autonomyOf, botTabOf, currentSettingsPage, displayedAutonomy, parseConnect, resolvePage, settingsPage, viewTarget, visibleSettingsPages } from '../renderer/src/lib/nav'
 
 test('deep links map to settings pages', () => {
@@ -41,7 +41,7 @@ test('the retired ids still aliased resolve to their new home; the rest were rem
 })
 
 test('the everyday pages, Advanced, Labs and About, then the three Dev-only pages', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'chat', 'browser', 'backends', 'models', 'coding', 'usage', 'safety', 'connections', 'shortcuts', 'voice', ...(process.platform === 'darwin' ? ['snapshots'] : []), 'archive', 'advanced', 'labs', 'about'])
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'notifications', 'appearance', 'chat', 'browser', 'backends', 'models', 'coding', 'coding/sessions', 'coding/git', 'coding/view', 'usage', 'safety', 'connections', 'shortcuts', 'voice', ...(process.platform === 'darwin' ? ['snapshots'] : []), 'archive', 'data', 'advanced', 'labs', 'about'])
   assert.deepEqual([...ADVANCED_PAGES], ['advanced/tuning', 'advanced/engines', 'advanced/server'])
   assert.deepEqual(visibleSettingsPages(true), [...visibleSettingsPages(false), ...ADVANCED_PAGES])
 })
@@ -94,11 +94,11 @@ test('a stored page id from before the five pages still lands; Dev pages fall ba
 })
 
 test('iOS Parity.swift page lists mirror nav.ts', () => {
-  const file = path.join(import.meta.dirname, '../../../../ios/BoathouseKit/Sources/BoathouseKit/Parity.swift')
+  const file = path.join(import.meta.dirname, '../../../../ios/TabsKit/Sources/TabsKit/Parity.swift')
   const swift = fs.readFileSync(file, 'utf8')
   const arr = (name: string) => [...new RegExp(`static let ${name} = \\[([^\\]]*)\\]`).exec(swift)![1]!.matchAll(/"([\w/]+)"/g)].map((m) => m[1]!)
-  const fix = 'update ios/BoathouseKit/Sources/BoathouseKit/Parity.swift to match packages/desktop/src/renderer/src/lib/nav.ts'
-  const desktopOnly = ['appearance', 'chat', 'browser', 'coding', 'usage', 'voice', 'snapshots', 'archive', 'labs', 'about'] // the phone's General page holds its theme, tool-call and Dev mode switches; these pages have no phone screen
+  const fix = 'update ios/TabsKit/Sources/TabsKit/Parity.swift to match packages/desktop/src/renderer/src/lib/nav.ts'
+  const desktopOnly = ['notifications', 'appearance', 'chat', 'browser', 'coding', 'coding/sessions', 'coding/git', 'coding/view', 'usage', 'voice', 'snapshots', 'archive', 'data', 'labs', 'about'] // the phone's General page holds its theme, tool-call and Dev mode switches; these pages have no phone screen
   assert.deepEqual(arr('desktopPages'), visibleSettingsPages(false).filter((p) => !desktopOnly.includes(p)), `SettingsPage.desktopPages drifted from visibleSettingsPages(false): ${fix}`)
   assert.deepEqual(arr('devPages'), [...ADVANCED_PAGES], `SettingsPage.devPages drifted from ADVANCED_PAGES: ${fix}`)
   const phone = /case ([\w, ]+)\n/.exec(swift.slice(swift.indexOf('enum SettingsPage')))![1]!.split(',').map((x) => x.trim())

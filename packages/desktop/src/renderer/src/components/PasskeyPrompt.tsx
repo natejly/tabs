@@ -1,4 +1,4 @@
-import type { PasskeyAsk, PasskeyReply } from '@boathouse/protocol'
+import type { PasskeyAsk, PasskeyReply } from '@tabs/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { t } from '../../../shared/i18n'
 import { Banner, Button, Dialog, RadioGroup } from '../ui'

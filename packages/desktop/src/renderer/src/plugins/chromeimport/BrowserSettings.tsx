@@ -1,4 +1,4 @@
-import { isSensitiveSite, MEMORY_SAVER_MINUTES, SEARCH_ENGINES, type ChromeLogin, type DownloadPrefs, type CopiedLogin, type Settings as SettingsT, type SitePermissions, type SitePermKind } from '@boathouse/protocol'
+import { isSensitiveSite, MEMORY_SAVER_MINUTES, SEARCH_ENGINES, type ChromeLogin, type DownloadPrefs, type CopiedLogin, type Settings as SettingsT, type SitePermissions, type SitePermKind } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { notifyError, useApp } from '../../context'
@@ -14,6 +14,7 @@ import { BotsBrowser, BotsBrowserMore } from '../boathouse-browser/BrowserView'
 import { ChromeImportSheet } from './ChromeImportSheet'
 import { ProfilesBlock } from './ProfilesBlock'
 import { CopyLoginsSheet } from './CopyLoginsSheet'
+import { listed, unlistedBots } from './lib'
 import { fmt, LINUX } from './ownerLib'
 import { useOwnerData } from './OwnerImport'
 import './chromeimport.css'
@@ -24,15 +25,16 @@ import { t } from '../../../../shared/i18n'
 const MORE = 8
 const SITE_CHOICES: SelectOption[] = [{ value: 'allow', get label() { return t('Allow') } }, { value: 'block', get label() { return t('Block') } }, { value: 'ask', get label() { return t('Ask') } }]
 
-/** Settings > Browser: Boathouse as the owner's own browser. What was imported, what is kept (site and username only for passwords), and which Bots hold a login for one site. */
+/** Settings > Browser: Tabs as the owner's own browser. What was imported, what is kept (site and username only for passwords), and which Bots hold a login for one site. */
 export function BrowserSettings() {
   const { settings, patchSettings, toast } = useApp()
   const d = useOwnerData()
   const [sheet, setSheet] = useState(false)
   const [shares, setShares] = useState<ChromeLogin[]>([])
+  const [unlisted, setUnlisted] = useState<string[]>([])
   const [copied, setCopied] = useState<CopiedLogin[]>([])
   const [copying, setCopying] = useState<{ agentId: string; site: string } | 'new' | null>(null)
-  const loadShares = useCallback(() => { api.chromeGrantsAll().then((r) => setShares(r.filter((g) => (g.source === 'web-tab' || g.source === 'chrome') && g.status === 'active'))).catch(() => setShares([])) }, [])
+  const loadShares = useCallback(() => { api.chromeGrantsAll().then((r) => { setShares(r.filter(listed)); setUnlisted(unlistedBots(r)) }).catch(() => { setShares([]); setUnlisted([]) }) }, [])
   const loadCopied = useCallback(() => { api.copiedLogins().then((r) => setCopied(r.logins)).catch(() => setCopied([])) }, [])
   useEffect(() => { loadShares(); loadCopied() }, [loadShares, loadCopied])
   const signOut = async (g: CopiedLogin) => {
@@ -181,17 +183,18 @@ export function BrowserSettings() {
         <p className="hint">{t('Bots get a login only when you copy it or hand them a page.')}</p>
         <div className="bset-act">
           <Button type="button" size="sm" disabled={!window.desktop?.botLogins} onClick={() => setCopying('new')}>{t('Copy logins from my Chrome…')}</Button>
-          <Button type="button" size="sm" variant="danger" disabled={copied.length === 0 && shares.length === 0} onClick={() => void signOutAll()}>{t('Sign out everywhere')}</Button>
+          <Button type="button" size="sm" variant="danger" disabled={!copied.length && !shares.length && !unlisted.length} onClick={() => void signOutAll()}>{t('Sign out everywhere')}</Button>
         </div>
         {copied.map((g) => (
           <div key={`${g.agentId}:${g.site}`} className="bset-row" data-testid={`copied-${g.site}`}><div><strong>{g.agentName}</strong><span className="hint">{t('{site} · copied {v1}{v2}{v3}', { site: g.site, v1: formatRelative(g.copiedAt, Date.now()), v2: g.expired ? ' · expired' : g.expiresAt ? ` · expires ${formatRelative(g.expiresAt, Date.now())}` : '', v3: g.passwords ? ` · ${g.passwords} saved password${g.passwords === 1 ? '' : 's'}` : '' })}</span></div>
             <div className="bset-act"><Button type="button" size="sm" aria-label={`Refresh ${g.agentName}'s login for ${g.site}`} onClick={() => void refresh(g)}>{t('Refresh')}</Button><Button type="button" size="sm" variant="danger" aria-label={`Sign ${g.agentName} out of ${g.site}`} onClick={() => void signOut(g)}>{t('Sign out')}</Button></div></div>
         ))}
-        {shares.length === 0 && copied.length === 0
-          ? <p className="hint">{t('Nothing right now.')}</p>
-          : shares.map((g) => (
-            <div key={g.id} className="bset-row"><div><strong>{g.agentName}</strong><span className="hint">{t('Your login for {site} · shared {v1}', { site: g.site, v1: formatRelative(g.importedAt, Date.now()) })}</span></div><Button type="button" aria-label={`Sign ${g.agentName} out of ${g.site}`} onClick={() => void revoke(g)} variant="danger" size="sm">{t('Sign out')}</Button></div>
-          ))}
+        {shares.map((g) => (
+          <div key={g.id} className="bset-row"><div><strong>{g.agentName}</strong><span className="hint">{t('Your login for {site} · shared {v1}', { site: g.site, v1: formatRelative(g.importedAt, Date.now()) })}</span></div><Button type="button" aria-label={`Sign ${g.agentName} out of ${g.site}`} onClick={() => void revoke(g)} variant="danger" size="sm">{t('Sign out')}</Button></div>
+        ))}
+        {unlisted.length > 0
+          ? <p className="hint">{t('Not listed: other logins of {bots}, such as ones that stopped working. Sign out everywhere removes them too.', { bots: unlisted.join(', ') })}</p>
+          : shares.length === 0 && copied.length === 0 && <p className="hint">{t('Nothing right now.')}</p>}
         </div>
       </Sec>
       <Sec title={t('Tabs and pages')}>
@@ -256,19 +259,26 @@ export function BrowserSettings() {
       <SettingRow setting="general.browser-recording-overlays" label={t('Show keys and clicks in recordings')} desc={t('Password typing is never drawn.')}>
         {(id) => <Switch id={id} checked={settings.browserRecordingOverlays === true} onChange={(on) => void patchSettings({ browserRecordingOverlays: on }).catch(notifyError)} label={t('Show keys and clicks in recordings')} />}
       </SettingRow>
-      <SettingRow setting="general.browser-artifacts-days" label={t('Keep page captures for')} desc={t('Older page screenshots are deleted.')}>
-        {(id) => (
-          <select id={id} value={settings.browserArtifactsAfterDays ?? 30} onChange={(e) => void patchSettings({ browserArtifactsAfterDays: Number(e.target.value) }).catch(notifyError)}>
-            {[1, 7, 14, 30, 90, 365].map((n) => <option key={n} value={n}>{n === 1 ? t('1 day') : `${n} days`}</option>)}
-          </select>
-        )}
-      </SettingRow>
       </Sec>
       <BotsBrowserMore />
       </MoreBlocks>
       {copying && <CopyLoginsSheet onClose={() => setCopying(null)} onDone={loadCopied} {...(copying === 'new' ? {} : { preset: copying })} />}
       {sheet && <ChromeImportSheet onClose={() => { setSheet(false); d.reload() }} />}
     </>
+  )
+}
+
+/** How long page screenshots and tab recordings stay (Settings > Backup & storage). They share one folder, so a Bot's recordings go with yours; a Bot's screenshots and logs are the server's (coding.retention). */
+export function CapturesRow() {
+  const { settings, patchSettings } = useApp()
+  return (
+    <SettingRow setting="general.browser-artifacts-days" label={t('Keep page captures and recordings for')} desc={t('Older page screenshots and tab recordings are deleted, a Bot\'s recordings too.')}>
+      {(id) => (
+        <select id={id} value={settings.browserArtifactsAfterDays ?? 30} onChange={(e) => void patchSettings({ browserArtifactsAfterDays: Number(e.target.value) }).catch(notifyError)}>
+          {[1, 7, 14, 30, 90, 365].map((n) => <option key={n} value={n}>{n === 1 ? t('1 day') : `${n} days`}</option>)}
+        </select>
+      )}
+    </SettingRow>
   )
 }
 

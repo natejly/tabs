@@ -1,4 +1,4 @@
-import type { PasskeyInfo, PasskeyStatus } from '@boathouse/protocol'
+import type { PasskeyInfo, PasskeyStatus } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { t } from '../../../../shared/i18n'
 import { notifyError } from '../../context'

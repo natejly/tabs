@@ -1,4 +1,4 @@
-import { REACTION_EMOJI, type Entry, type Reaction, type ReactionEmoji } from '@boathouse/protocol'
+import { REACTION_EMOJI, type Entry, type Reaction, type ReactionEmoji } from '@tabs/protocol'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { api } from '../../api'
 import { emit, reportChatError } from '../../lib/bus'

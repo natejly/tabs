@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_SCHEMA, cleanAvatar, fallbackAvatar } from '@boathouse/protocol'
+import { AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_SCHEMA, cleanAvatar, fallbackAvatar } from '@tabs/protocol'
 
 test('cleanAvatar: garbage -> null, unknown/partial parts -> none, never throws', () => {
   for (const x of [null, undefined, 5, 'x', [], true]) assert.equal(cleanAvatar(x), null)

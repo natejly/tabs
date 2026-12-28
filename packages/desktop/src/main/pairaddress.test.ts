@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isPairableUrl } from '@boathouse/protocol/joinlink'
+import { isPairableUrl } from '@tabs/protocol/joinlink'
 import { shownError } from '../renderer/src/lib/visibility'
 import { alreadyPaired, isOwnAddress, pairFailure, pairTarget, unreachable } from './pairaddress'
 import { ipOf, parseIpOf } from './tailscale'

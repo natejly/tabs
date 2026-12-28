@@ -75,12 +75,12 @@ test('provision status hints and localStatus', () => {
   const a = mk(), b = mk(false)
   try {
     setTools({ whisper: null, brew: '/fake/brew' })
-    assert.deepEqual(a.ctx.slots.status('transcriber'), { state: 'needs_connection', hint: 'Install whisper.cpp in Settings > Connections > Meetings.', provider: 'local' })
+    assert.deepEqual(a.ctx.slots.status('transcriber'), { state: 'needs_connection', hint: 'Install whisper.cpp in Settings > Voice.', provider: 'local' })
     assert.equal(localStatus(a.ctx).binary, null)
     assert.equal(localStatus(a.ctx).brew, true)
     setTools({ whisper: '/fake/whisper-cli' })
     assert.equal(b.ctx.slots.status('transcriber').state, 'needs_connection')
-    assert.equal((b.ctx.slots.status('transcriber') as { hint: string }).hint, 'Download the whisper model in Settings > Connections > Meetings.')
+    assert.equal((b.ctx.slots.status('transcriber') as { hint: string }).hint, 'Download the whisper model in Settings > Voice.')
     assert.equal(a.ctx.slots.status('transcriber').state, 'ready')
     const s = localStatus(a.ctx)
     assert.equal(s.model, 'base.en')
@@ -222,14 +222,14 @@ test('binary lookup: env override, then the bundled Resources/bin, then PATH', a
   const res = fs.mkdtempSync(path.join(os.tmpdir(), 'res-')), bin = path.join(res, 'bin')
   fs.mkdirSync(bin)
   for (const n of ['whisper-cli', 'whisper-server']) fs.writeFileSync(path.join(bin, n), '#!/bin/sh\n', { mode: 0o755 })
-  const p = process as { resourcesPath?: string }, prev = p.resourcesPath, envPrev = process.env.BOATHOUSE_WHISPER_CLI
+  const p = process as { resourcesPath?: string }, prev = p.resourcesPath, envPrev = process.env.TABS_WHISPER_CLI
   p.resourcesPath = res
   try {
     assert.equal(findBinary(), path.join(bin, 'whisper-cli'))
     assert.equal(findServer(), path.join(bin, 'whisper-server'))
-    process.env.BOATHOUSE_WHISPER_CLI = '/bin/sh'
+    process.env.TABS_WHISPER_CLI = '/bin/sh'
     assert.equal(findBinary(), '/bin/sh')
-  } finally { p.resourcesPath = prev; if (envPrev === undefined) delete process.env.BOATHOUSE_WHISPER_CLI; else process.env.BOATHOUSE_WHISPER_CLI = envPrev }
+  } finally { p.resourcesPath = prev; if (envPrev === undefined) delete process.env.TABS_WHISPER_CLI; else process.env.TABS_WHISPER_CLI = envPrev }
 })
 
 test('tdrz is pinned to the tinydiarize repo; a tampered model is refused, audited and set aside before whisper-cli sees it', async () => {
@@ -241,7 +241,7 @@ test('tdrz is pinned to the tinydiarize repo; a tampered model is refused, audit
     const f = fakeExec()
     const file = path.join(root, 'whisper', 'ggml-base.en.bin')
     fs.writeFileSync(file, 'tampered') // new size/mtime: the sidecar no longer matches, so it is re-hashed and fails
-    await assert.rejects(whisperTranscriber(ctx, f).transcribe(wav), (e: TranscriptionError) => /integrity check\. Download it again in Settings > Connections > Meetings/.test(e.message))
+    await assert.rejects(whisperTranscriber(ctx, f).transcribe(wav), (e: TranscriptionError) => /integrity check\. Download it again in Settings > Voice/.test(e.message))
     assert.equal(f.calls.length, 0)
     assert.ok(!fs.existsSync(file) && fs.existsSync(`${file}.bad`))
     assert.ok(ctx.db.prepare("SELECT 1 FROM audit WHERE kind='model_integrity_failed'").get())

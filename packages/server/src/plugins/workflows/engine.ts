@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { WORKFLOW_TERMINAL, type WorkflowBufferedSignal, type WorkflowJournalEntry, type WorkflowRun, type WorkflowRunStatus, type WorkflowRunView, type WorkflowSignalAddress, type WorkflowSignalResult, type WorkflowTriggerKind, type WorkflowWait } from '@boathouse/protocol'
+import { WORKFLOW_TERMINAL, type WorkflowBufferedSignal, type WorkflowJournalEntry, type WorkflowRun, type WorkflowRunStatus, type WorkflowRunView, type WorkflowSignalAddress, type WorkflowSignalResult, type WorkflowTriggerKind, type WorkflowWait } from '@tabs/protocol'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
@@ -145,6 +145,8 @@ export class Engine {
     const p = `${runId}|`
     return (this.ctx.db.prepare('SELECT data FROM workflow_journal WHERE substr(id,1,?)=? ORDER BY rowid').all(p.length, p) as { data: string }[]).map((r) => JSON.parse(r.data) as WorkflowJournalEntry)
   }
+  /** Threads of agent steps that have no result yet: their runs ask for them again after a restart. */
+  openThreads = (): string[] => this.list().filter((r) => !terminal(r.status)).flatMap((r) => this.journal(r.id)).flatMap((e) => (e.kind === 'agent' && e.state === 'started' && e.data?.threadId ? [e.data.threadId] : []))
   private entry = (runId: string, name: string): WorkflowJournalEntry | undefined => this.journalStore().get(`${runId}|${name}`)
   private put(runId: string, name: string, kind: WorkflowJournalEntry['kind'], state: WorkflowJournalEntry['state'], o: { value?: unknown; error?: string; data?: WorkflowJournalEntry['data'] } = {}): void {
     const id = `${runId}|${name}`

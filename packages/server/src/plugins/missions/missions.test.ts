@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Agent, Entry, Mission, MissionStep, MissionView } from '@boathouse/protocol'
+import type { Agent, Entry, Mission, MissionStep, MissionView } from '@tabs/protocol'
 import { createApp } from '../../http.js'
 import { FakeBox, makeCtx, waitFor, mintTestDevice } from '../../testutil.js'
 import type { ToolDef } from '../../tools/types.js'
 import { createCrew } from '../crew/store.js'
 import { Cast, type Step } from '../crew/testcast.js'
 import type { PluginManifest } from '../types.js'
+import { kvGet } from '../../db.js'
 import { createMission, doneDecision, forkMission, patchMission, pauseMission, recordStepDone, recoverMissions, replanDecision, resumeMission, reviewStep, startMission, stopMission, tick, tuning } from './runner.js'
-import { missions, viewOf } from './store.js'
+import { hasWork, missions, viewOf } from './store.js'
 
 const saved = { ...tuning }
 const sent: Record<string, unknown>[] = []
@@ -300,6 +301,20 @@ test('what a mission spent counts the workers a step spawns (a `task` worker)', 
   await waitFor(() => viewOf(s.ctx, s.get(id)).spentUsd > 1)
   const rows = s.ctx.db.prepare("SELECT session_id FROM usage_calls WHERE agent_id=? AND session_id LIKE 'sub:%'").all(s.a.id)
   assert.ok(rows.length >= 1, 'the worker recorded usage under its own sub: session')
+}))
+
+test('a step or a lead asked while the server is stopping is not kept for the next start: the mission asks again itself', run(async (s) => {
+  const id = await launch(s, [planStep('One', 'Ann')], { review: false, start: false })
+  await s.ctx.loop.idle(s.lead.id)
+  s.ctx.boot.quiet = true
+  s.ctx.loop.holdResumes()
+  const row = (bot: string) => (JSON.parse(kvGet(s.ctx.db, `queue:${bot}`) ?? '[]') as { messageId: string; kept?: boolean }[]).map((r) => [r.messageId.split('|').slice(2, 4).join('|'), !!r.kept])
+  startMission(s.ctx, id)
+  await waitFor(() => row(s.a.id).length > 0)
+  assert.deepEqual(row(s.a.id), [['s1|1', false]])
+  recordStepDone(s.ctx, s.step(id, 's1').sessionId!, { summary: 'one done', files: [] })
+  await waitFor(() => row(s.lead.id).length > 0)
+  assert.deepEqual(row(s.lead.id), [['lead|check', false]])
 }))
 
 test('restart: a running step with no unfinished irreversible call goes back to pending; one with a call that never recorded a result goes to Needs you (interrupted)', run(async (s) => {
@@ -607,4 +622,11 @@ test('sec-7-09: the plan card lists each step workspace and baseRef; a worktree 
     assert.equal(s.step(v.id, 's1').worktree, undefined)
     assert.equal(fs.existsSync(path.join(s.ctx.cfg.dataRoot, 'mission-worktrees')), false, 'no worktree was made')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
+}))
+
+test('a step waits for its background job, but not for one being stopped: that sends no result, and its computer may not answer for a long time', run(async (s) => {
+  const { task } = s.ctx.tasks.start(s.a.id, 'build', 'npm run build', undefined, { sessionId: 'step1', where: 'box', watchPid: true, boxAgentId: s.a.id })
+  assert.equal(hasWork(s.ctx, 'step1'), true)
+  s.ctx.tasks.cancel(task.id)
+  assert.deepEqual([s.ctx.tasks.get(task.id)!.status, hasWork(s.ctx, 'step1')], ['running', false])
 }))

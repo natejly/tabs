@@ -15,6 +15,7 @@ import {
 import { CtxWeakMap } from '../../rawctx.js'
 import { rememberSecret } from '../../redact.js'
 import { noteModels } from '../../providers/registry.js'
+import { noLocalServer } from '../../providers/wire.js'
 
 interface Saved { url: string; enc?: string; last4?: string; models?: string[] }
 const saved = (ctx: Ctx): Saved => {
@@ -32,8 +33,8 @@ export function cleanModelIds(raw: string[]): string[] {
   }
   return ids
 }
-/** The saved "Other server" address, else BOATHOUSE_LOCAL_URL (an OpenAI-compatible server, for example http://127.0.0.1:9090/v1). */
-export const endpointOf = (ctx: Ctx): string => saved(ctx).url || (process.env.BOATHOUSE_LOCAL_URL ?? '').trim().replace(/\/$/, '')
+/** The saved "Other server" address, else TABS_LOCAL_URL (an OpenAI-compatible server, for example http://127.0.0.1:9090/v1). */
+export const endpointOf = (ctx: Ctx): string => saved(ctx).url || (process.env.TABS_LOCAL_URL ?? '').trim().replace(/\/$/, '')
 export const localKey = (ctx: Ctx): string | undefined => {
   const s = saved(ctx)
   if (!s.enc) return undefined
@@ -115,7 +116,7 @@ export const localChatReady = (ctx: Ctx): boolean => forced.has(ctx) ? !!forced.
 export function activeBase(ctx: Ctx): string {
   const id = (pickRuntime(runtimeRows(ctx), ctx.slots.chosen('local-runtime')) ?? 'openai-compat') as RuntimeId
   const b = baseFor(id, endpointOf(ctx))
-  if (!b) throw new Error('No local model server is running')
+  if (!b) throw noLocalServer()
   return b
 }
 
@@ -152,7 +153,7 @@ export async function refreshRuntimes(ctx: Ctx): Promise<RuntimeRow[]> {
 type LocalModel = { id: string; label: string; contextWindow?: number; vision?: boolean; tools?: boolean }
 const listed = new CtxWeakMap<{ at: number; models: LocalModel[] }>()
 /**
- * Models from every running local server (llama.cpp, Ollama, LM Studio, MLX, the saved or BOATHOUSE_LOCAL_URL server), shown in the picker under the Local group.
+ * Models from every running local server (llama.cpp, Ollama, LM Studio, MLX, the saved or TABS_LOCAL_URL server), shown in the picker under the Local group.
  * Servers are probed here, so a model server started after the app appears without opening Settings. Cached for 30s (`fresh` skips the cache).
  */
 export async function listedLocal(ctx: Ctx, fresh = false): Promise<LocalModel[]> {

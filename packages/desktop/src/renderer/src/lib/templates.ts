@@ -1,4 +1,4 @@
-import { BLADE_COLORS, type AgentInput } from '@boathouse/protocol'
+import { BLADE_COLORS, type AgentInput } from '@tabs/protocol'
 
 /** One-click New Bot presets. Add a row here for another template. */
 export interface BotTemplate {

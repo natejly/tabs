@@ -5,7 +5,7 @@ import net from 'node:net'
 import { join } from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
 import { promisify } from 'node:util'
-import { SPAWN_RETAIN } from '@boathouse/protocol'
+import { SPAWN_RETAIN } from '@tabs/protocol'
 import { mayRunOn, serverKey } from './servers.js'
 import { createSpawnRegistry, type SpawnRec, type SpawnRegistry } from './spawnreg.js'
 
@@ -179,7 +179,7 @@ export interface SupervisorHost {
 }
 
 /** Whether supervisors can run here (not Windows: unix sockets and process groups). */
-export const supervisionAvailable = (env: NodeJS.ProcessEnv = process.env): boolean => process.platform !== 'win32' && env.BOATHOUSE_DAEMON_NO_SUPERVISOR !== '1'
+export const supervisionAvailable = (env: NodeJS.ProcessEnv = process.env): boolean => process.platform !== 'win32' && env.TABS_DAEMON_NO_SUPERVISOR !== '1'
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const BUSY_MS = 30_000 // how long a supervisor that is there may take to answer: a computer that swaps heavily stalls for seconds

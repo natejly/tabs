@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { backgroundPaused, scaledMs } from '../health/background.js'
-import { CODE_ENGINES } from '@boathouse/protocol'
+import { CODE_ENGINES } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'

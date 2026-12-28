@@ -1,4 +1,4 @@
-import { profileInitials, type EngineProfile } from '@boathouse/protocol'
+import { profileInitials, type EngineProfile } from '@tabs/protocol'
 
 /** The account's initials on its accent colour: how a picker tells a work and a personal login apart. The Default has none. */
 export function AccountBadge({ p }: { p: Pick<EngineProfile, 'name' | 'color' | 'badge' | 'default'> }) {

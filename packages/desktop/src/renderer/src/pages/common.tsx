@@ -1,5 +1,5 @@
 import { ApiError, errText } from '../api'
-import type { Settings } from '@boathouse/protocol'
+import type { Settings } from '@tabs/protocol'
 import { useEffect, useState, type FC, type ReactNode } from 'react'
 import type { SettingsPage } from '../lib/nav'
 import { useDevMode } from '../lib/devMode'
@@ -10,8 +10,20 @@ import { t } from '../../../shared/i18n'
 
 export type Save = (patch: Partial<Settings>) => Promise<void>
 
-/** A plugin's contribution to a Settings page: plugins/<id>/settings.tsx exports `settingsPages` of these; the page renders them after its own sections. */
-export type SettingsBlock = { page: SettingsPage; /** Folded under the page's "More". */ more?: boolean; /** Sort key among a page's blocks (default 0; ties keep plugin order). */ order?: number; Page: FC<{ save: Save; devMode: boolean }> }
+/** What every Settings page and block gets. */
+export type PageProps = { save: Save; devMode: boolean }
+
+/** A plugin's contribution to a Settings page: plugins/<id>/settings.tsx exports `settingsPages` of these (pages/blocks.tsx places them). Without `group` it is one or more whole sections. */
+export type SettingsBlock = {
+  page: SettingsPage
+  /** Bare rows for a section the page itself draws (`<GroupRows group>`), instead of a section of its own. */
+  group?: string
+  /** Folded under the page's "More". */
+  more?: boolean
+  /** Place on the page, in one line with the page's own sections (10, 20, 30…); within a group, among its rows. Default 100, after them; ties keep plugin order. */
+  order?: number
+  Page: FC<PageProps>
+}
 
 export function Sec({ title, children, actions, setting }: { title: string; children: ReactNode; actions?: ReactNode; /** Registry id of the whole section (the marker sits on the element the page CSS styles, never on a wrapper). */ setting?: string }) {
   return (

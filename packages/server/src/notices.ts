@@ -1,4 +1,4 @@
-import { fillMsg, noticeKey, type Msg } from '@boathouse/protocol'
+import { fillMsg, noticeKey, type Msg } from '@tabs/protocol'
 import type { Ctx } from './ctx.js'
 
 /** A passing status line (a fallback model, a retry, a restart) for the owner's screen: sent on the `notice` channel, never stored as a transcript row,

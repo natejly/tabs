@@ -155,7 +155,7 @@ export async function fetchPage(url: string, o: FetchOpts = {}): Promise<string>
       const req = lib.request(
         u,
         {
-          method: 'GET', timeout: 15_000, headers: { 'user-agent': 'Boathouse/1 (+web_fetch)', accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5' },
+          method: 'GET', timeout: 15_000, headers: { 'user-agent': 'Tabs/1 (+web_fetch)', accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5' },
           lookup: ((_h: string, opts: { all?: boolean }, cb: (...a: unknown[]) => void) => (opts?.all ? cb(null, [pinned]) : cb(null, pinned.address, pinned.family))) as never,
         },
         (r) => {
@@ -233,8 +233,8 @@ export const PLAN_HOST = 'api.anthropic.com'
 export const webFetchTool: ToolDef = {
   name: 'web_fetch',
   readOnly: true,
-  description: 'Fetch a web page by URL and return its text (PDFs too). Only public http(s) pages. The first choice for reading a page; use a browser only when the page needs a sign-in, a click or script. Not for search-engine result pages: use web_search.',
-  properties: { url: S('Full http(s) URL'), page: { type: 'number', description: 'PDF page (1-based); a long PDF says what to ask for next' }, pages: S('PDF pages "3" or "1-4"'), offset: { type: 'integer', description: 'Start at this character of a long page; a cut page says which offset to ask for next' } },
+  description: 'Read a public web page or PDF as text. The first choice for reading a page; use a browser only when the page needs a sign-in, a click or script. Not for search-engine result pages: use web_search.',
+  properties: { url: S('Full http(s) URL'), page: { type: 'number', description: 'PDF page (1-based); a long PDF says what to ask for next' }, pages: S('PDF pages "3" or "1-4"'), offset: { type: 'integer', description: 'Start at this character; a cut page says which offset to ask for next' } },
   required: ['url'],
   outboundWhenTainted: true,
   observation: (i) => `${String(i.url ?? '')}|${String(i.page ?? i.pages ?? '')}|${String(i.offset ?? '')}`,

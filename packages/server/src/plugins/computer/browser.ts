@@ -11,7 +11,7 @@ import { log } from '../../log.js';
  *   cdp.close()                                // always close; one docker exec pipe per client
  *   const off = b.onStart(agentId, cb)         // cb fires when `ensure` finds Chromium newly started; call off() to stop listening
  */
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Browser, Sandbox } from '../../slots.js'
 import { openCdp } from './cdp.js'

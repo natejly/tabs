@@ -34,12 +34,12 @@ test('sec-4-09: X-Forwarded-For is read from the right, only from a configured p
   assert.equal(clientKey(ctx({ 'x-forwarded-for': 'a'.repeat(5000) }, '127.0.0.1')), 'loopback')
   assert.equal(clientKey(ctx({ 'x-forwarded-for': '[2001:db8::1]' }, '127.0.0.1')), '2001:db8::1')
   assert.equal(clientKey(ctx({ 'x-forwarded-for': '1.1.1.1' }, '10.0.0.9')), '10.0.0.9') // not a proxy
-  const was = process.env.BOATHOUSE_TRUSTED_PROXIES
+  const was = process.env.TABS_TRUSTED_PROXIES
   try {
-    process.env.BOATHOUSE_TRUSTED_PROXIES = '' // no proxy configured: the socket address is the client
+    process.env.TABS_TRUSTED_PROXIES = '' // no proxy configured: the socket address is the client
     assert.equal(clientKey(ctx({ 'x-forwarded-for': '1.1.1.1' }, '127.0.0.1')), '127.0.0.1')
-    process.env.BOATHOUSE_TRUSTED_PROXIES = '10.0.0.9'
+    process.env.TABS_TRUSTED_PROXIES = '10.0.0.9'
     assert.equal(clientKey(ctx({ 'x-forwarded-for': '8.8.8.8, 203.0.113.4' }, '10.0.0.9')), '203.0.113.4')
     assert.equal(clientKey(ctx({ 'x-forwarded-for': '8.8.8.8' }, '127.0.0.1')), '127.0.0.1')
-  } finally { if (was === undefined) delete process.env.BOATHOUSE_TRUSTED_PROXIES; else process.env.BOATHOUSE_TRUSTED_PROXIES = was }
+  } finally { if (was === undefined) delete process.env.TABS_TRUSTED_PROXIES; else process.env.TABS_TRUSTED_PROXIES = was }
 })

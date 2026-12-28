@@ -1,5 +1,5 @@
-import type { Backend, TailnetComputer } from '@boathouse/protocol'
-import type { DeviceProof } from '@boathouse/protocol/proof'
+import type { Backend, TailnetComputer } from '@tabs/protocol'
+import type { DeviceProof } from '@tabs/protocol/proof'
 import { namesOf, refusedBefore } from './backends'
 import type { Own } from './localserving'
 // The owner's own computers pair by themselves: each that is open to others looks for the rest every minute and asks for its own direction, so both appear and no code is made (that would end one the

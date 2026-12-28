@@ -6,7 +6,7 @@ Size: Large. About 2 to 3 weeks for one engineer, or 6 to 8 Sonnet tasks. (1) Pl
 
 ## Why
 
-Boathouse has a vault: "securely save to vault", service-account password managers, passkey-approved purchases. The owner wants the Bot to call an API or run an authenticated command without the value ever being in the model's context. Today the only options are pasting a password into chat (transcript, logs, model) or doing it by hand.
+Tabs has a vault: "securely save to vault", service-account password managers, passkey-approved purchases. The owner wants the Bot to call an API or run an authenticated command without the value ever being in the model's context. Today the only options are pasting a password into chat (transcript, logs, model) or doing it by hand.
 
 Success looks like this: the owner saves "GitHub token" once. Later the Bot writes `{{vault:github}}` into a `vault_http` header or a `box_shell` command, the owner taps Allow (or has marked it "use without asking"), the server swaps in the real value at the last moment, and nothing the model, the transcript, the logs or the renderer sees ever contains it.
 
@@ -121,9 +121,9 @@ Built in v1 as a minimal layer, single enrolled Mac device key, local only.
 - Which actions: secret reveal, any use of a `card` secret, any use of a secret with `touchid:true`. These ignore always-allow, auto-review and `useWithoutAsking`. `resolution:'always'` is **rejected** for a touchid approval (400), so it can never be turned into a standing allow.
 - Flow:
   1. Server creates the approval with `strength:'touchid'` and a random `nonce`.
-  2. The desktop card's Allow calls IPC `touchid:prompt(reason)` in Electron main: `systemPreferences.promptTouchID("Boathouse: use <secret name>")`.
+  2. The desktop card's Allow calls IPC `touchid:prompt(reason)` in Electron main: `systemPreferences.promptTouchID("Tabs: use <secret name>")`.
   3. On success main posts `POST /api/approvals/:id/resolve {resolution:'allow-once', proof}`, `proof = HMAC-SHA256(nonce, deviceKey)`. `deviceKey` is 32 random bytes main generated at first use (stored via `safeStorage`) and enrolled once through `POST /api/vault/touchid/enroll`. The server verifies the HMAC in constant time; a plain click without a valid proof does not satisfy a touchid approval. A proof is valid once per nonce.
-  4. If `canPromptTouchID()` is false (no sensor, remote/Tailscale client, not enrolled), the card says "Touch ID needed. Open Boathouse on your Mac". v1 fails closed: it denies, never downgrades to a plain click.
+  4. If `canPromptTouchID()` is false (no sensor, remote/Tailscale client, not enrolled), the card says "Touch ID needed. Open Tabs on your Mac". v1 fails closed: it denies, never downgrades to a plain click.
 - A per-secret `touchid` field is the only switch; there is no global off.
 - Timeout: touchid approvals expire after 2 minutes.
 - The proof is never logged; audit logs `strength:'touchid'` only.

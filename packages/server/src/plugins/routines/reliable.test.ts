@@ -138,6 +138,32 @@ test('a plan-limit skip runs once at the reset, with the events it was holding',
   } finally { s.cleanup() }
 })
 
+test('without a stop, all held events are one run at a plan reset and on "Run now", however long they are', async () => {
+  const claude = new Plan([])
+  const s = setup(claude)
+  try {
+    const r = s.hook(), long = (i: number) => `<${i}>${'x'.repeat(6000)}</${i}>`
+    let now = Date.now()
+    s.ctx.triggers.now = () => now
+    claude.until = now + 3_600_000
+    for (let i = 0; i < 20; i++) await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: long(i) })
+    claude.until = 0
+    now += 3_700_000
+    s.ctx.triggers.tickOnce(now)
+    await settle(s.ctx, r.id)
+    assert.deepEqual([s.seen.length, s.seen[0]!.includes(long(19)), holdOf(s.ctx, r.id)], [1, true, undefined])
+    for (let i = 0; i < 15; i++) await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: `small ${i}` })
+    assert.equal(s.seen.length, 16, 'the reset left room for them in the hour')
+
+    s.script.f = boom
+    for (const i of [1, 2]) await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: long(i) })
+    s.script.f = () => {}
+    await s.ctx.triggers.fireRoutine(r.id, undefined, { manual: true })
+    await settle(s.ctx, r.id)
+    assert.deepEqual([s.seen.length, holdOf(s.ctx, r.id), cards(s.ctx).length], [19, undefined, 0])
+  } finally { s.cleanup() }
+})
+
 test('a one-time routine skipped for the plan is not thrown away as missed', async () => {
   const claude = new Plan([])
   const s = setup(claude)
@@ -191,6 +217,10 @@ test('a retry that is waiting when the app closes runs after the restart', async
       s.script.f = () => { throw Object.assign(new Error('fetch failed'), { code: 'ECONNRESET' }) }
       void s.ctx.triggers.fireRoutine(r.id)
       await waitFor(() => holdOf(s.ctx, r.id)?.resumeAt != null)
+      const run = s.ctx.triggers.busy(r.id)
+      s.ctx.triggers.stop() // the app closes: the wait ends and writes nothing
+      await waitFor(() => !s.ctx.triggers.busy(r.id))
+      assert.deepEqual([run, holdOf(s.ctx, r.id)?.resumeAt], [true, now + 60_000], `${kind}: the retry is still kept on disk`)
       const next = new Triggers(s.ctx) // the restarted server: same database, nothing in memory
       next.notifier = { push: async () => 'sent' }
       next.now = () => now

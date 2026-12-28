@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { knownEngine, type Crew } from '@boathouse/protocol'
+import { knownEngine, type Crew } from '@tabs/protocol'
 import { stopAllWorkers, taskTools } from '../../tools/task.js'
 import { wakeRuns } from '../../errors.js'
 import { log } from '../../log.js'
@@ -7,8 +7,9 @@ import { errMsg, HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { cancelAllTyped, cancelNotice } from './cancelall.js'
 import { botMessageTools } from './botmsg.js'
+import { botCopyRoutes } from './botcopy.js'
 import { backfillIdentity, botidRoutes, migrateIdentity, watchIdentity } from './botid.js'
-import { completeExchange, exchanges, mutedPairs, patchExchange, pruneExchanges, setMuted } from './exchange.js'
+import { completeExchange, exchanges, listName, listRole, mutedPairs, patchExchange, paused, pruneExchanges, setMuted } from './exchange.js'
 import { rawCtx } from '../../rawctx.js'
 
 const roleOf = (a: { role?: string; instructions: string }) => (a.role || a.instructions.split('\n').find((l) => l.trim()) || '').slice(0, 80)
@@ -33,10 +34,11 @@ const agents: PluginManifest = {
     return [
       'Other Bots (id in brackets). ask_bot {bot, question} waits for a private answer; message_bot {to, text, replyTo?} posts into their chat without waiting:',
       // Say up front which Bots can't be woken, so the Bot doesn't try ask_bot and fail mid-answer.
-      ...bots.map((a) => `- ${a.name} [${a.id}]: ${roleOf(a)}${wakeRuns(ctx, a.id) ? '' : " (can't be asked or messaged: its model only runs chats the owner starts; tell the owner to ask it)"}`),
-      ...(crews.length ? ['Crews you can message_bot:', ...crews.map((c) => `- ${c.name} [${c.id}]: ${c.memberIds.map((m) => ctx.agents.get(m)?.name).filter(Boolean).join(', ')}`)] : []),
+      ...bots.map((a) => `- ${listName(a)} [${a.id}]: ${listRole(a, roleOf(a))}${wakeRuns(ctx, a.id) ? '' : " (can't be asked or messaged: its model only runs chats the owner starts; tell the owner to ask it)"}`),
+      ...(crews.length ? ['Crews you can message_bot:', ...crews.map((c) => `- ${c.name} [${c.id}]: ${c.memberIds.flatMap((m) => ctx.agents.get(m) ?? []).map(listName).join(', ')}`)] : []),
     ].join('\n')
   },
+  denyTool: (ctx, t, def) => (def.name === 'ask_bot' ? paused(ctx, t.agent.id) : undefined), // before its approval card: an Allow there could not let it through
   onInterrupt: (ctx, t) => {
     const me = ctx.agents.get(t.agentId)
     if (me) for (const f of t.dropped ?? []) completeExchange(ctx, f, { id: me.id, name: me.name }, '') // a message the Stop dropped from the queue: tell its sender
@@ -71,6 +73,7 @@ const agents: PluginManifest = {
   },
   routes: (app, ctx) => {
     botidRoutes(app, ctx)
+    botCopyRoutes(app, ctx)
     // Background tasks (the `task` tool's workers).
     app.get('/api/tasks', (c) => c.json(ctx.tasks.list(c.req.query('agentId') || undefined)))
     app.get('/api/tasks/:id/log', (c) => {
@@ -78,7 +81,13 @@ const agents: PluginManifest = {
       if (!t) throw new HttpError(404, 'No such task')
       return c.json({ tail: ctx.tasks.tail(t.id) })
     })
-    app.post('/api/tasks/:id/cancel', (c) => c.json({ cancelled: ctx.tasks.cancel(c.req.param('id')) }))
+    // `agentId` / `sessionId`: the chat the caller is stopping work for. Work of another chat is then refused.
+    app.post('/api/tasks/:id/cancel', (c) => {
+      const id = c.req.param('id'), agentId = c.req.query('agentId'), sessionId = c.req.query('sessionId')
+      const t = ctx.tasks.get(id)
+      if ((agentId && t?.agentId !== agentId) || (sessionId && t?.sessionId && t.sessionId !== sessionId)) throw new HttpError(404, 'No such task in this chat')
+      return c.json({ cancelled: ctx.tasks.cancel(id) })
+    })
     app.post('/api/tasks/:id/retry', (c) => c.json({ retried: ctx.tasks.retry(c.req.param('id')) }))
     app.get('/api/exchanges', (c) => {
       const bot = c.req.query('agentId') || undefined
@@ -110,6 +119,7 @@ const agents: PluginManifest = {
     if (!cancelAllTyped(req)) return undefined
     return cancelNotice(stopAllWorkers(ctx, agent.id))
   },
+  onAgentCopy: (ctx, from, to) => { for (const m of mutedPairs(ctx)) if (m.from === from.id) setMuted(ctx, to.id, m.to, true) }, // whom the owner stopped it from messaging
   start: watchIdentity,
   booted: backfillIdentity,
   outbound: [],

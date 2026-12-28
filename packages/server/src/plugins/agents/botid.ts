@@ -1,5 +1,5 @@
 // Bot identity (look + role) and the "new Bot from a description" helpers. All feature logic lives here; core only stores the fields.
-import { archetypeAvatar, archetypeById, AVATAR_SCHEMA, BLADE_PATTERNS, cleanAvatar, clampRole, fallbackAvatar, inferArchetype, AVATAR_ACCESSORIES, AVATAR_ACCENTS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, fallbackRole, lookDistance, migrateLooks, overlapCandidates, pickLook, roleFingerprint, roleStale, suggestNameFallback, type Agent } from '@boathouse/protocol'
+import { archetypeAvatar, archetypeById, AVATAR_SCHEMA, BLADE_PATTERNS, cleanAvatar, clampRole, fallbackAvatar, inferArchetype, AVATAR_ACCESSORIES, AVATAR_ACCENTS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, fallbackRole, lookDistance, migrateLooks, overlapCandidates, pickLook, roleFingerprint, roleStale, suggestNameFallback, type Agent } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
@@ -62,7 +62,7 @@ export function ensureIdentity(ctx: Ctx, agentId: string): void {
 }
 
 /** False while the model backend can't run background work yet (boot: the Claude plan registers its client in start(), after migrate; or the plan is off). The `booted` backfill retries; a silent skip beats a "Turn on Claude plan" error at every boot. */
-const modelReady = (ctx: Ctx, a: Agent): boolean => ctx.claude.runsUnattended?.(ctx.settings.lowModel(a), SOURCE) !== false
+const modelReady = (ctx: Ctx, a: Agent): boolean => !ctx.boot.quiet && ctx.claude.runsUnattended?.(ctx.settings.lowModel(a), SOURCE) !== false
 
 /** Background cheap-model role for an auto role: once per fingerprint, failure waits 10 min, 4 in flight. Never throws. */
 function refine(ctx: Ctx, a: Agent): void {

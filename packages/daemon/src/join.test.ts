@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createHash, createHmac } from 'node:crypto'
-import { encodeJoin } from '@boathouse/protocol/joinlink'
+import { encodeJoin } from '@tabs/protocol/joinlink'
 import { describeError, explain } from './errors.js'
 import { enroll, parseTargets, verifyConnected } from './join.js'
 import { machineId } from './machine-id.js'
@@ -17,7 +17,7 @@ import { createStatusWriter, readStatus, serverStatus } from './status.js'
 const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'gb-join-')))
 const body = (req: IncomingMessage) => new Promise<any>((res) => { let s = ''; req.on('data', (c) => (s += c)); req.on('end', () => res(s ? JSON.parse(s) : {})) })
 
-/** A stand-in Boathouse server: /health, /pair/complete (codes in `codes`), /api/devices/me (tokens in `tokens`, `online` per token). */
+/** A stand-in Tabs server: /health, /pair/complete (codes in `codes`), /api/devices/me (tokens in `tokens`, `online` per token). */
 async function fakeServer() {
   const st = { codes: new Map<string, number>(), tokens: new Set<string>(), online: new Set<string>(), pairs: [] as any[], meCalls: 0 }
   const srv = createServer(async (req, res: ServerResponse) => {

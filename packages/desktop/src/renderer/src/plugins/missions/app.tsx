@@ -1,4 +1,4 @@
-import type { AppRow, MissionView } from '@boathouse/protocol'
+import type { AppRow, MissionView } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api'
 import { useStreamActive } from '../../components/KeepAlive'

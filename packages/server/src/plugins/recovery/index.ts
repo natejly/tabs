@@ -1,4 +1,4 @@
-import type { Agent, RecoveryItem } from '@boathouse/protocol'
+import type { Agent, RecoveryItem } from '@tabs/protocol'
 import { denyNonOwner } from '../../auth.js'
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
@@ -98,7 +98,7 @@ const recovery: PluginManifest = {
   defaultEnabled: true,
   collections: ['recovery_settings'],
   holdResume,
-  migrate: async (ctx) => { await refresh(ctx) },
+  migrate: async (ctx) => { await ctx.boot.afterHold(() => refresh(ctx)) }, // it runs a CLI and writes its journal
   booted(ctx) {
     // Auto mode restarts coding sessions/tasks itself. Turns (loop.resume asks holdResume) and routines stay listed: re-running a routine unattended can repeat side effects (sent emails, posts).
     if (!mayAuto(ctx) || ctx.settings.get().halted) return // E19: a restart while Stopped must not restart coding sessions

@@ -4,7 +4,7 @@ import { createHash, createHmac } from 'node:crypto'
 import { shownError } from '../renderer/src/lib/visibility'
 import { checkAddresses, diagnose, raceRoutes, verifyDevice, type DiagDeps } from './connection'
 import { cleanRoutes, setRoutes, toViews } from './backends'
-import type { Backend } from '@boathouse/protocol'
+import type { Backend } from '@tabs/protocol'
 
 const ok = (rttMs: number) => ({ ok: true, rttMs })
 const down = { ok: false, rttMs: 5, reason: 'refused' as const }

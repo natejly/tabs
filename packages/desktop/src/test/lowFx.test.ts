@@ -13,7 +13,7 @@ test('a graphics card does not', () => {
   for (const r of ['ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6)', 'Apple M3', 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)']) assert.equal(of(r), false, r)
 })
 
-test('BOATHOUSE_LOWFX wins over the renderer, which is then never asked', () => {
+test('TABS_LOWFX wins over the renderer, which is then never asked', () => {
   const never = () => { throw new Error('asked') }
   assert.equal(lowFx('1', never), true)
   assert.equal(lowFx('0', never), false)

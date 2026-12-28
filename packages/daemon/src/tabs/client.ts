@@ -1,8 +1,8 @@
 // How the `tabs` command finds a running server and talks to it: loopback and the owner token from the data root, nothing else.
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { resolveDataRoot } from '@boathouse/protocol/dataroot'
-import { cliToken, ownServerProof } from '@boathouse/protocol/proof'
+import { resolveDataRoot } from '@tabs/protocol/dataroot'
+import { cliToken, ownServerProof } from '@tabs/protocol/proof'
 
 /** An error whose message is meant for the person at the terminal. `code` is the exit status. */
 export class CliError extends Error { constructor(msg: string, readonly code = 1) { super(msg) } }
@@ -14,13 +14,13 @@ export const out = (s = ''): void => { process.stdout.write(`${s}\n`) }
 export const err = (s: string): void => { process.stderr.write(`${s}\n`) }
 export const printJson = (v: unknown): void => out(JSON.stringify(v, null, 2))
 
-export const defaultUrl = (env: NodeJS.ProcessEnv = process.env): string => env.TABS_URL || env.BOATHOUSE_SERVER_URL || `http://127.0.0.1:${env.PORT || 4000}`
+export const defaultUrl = (env: NodeJS.ProcessEnv = process.env): string => env.TABS_URL || env.TABS_SERVER_URL || `http://127.0.0.1:${env.PORT || 4000}`
 const isLoopback = (url: string): boolean => { try { return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname) } catch { return false } }
 
 /** The `tabs` command's own token (cli.json), never the owner token in server.json: a Bot's shell can run this command, and its token cannot approve cards, change trust settings or mint a working pairing code. */
 export function readToken(dataRoot: string): string {
   const t = cliToken(dataRoot)
-  if (!t) throw new CliError(`No command token in ${join(dataRoot, 'cli.json')}. Start (or restart) Tabs, or run \`tabs serve\`, once on this computer, or set BOATHOUSE_DATA_ROOT to the folder it uses.`, 3)
+  if (!t) throw new CliError(`No command token in ${join(dataRoot, 'cli.json')}. Start (or restart) Tabs, or run \`tabs serve\`, once on this computer, or set TABS_DATA_ROOT to the folder it uses.`, 3)
   return t
 }
 

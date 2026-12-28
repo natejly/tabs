@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { PROJECT_COLORS } from '@boathouse/protocol'
+import { PROJECT_COLORS } from '@tabs/protocol'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'

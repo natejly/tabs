@@ -160,3 +160,22 @@ t('a background subagent speaking between turns does not flip the idle session t
   assert.equal(x.get(id).state, 'idle')
   assert.equal(x.get(id).live, true)
 })
+
+/** A task its call waits for, as the CLI reports it; `parent` is the agent that made the call. */
+const waited = (id: string, call: string, parent?: string): Step => ({ type: 'system', subtype: 'task_started', task_id: id, tool_use_id: call, description: id, task_type: 'local_bash', is_backgrounded: false, ...(parent ? { parent_task_id: parent } : {}), uuid: '00000000-0000-0000-0000-000000000000', session_id: 'sdk-1' }) as unknown as Step
+const gw = new Gate()
+t('work a call waited for is over with the turn even if nobody said so; what a background agent waits for goes on until that agent ends', [[init(), toolUse('a1', 'Agent', { run_in_background: true }), toolResult('a1', 'launched'), ...taskStarted('t1', 'a1'), waited('deep', 'sub-call', 't1'), waited('lost', 'gone-call'), waited('nested', 'nested-call', 'lost'), bgLevel(['t1']), say('launched'), done({ turns: 1 }), { wait: gw.promise }, ...taskDone('t1', 'a1'), say('back'), done({ turns: 2 }), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).state === 'idle' && x.get(id).turns === 1)
+  assert.deepEqual(runningTasks(x.get(id)).map((k) => k.id), ['t1', 'deep'])
+  gw.open()
+  await waitFor(() => x.get(id).state === 'idle' && x.get(id).turns === 3)
+  assert.deepEqual(runningTasks(x.get(id)), [], 'nothing is left to hold back "finished"')
+  assert.equal(stateOf(x.get(id))?.kind, 'finished')
+})
+
+t('a turn that ended in an error leaves nothing it waited for running', [[init(), ...taskStarted('t1', 'a1'), waited('lost', 'gone-call'), done({ turns: 1, subtype: 'error_max_turns', errors: ['too many turns'] }), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).state === 'idle' && x.get(id).turns === 1)
+  assert.deepEqual(runningTasks(x.get(id)).map((k) => k.id), ['t1'])
+})

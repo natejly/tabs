@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Thumb } from '@boathouse/protocol'
+import type { Thumb } from '@tabs/protocol'
 import { buildSnapshot } from '../../snapshot.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'
@@ -9,9 +9,9 @@ import { auditView } from '../../toolpipeline.js'
 import { controlFor, HANDBACK_GRACE_MS } from './control.js'
 import computer from './index.js'
 import { useSandbox, type DisplayAction, type Sandbox } from './sandbox.js'
-import { classifyControl, gestureOf, kindOf, type Facts } from './password.js'
-import { rememberElements } from './pagemap.js'
-import { MAX_ACTIONS_PER_TURN, probes, timing, toDisplayAction } from './tool.js'
+import { blindPress, classifyControl, gestureOf, kindOf, type Facts } from './password.js'
+import { FILE_NOTE, rememberElements } from './pagemap.js'
+import { judgeEveryPress, MAX_ACTIONS_PER_TURN, probes, timing, toDisplayAction } from './tool.js'
 
 const tool = computer.tools.find((t) => t.name === 'computer')!
 timing.settleMs = 0
@@ -372,6 +372,47 @@ test('feedback: done is refused without on-screen evidence and accepted with it'
   assert.match(await tool.run({ action: 'done', evidence: 'Order placed' }, s.c) as string, /^Confirmed/)
 })
 
+/** A box whose focused window is Chromium on a page with a file field and nothing else. */
+function filePage(over: Partial<Sandbox> = {}) {
+  const f = fake()
+  const answers: Record<string, unknown> = {
+    'Target.getTargets': { targetInfos: [{ targetId: 'p', type: 'page', title: 'Apply', url: 'https://jobs.example/' }] }, 'Target.attachToTarget': { sessionId: 's' },
+    'DOM.getDocument': { root: { nodeName: '#document', nodeType: 9, backendNodeId: 1, children: [{ nodeName: 'INPUT', nodeType: 1, backendNodeId: 2, attributes: ['type', 'file'] }] } },
+    'DOMSnapshot.captureSnapshot': { strings: [], documents: [] },
+  }
+  Object.assign(f.sb, {
+    isolated: async () => true, state: async () => 'running',
+    exec: async (_i: string, cmd: string) => ({ exitCode: 0, output: cmd.includes('getwindowclassname') ? 'Chromium\nApply - Chromium' : '' }),
+    pipe: async () => {
+      let on = (_b: Buffer): void => {}
+      return { send: (b: Buffer) => { const m = JSON.parse(b.toString().slice(0, -1)) as { id: number; method: string }; queueMicrotask(() => on(Buffer.from(`${JSON.stringify({ id: m.id, result: answers[m.method] ?? {} })}\0`))) }, onData: (cb: (b: Buffer) => void) => { on = cb }, onClose: () => {}, close: () => {} }
+    },
+    ...over,
+  })
+  return f
+}
+
+test('a page with a file field: every look says where files go in, and those words are no evidence for done', async () => {
+  const s = setup(filePage().sb)
+  assert.ok((await tool.run({ action: 'screenshot' }, s.c) as string).endsWith(FILE_NOTE))
+  assert.ok((await tool.run({ action: 'left_click', coordinate: [5, 5] }, s.c) as string).endsWith(FILE_NOTE))
+  assert.match(await tool.run({ action: 'done', evidence: 'upload action' }, s.c) as string, /^Not done/)
+  assert.match(await tool.run({ action: 'done', evidence: 'Apply' }, s.c) as string, /^Confirmed/)
+  for (const t of [FILE_NOTE, tool.description]) assert.match(t, /boathouse_browser and (use )?its upload action/)
+  assert.match(tool.description, /Save as and Save as PDF do not work there, so use the page's own download/)
+  assert.match(tool.description, /A PDF you filled in or drew on there cannot be saved with your changes: change the file from box_shell/)
+})
+
+test('a page with a file field and nothing to number: the browser window is still listed, as on any page without a map', async () => {
+  const windows = [{ id: '0/0', app: 'Chromium', title: 'Apply - Chromium', active: true, a11y: true, rect: [0, 0, 1280, 756], nodes: [{ id: '0/0.1', role: 'push button', name: 'Reload', value: '', states: ['focusable'], rect: [80, 50, 20, 20], actions: ['press'] }] }]
+  const s = setup(filePage({ execArgv: async (_i, _argv, o) => ({ exitCode: 0, output: JSON.stringify({ v: 1, truncated: false, windows: o?.as === 'screen' ? windows : [] }) }) }).sb)
+  try {
+    const out = await tool.run({ action: 'screenshot' }, s.c) as string
+    assert.ok(out.includes(FILE_NOTE))
+    assert.match(out, /Window "Apply - Chromium" \(focused\):\n\[1\] push button "Reload"/)
+  } finally { s.cleanup() }
+})
+
 test('feedback: repeating an action that changes nothing is flagged as a stall, then capped', async () => {
   const s = setup(titled(['Same']).sb)
   await tool.run({ action: 'screenshot' }, s.c)
@@ -448,7 +489,7 @@ test('box_write_file: ~/x.md lands in /home/box, written to a tmp file then move
   const i = args.indexOf('sh', args.indexOf('timeout'))
   assert.equal(args.at(-1), '/home/box/x.md')
   const script = args[i + 2]!
-  assert.match(script, /cat > "\$t" && mv -f "\$t" "\$1"/)
+  assert.match(script, /cat > "\$t" && \{ \[ \$\(wc -c < "\$t"\) -eq 3 \] \|\| .* && mv -f "\$t" "\$1"$/)
   // Run the same script locally against a temp dir: success replaces the file, a kill mid-write keeps the old one and removes the tmp.
   const dir = mkdtempSync(join(tmpdir(), 'bw-')), target = join(dir, 'f.txt')
   writeFileSync(target, 'old')
@@ -528,6 +569,55 @@ test('gestureOf: Enter tokens in key combos and sequences, newline in typed text
   assert.equal(gestureOf('type_element', 'a\r'), 'enter')
   assert.equal(gestureOf('type', 'hello world'), undefined)
   assert.equal(gestureOf('left_click', 'Return'), undefined)
+})
+
+test('gestureOf, every press: a typed space and a key held down press a focused button too', () => {
+  for (const t of [' ', 'hello world']) assert.equal(gestureOf('type', t, true), 'space', t) // each character is a key press
+  assert.equal(gestureOf('type', 'hello', true), undefined)
+  assert.equal(gestureOf('type', 'a b\n', true), 'enter')
+  for (const a of ['key_down', 'hold_key']) assert.deepEqual([gestureOf(a, 'Return', true), gestureOf(a, 'space', true), gestureOf(a, 'shift', true)], ['enter', 'space', undefined], a)
+  assert.deepEqual([gestureOf('key_up', 'space', true), gestureOf('left_click', 'Return', true)], [undefined, undefined])
+  for (const [a, t] of [['key_down', 'Return'], ['hold_key', 'space'], ['key', 'KP_Space'], ['key', 'ISO_Enter']] as const) assert.equal(gestureOf(a, t), undefined, `${a} ${t}`) // only when asked for
+})
+
+test('blindPress: another key before Space or Enter in one call, and keys given by number', () => {
+  for (const t of ['a\t ', '\tb c', 'a\tb\n']) assert.equal(blindPress('type', t), true, JSON.stringify(t))
+  for (const t of ['a b', 'a b\tc', '\t', 'a\n']) assert.equal(blindPress('type', t), false, JSON.stringify(t))
+  for (const t of ['Tab space', 'Tab+space', 'shift+Tab Return', 'ISO_Left_Tab KP_Enter', 'Escape+space', 'Down Down Return', 'Return Return', '36', 'U0020', '0x20']) assert.equal(blindPress('key', t), true, t)
+  for (const t of ['Tab', 'space Tab', 'Return', 'shift+space', 'Control_L+Return', 'ctrl+Tab', 'F5', '5', 'Up', 'u']) assert.equal(blindPress('key', t), false, t)
+  assert.equal(blindPress('left_click', '\t '), false)
+})
+
+test('prepare, every press judged: whatever presses the left button is a click, at the point where it happens', async () => {
+  const f = fake()
+  const s = setup(f.sb)
+  judgeEveryPress(s.turn)
+  const orig = { target: probes.targetKind, focus: probes.focusKind }
+  const seen: unknown[] = []
+  probes.targetKind = async (_c, _id, i) => { seen.push(i.coordinate); return JSON.stringify(i.coordinate) === '[12,34]' ? 'payment' : undefined }
+  probes.focusKind = async () => undefined
+  const prep = (i: Record<string, unknown>) => tool.prepare!(i, { ctx: s.ctx, t: s.c.t, turn: s.turn, signal: s.c.signal })
+  try {
+    // The pointer is at [12, 34] (the fake box says so); the press is pinned there, so a pointer that moves meanwhile changes nothing.
+    for (const action of ['mouse_down', 'mouse_up']) {
+      assert.deepEqual(await prep({ action }), { action, coordinate: [12, 34], _every: true, _sensitive: 'payment' })
+      assert.deepEqual(await prep({ action, coordinate: [1, 2] }), { action, coordinate: [1, 2], _every: true })
+    }
+    seen.length = 0
+    assert.equal((await prep({ action: 'left_click_drag', start_coordinate: [12, 34], coordinate: [90, 90] }))._sensitive, 'payment')
+    assert.equal((await prep({ action: 'left_click_drag', start_coordinate: [90, 90], path: [[50, 50], [12, 34]] }))._sensitive, 'payment') // no end point: the path's last
+    assert.equal((await prep({ action: 'left_click_drag', start_coordinate: [90, 90], path: [[12, 34]], coordinate: [80, 80] }))._sensitive, undefined)
+    assert.deepEqual(seen, [[12, 34], [90, 90], [90, 90], [12, 34], [90, 90], [80, 80]])
+    rememberElements(s.agent.id, [{ n: 1, bbox: [2, 24, 20, 20], name: 'Pay now' }])
+    assert.deepEqual(await prep({ action: 'focus_element', element: 1 }), { action: 'focus_element', element: 1, coordinate: [12, 34], _every: true, _sensitive: 'payment' }) // a page element is focused by clicking it
+    assert.equal((await prep({ action: 'type', text: 'x\t ' }))._sensitive, 'send')
+    assert.equal((await prep({ action: 'type', text: 'two words' }))._sensitive, undefined)
+  } finally { probes.targetKind = orig.target; probes.focusKind = orig.focus; s.cleanup() }
+  const lost = setup({ ...f.sb, exec: async () => { throw new Error('no answer') } } as unknown as Sandbox)
+  judgeEveryPress(lost.turn)
+  try {
+    assert.equal((await tool.prepare!({ action: 'mouse_down' }, { ctx: lost.ctx, t: lost.c.t, turn: lost.turn, signal: lost.c.signal }))._sensitive, 'send')
+  } finally { lost.cleanup() }
 })
 
 test('loop: a send-like click under Skip with every mode always-allow still asks; an unflagged one runs', async () => {

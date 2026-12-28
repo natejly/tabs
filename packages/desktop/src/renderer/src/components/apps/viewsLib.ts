@@ -1,4 +1,4 @@
-import type { AppRow } from '@boathouse/protocol'
+import type { AppRow } from '@tabs/protocol'
 import type { ComponentType } from 'react'
 
 /** `setting` is the registry id a view puts on its first section when it is mounted outside the app detail page. */
@@ -6,10 +6,12 @@ export type AppView = ComponentType<{ plugin: AppRow; onChanged(): void; reconne
 
 /** Apps whose settings live in a Settings section of their own (one home); their detail page links there instead of repeating them. */
 export const MOVED_APP_VIEWS: Record<string, { page: string; label: string }> = {
-  notify: { page: 'general', label: 'General' },
+  notify: { page: 'notifications', label: 'Notifications' },
   briefings: { page: 'connections', label: 'Meetings' },
   'boathouse-browser': { page: 'browser', label: 'Browser' },
-  backup: { page: 'safety', label: 'Safety' },
+  backup: { page: 'data', label: 'Backup & storage' },
+  librarybackup: { page: 'data', label: 'Backup & storage' },
+  cloudsync: { page: 'data', label: 'Backup & storage' },
   vault: { page: 'safety', label: 'Safety' },
 }
 export type AppMod = { appView: AppView; showWhenNotReady?: boolean }

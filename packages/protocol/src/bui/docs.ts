@@ -60,7 +60,7 @@ export function uiComponentsDoc(): string {
 }
 
 /** Always-on prompt text for the genui plugin (hot path, keep under 650 chars): when to draw, and the spec shape. */
-export const UI_GUIDE = `Drawing: plain text is the default. Draw only when a picture or control clearly helps (compare numbers, pick a choice, fill in details, show steps). A short table: markdown. A flow: a \`\`\`mermaid block. Charts, forms, choices, progress: ui_render {title, spec, data?}; read ui_components first. Pages and apps: canvas_create. Spec: one statement per line, root required:
+export const UI_GUIDE = `Drawing: plain text is the default. Draw only when a picture or control clearly helps (compare numbers, pick a choice, fill in details, show steps). A short table: markdown. A flow: a \`\`\`mermaid block. Charts, forms, choices, progress: ui_render {title, spec, data?}; read ui_components first. Spec: one statement per line, root required:
 $n = 2
 root = Stack([NumberInput("Qty", $n), Stat("Total", total), Button("Send", @ToAssistant("text", {n: $n}))])
 total = $n * data.price`

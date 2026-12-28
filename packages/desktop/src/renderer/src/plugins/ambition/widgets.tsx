@@ -1,4 +1,4 @@
-import { AMBITION_JUDGE_LABEL, type AmbitionPlanData } from '@boathouse/protocol'
+import { AMBITION_JUDGE_LABEL, type AmbitionPlanData } from '@tabs/protocol'
 import { useState, type FC } from 'react'
 import { Card, Chip, Row, type WidgetProps } from '../../widgets/kit'
 import { t } from '../../../../shared/i18n'

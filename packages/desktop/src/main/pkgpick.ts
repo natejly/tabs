@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { PickedPackage } from '@boathouse/protocol'
+import type { PickedPackage } from '@tabs/protocol'
 
 const TEXT = ['.md', '.txt', '.json', '.yaml', '.yml', '.csv']
 const SKIP = new Set(['.git', '.DS_Store', 'node_modules'])

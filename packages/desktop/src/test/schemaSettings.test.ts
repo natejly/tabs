@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { SettingsSchema } from '@boathouse/protocol'
+import type { SettingsSchema } from '@tabs/protocol'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { SchemaForm, schemaPatch } from '../renderer/src/plugins/SchemaSettings'

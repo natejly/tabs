@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures'
-import { openCodingAgents, openSettingsPage } from '../settingsNav'
+import { openSettingsPage } from '../settingsNav'
 import { shotPath } from '../shot'
 
 // Settings lists linked computers: an offline one says why and when it was last there, and can be asked again; one reached at another address says which.
@@ -24,8 +24,7 @@ test('an offline linked computer says why, and Try again brings it back', async 
   })
   await page.reload()
   await page.locator('.rail').waitFor()
-  await openSettingsPage(page, 'Models')
-  await openCodingAgents(page)
+  await openSettingsPage(page, 'backends') // Linked servers, under More
   const rows = page.getByTestId('peer-row')
   const linux = rows.filter({ hasText: 'Linux box' }), mac = rows.filter({ hasText: 'Studio Mac' })
   await expect(linux).toContainText('online')

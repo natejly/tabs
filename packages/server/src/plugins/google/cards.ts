@@ -1,4 +1,4 @@
-import type { CardAction, CardModel, CardSpec } from '@boathouse/protocol'
+import type { CardAction, CardModel, CardSpec } from '@tabs/protocol'
 
 // Server-built CardModels for the Google widgets: the same title/chip/lines/rows/actions iOS WidgetCards.swift derives today, as pure functions of (data, state).
 // Actions use the names and input shapes the widgets' `actions` accept; a non-active card carries none. Malformed data gives undefined (never throws).

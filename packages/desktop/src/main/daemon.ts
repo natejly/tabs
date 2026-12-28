@@ -1,5 +1,5 @@
-import type { CredentialIpcMessage, DaemonNeedCredentialMessage, DaemonServer, DaemonServersIpcMessage } from '@boathouse/protocol'
-import { redact } from '@boathouse/protocol/redact'
+import type { CredentialIpcMessage, DaemonNeedCredentialMessage, DaemonServer, DaemonServersIpcMessage } from '@tabs/protocol'
+import { redact } from '@tabs/protocol/redact'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs'
@@ -85,7 +85,7 @@ async function spawnOnce(): Promise<{ once(ev: 'exit', cb: (code: number | null)
   writeSupervisor()
   const msg: CredentialIpcMessage = { type: 'boathouse-local-exec-credential', credential, machineId: id, servers, refused: [...refused] }
   // This computer's own server, never the active one: the daemon sends it the owner token in server.json (link codes). Which servers to serve is in the message.
-  const env = { ...scrubEnv(process.env), BOATHOUSE_SERVER_URL: LOCAL_URL, BOATHOUSE_HOST_APP: 'Tabs', BOATHOUSE_DATA_ROOT: dataRoot() }
+  const env = { ...scrubEnv(process.env), TABS_SERVER_URL: LOCAL_URL, TABS_HOST_APP: 'Tabs', TABS_DATA_ROOT: dataRoot() }
   if (app.isPackaged) {
     const child = forkPackaged('daemon', ['--supervised'], env)
     current = { pid: child.pid, kill: () => child.kill(), post: (m) => child.postMessage(m) }

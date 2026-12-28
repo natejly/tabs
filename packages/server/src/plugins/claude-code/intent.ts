@@ -1,4 +1,4 @@
-import { CODE_ENGINES, CODE_ENGINE_LABELS, type CodeEngineId } from '@boathouse/protocol'
+import { CODE_ENGINES, CODE_ENGINE_LABELS, type CodeEngineId } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { joinable, visibleTo } from './control.js'
 import { CLAUDE_ID, isClaudeModel } from './claudemodel.js'

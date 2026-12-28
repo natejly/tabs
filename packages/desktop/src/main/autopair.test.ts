@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Backend, TailnetComputer } from '@boathouse/protocol'
-import type { DeviceProof } from '@boathouse/protocol/proof'
+import type { Backend, TailnetComputer } from '@tabs/protocol'
+import type { DeviceProof } from '@tabs/protocol/proof'
 import { AutoPair, type Answer, type AutoPairDeps } from './autopair'
 import { ownPairing, vouch, type Own, type ServingDeps } from './localserving'
 

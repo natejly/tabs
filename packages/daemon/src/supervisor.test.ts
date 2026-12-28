@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, unlinkSync,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import type { RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import type { RequestFrame, ResponseFrame } from '@tabs/protocol'
 import { createExecutor } from './executor.js'
 import { createGuard, createSpawnRegistry } from './spawnreg.js'
 import { createSupervisorHost, parseSupervisor, supervisionAvailable } from './supervisor.js'

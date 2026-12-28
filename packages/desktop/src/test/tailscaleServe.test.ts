@@ -8,11 +8,12 @@ const ON = JSON.stringify({ Web: { 'mac.tail.ts.net:443': { Handlers: { '/': { P
 
 function fake(opts: { served: boolean; out?: string; err?: string; code?: number | null; hang?: boolean }) {
   const calls: string[][] = []
+  const asked: string[] = []
   const state = { killed: false }
   const deps: ServeDeps = {
     cli: '/bin/tailscale',
     timeoutMs: 50,
-    run: async (_c, args) => (args[0] === 'status' ? ST : opts.served ? ON : '{}'),
+    run: async (c, args) => (asked.push(c), args[0] === 'status' ? ST : opts.served ? ON : '{}'),
     spawn: ((_c: string, args: string[]) => {
       calls.push(args)
       const c = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => { state.killed = true } })
@@ -24,7 +25,7 @@ function fake(opts: { served: boolean; out?: string; err?: string; code?: number
       return c
     }) as unknown as ServeDeps['spawn'],
   }
-  return { deps, calls, state }
+  return { deps, calls, asked, state }
 }
 
 const WARN = 'Warning: client version "1.102.5" != tailscaled server version "1.102.4"\n'
@@ -54,4 +55,5 @@ test('unserve: still published afterwards is a failure whatever the exit code, a
   const off = fake({ served: false, code: 0 })
   await unserve('4000', off.deps)
   assert.deepEqual(off.calls, [])
+  assert.ok(off.asked.length && off.asked.every((c) => c === '/bin/tailscale'), 'the status comes from the same CLI, not from whatever this computer has installed')
 })

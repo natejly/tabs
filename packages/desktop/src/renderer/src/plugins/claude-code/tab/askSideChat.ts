@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { codeApi } from '../api'
 import { openSession } from './Handoff'
 import { uiPrefs } from '../../../lib/uiPrefs'
@@ -12,5 +12,5 @@ export async function askSideChat(s: CodeSession, excerpt: string): Promise<void
     ...(s.vcs === 'none' ? { workspace: 'current' as const } : { worktreePath: s.cwd }),
   })
   addReview(r.id, { kind: 'quote', excerpt, from: s.id, fromTitle: s.title })
-  openSession(r.id, r.agentId, r.title, uiPrefs().sideOpen === 'tab') // Settings > Chat > Subagents and side chats: beside the session, or in the main view
+  openSession(r.id, r.agentId, r.title, uiPrefs().sideOpen === 'tab') // Settings > Sessions > Subagents and side chats: beside the session, or in the main view
 }

@@ -1,6 +1,6 @@
 import { emit } from '../lib/bus'
 import { openAppNext } from '../lib/tour'
-import { SETTINGS_PAGE_LABELS, searchRemoved, searchSettings, type SettingsEntry } from '@boathouse/protocol'
+import { SETTINGS_PAGE_LABELS, searchRemoved, searchSettings, type SettingsEntry } from '@tabs/protocol'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context'
 import { useDismiss } from '../ui/index'

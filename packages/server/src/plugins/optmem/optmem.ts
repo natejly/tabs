@@ -1,10 +1,10 @@
-import { DEFAULT_CONTEXT, type Memory, type MemoryLine } from '@boathouse/protocol'
+import { DEFAULT_CONTEXT, type Memory, type MemoryLine } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet, type DB } from '../../db.js'
 import { recordError } from '../../errors.js'
 import { log } from '../../log.js'
 import { errMsg, regexFilter } from '../../util.js'
-import { hiddenSource, untrustedLabel } from '../memory/facts.js'
+import { hiddenSource, IMPORT_SOURCE, partlyUntrustedLabel, SHOWN_SOURCES, untrustedLabel } from '../memory/facts.js'
 import { CtxWeakMap } from '../../rawctx.js'
 
 /** OptMem (github.com/VictorTaelin/OptMem): per-Bot (and one shared owner) append-only log + binary merge tree of one-line summaries. */
@@ -142,11 +142,23 @@ export class OptMem {
   /** A line that is no longer current, so the numbering has no silent gaps. */
   private gone = (r: Row) => `#${r.idx} ${r.dead ? '(removed)' : `(replaced by #${r.superseded_by})`}`
   private hiddenCount(agent: string): number {
-    return (this.db.prepare("SELECT COUNT(*) n FROM mem_log WHERE agent_id=? AND dead=0 AND superseded_by IS NULL AND source IS NOT NULL AND source NOT IN ('owner','device')").get(agent) as { n: number }).n
+    return (this.db.prepare(`SELECT COUNT(*) n FROM mem_log WHERE agent_id=? AND dead=0 AND superseded_by IS NULL AND source IS NOT NULL AND source NOT IN (${SHOWN_SOURCES.map(() => '?').join(',')})`).get(agent, ...SHOWN_SOURCES) as { n: number }).n
   }
 
   node(agent: string, lo: number, hi: number): string | undefined {
     return (this.db.prepare('SELECT text FROM mem_tree WHERE agent_id=? AND lo=? AND hi=?').get(agent, lo, hi) as { text: string } | undefined)?.text
+  }
+  /**
+   * A summary as a model reads it. The label of an import is worked out from the lines, not stored in the summary: a model that writes
+   * one may drop it or copy the wrong one, and a block that settles on one line keeps only its words.
+   */
+  private labelled(agent: string, lo: number, hi: number, text: string): string {
+    if (!text) return text
+    const from = (this.db.prepare('SELECT DISTINCT source FROM mem_log WHERE agent_id=? AND idx>=? AND idx<? AND dead=0 AND superseded_by IS NULL').all(agent, lo, hi) as { source: string | null }[]).filter((r) => !hiddenSource(r.source))
+    if (!from.some((r) => r.source === IMPORT_SOURCE)) return text
+    const all = untrustedLabel(IMPORT_SOURCE), some = partlyUntrustedLabel(IMPORT_SOURCE)
+    for (const copied of [all, some]) if (text.startsWith(copied)) text = text.slice(copied.length)
+    return (from.length === 1 ? all : some) + text
   }
   /** Every stored summary of a scope key, smallest block first. */
   nodes(agent: string): { lo: number; hi: number; text: string }[] {
@@ -197,14 +209,14 @@ export class OptMem {
   body(agent: string, lo: number, hi: number): string {
     if (hi - lo <= RAW_MAX) return this.rows(agent, lo, hi).filter(live).map((r) => `  ${this.line(r)}`).join('\n')
     const mid = (lo + hi) / 2
-    return [[lo, mid], [mid, hi]].map(([a, b]) => `  #${id(a!, b!)} ${this.node(agent, a!, b!) ?? ''}`).join('\n')
+    return [[lo, mid], [mid, hi]].map(([a, b]) => `  #${id(a!, b!)} ${this.labelled(agent, a!, b!, this.node(agent, a!, b!) ?? '')}`).join('\n')
   }
 
-  /** The start of a block's live lines, shown until the block has a summary. */
+  /** The start of a block's first live line, shown until the block has a summary. It quotes that line only, so an import's label goes by that line. */
   private head(agent: string, lo: number, hi: number): string {
-    const t = this.rows(agent, lo, hi).find(live)?.text ?? ''
+    const r = this.rows(agent, lo, hi).find(live), t = r?.text ?? ''
     const n = lo ? 14 : 32 // the oldest block gets a longer taste; the rest only enough to tell them apart (prompt budget)
-    return t.length > n ? `${t.slice(0, n - 1)}…` : t || '(empty)'
+    return (r?.source === IMPORT_SOURCE ? untrustedLabel(r.source) : '') + (t.length > n ? `${t.slice(0, n - 1)}…` : t || '(empty)')
   }
 
   /** OptMem's nap prompt for the next due merge, or undefined. */
@@ -233,7 +245,7 @@ export class OptMem {
         lines.push(current(r) ? this.wakeLine(r) : this.gone(r))
       } else {
         const n = this.node(agent, lo, hi)
-        lines.push(`#${id(lo, hi)} ${n === '' ? EMPTY_NODE : n ?? this.head(agent, lo, hi)}`)
+        lines.push(`#${id(lo, hi)} ${n === '' ? EMPTY_NODE : n === undefined ? this.head(agent, lo, hi) : this.labelled(agent, lo, hi, n)}`)
       }
     }
     const hidden = this.hiddenCount(agent)
@@ -260,7 +272,7 @@ export class OptMem {
     return [[lo, mid], [mid, hi]]
       .filter(([a]) => a! < T)
       .flatMap(([a, b]) => {
-        if (b! - a! !== 1) { const n = this.node(agent, a!, b!); return [`#${id(a!, b!)} ${n === '' ? EMPTY_NODE : n ?? 'not compressed yet'}`] }
+        if (b! - a! !== 1) { const n = this.node(agent, a!, b!); return [`#${id(a!, b!)} ${n === '' ? EMPTY_NODE : n === undefined ? 'not compressed yet' : this.labelled(agent, a!, b!, n)}`] }
         const r = this.rows(agent, a!, b!)[0]!
         return [r.superseded_by == null ? this.line(r) : this.gone(r)]
       })
@@ -394,11 +406,11 @@ export function migrateMemory(ctx: Ctx): void {
     ctx.db.exec('UPDATE mem_log SET valid_from=created_at WHERE valid_from IS NULL')
   }
   if (!kvGet(ctx.db, 'memory.migrated')) {
-    if (mem(ctx).migrate(legacy(ctx).list())) scheduleCompress(ctx, mem(ctx).keys())
+    if (mem(ctx).migrate(legacy(ctx).list())) ctx.boot.afterHold(() => scheduleCompress(ctx, mem(ctx).keys()))
     kvSet(ctx.db, 'memory.migrated', '1')
   }
   if (!kvGet(ctx.db, 'memory.owner_migrated')) {
-    if (mem(ctx).importOwner(ctx.settings.get().loop.profile)) scheduleCompress(ctx, [OWNER]) // settings.get() already reads the older globalInstructions as the profile
+    if (mem(ctx).importOwner(ctx.settings.get().loop.profile)) ctx.boot.afterHold(() => scheduleCompress(ctx, [OWNER])) // settings.get() already reads the older globalInstructions as the profile
     kvSet(ctx.db, 'memory.owner_migrated', '1')
   }
   if (!kvGet(ctx.db, 'memory.tree_v2')) { // once: summaries built from outside-content lines laundered them into the wake; drop those, settle trivial blocks, rebuild in the background
@@ -406,7 +418,7 @@ export function migrateMemory(ctx: Ctx): void {
     const rows = ctx.db.prepare("SELECT agent_id a, idx i FROM mem_log WHERE dead=0 AND source IS NOT NULL AND source NOT IN ('owner','device')").all() as { a: string; i: number }[]
     for (const r of rows) ctx.db.prepare('DELETE FROM mem_tree WHERE agent_id=? AND lo<=? AND hi>?').run(r.a, r.i, r.i)
     for (const k of m.keys()) { m.settle(k); m.touch(k) }
-    if (rows.length) scheduleCompress(ctx, [...new Set(rows.map((r) => r.a))])
+    if (rows.length) ctx.boot.afterHold(() => scheduleCompress(ctx, [...new Set(rows.map((r) => r.a))]))
     kvSet(ctx.db, 'memory.tree_v2', '1')
   }
 }

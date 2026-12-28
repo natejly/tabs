@@ -4,7 +4,7 @@ import { api } from '../api'
 import { botStyle } from '../lib/botColor'
 import { themeVars } from '../lib/appearance'
 import { summarizeTools } from '../lib/groupEntries'
-import { THEME_IDS, themeById, type ThemeId } from '@boathouse/protocol'
+import { THEME_IDS, themeById, type ThemeId } from '@tabs/protocol'
 import { Button } from '../ui'
 import { ChatEntries, staticChatEntries } from './entries/reactions'
 import { EntryView } from './entries/EntryView'
@@ -13,6 +13,7 @@ import { ApprovalPlaceholder } from './entries/ApprovalCard'
 import { BubbleWrap } from './entries/BubbleWrap'
 import { SteerDock } from './SteerPlan'
 import { Presence } from './Presence'
+import { BackgroundWork } from './BackgroundWork'
 import { StatusIndicator, TypingIndicator } from './TypingIndicator'
 import * as fx from './chatStateFixtures'
 import { SAMPLE_BOT } from '../lib/artColors'
@@ -159,7 +160,7 @@ export function ChatStatesGallery() {
             <Section id="status-typing" title="Bot status, typing"><Col><TypingIndicator agent={fx.BOT} /></Col></Section>
             <Section id="status-presence" title="Bot presence (Dev mode), working"><Col><Presence agent={fx.BOT} turnStart={fx.NOW - 20_000} entryAt={fx.NOW} /></Col></Section>
             <Section id="status-watching" title="Bot presence, watching a coding session (no shimmer, eyes scan)"><Col><Presence agent={{ ...fx.BOT, status: 'working', watching: 'Watching Fix login' }} turnStart={fx.NOW - 20_000} entryAt={fx.NOW} /></Col></Section>
-            <Section id="status-children" title="Bot status, turn over while its work runs (calm, links to tasks)"><Col><StatusIndicator agent={{ ...fx.BOT, status: 'idle' }} label="Fix login" onClick={() => {}} /></Col></Section>
+            <Section id="background-work" title="Background work, above the message box (chat or coding session)"><Col><BackgroundWork items={fx.background} onStop={() => Promise.resolve()} onOpen={() => {}} /></Col></Section>
             <Section id="status-idle" title="Bot status, idle"><Col><Presence agent={{ ...fx.BOT, status: 'idle' }} /><p className="hint">Idle: no status row is drawn.</p></Col></Section>
 
             <Section id="card-digest" title="Digest card"><Col>{item(fx.delivered.digest)}</Col></Section>

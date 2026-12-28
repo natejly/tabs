@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { forPlatform } from '../../../shared/platformWords'
-import { projectEngineOn, type CodeEngineId, codeCommands, rankSkills, skillAt, skillForEngine, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, permissionLabel, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeSetupView, type CodeEngineView, type CodeMode, type CodeProjectRepos, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
+import { projectEngineOn, type CodeEngineId, codeCommands, rankSkills, skillAt, skillForEngine, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, permissionLabel, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeSetupView, type CodeEngineView, type CodeMode, type CodeProjectRepos, type CodeRepo, type Effort, type PermissionStep } from '@tabs/protocol'
 import { errText } from '../api'
 import { revalidateStartCoding, startConfig, startEngines } from '../lib/startCoding'
 import { useCell } from '../lib/swrCell'
@@ -415,7 +415,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
       setCc(EMPTY_CC); setCcOpen(false) // like Plan first, the options were for that start
     } catch (e) { setSetupId(null); setErr(errText(e)); setBusy(false); void revalidateStartCoding(true); setRemoteTick((t) => t + 1) } // a refused start (an engine that is no longer ready) also means the list shown was old: refresh it now
   }
-  /** One command, from the menu or typed whole. Boathouse's own act here; the engine's own and skills start the session with `/<name> args` as its first message. */
+  /** One command, from the menu or typed whole. Tabs' own act here; the engine's own and skills start the session with `/<name> args` as its first message. */
   const run = async (c: CodeCommand, arg: string, typed: string): Promise<void> => {
     if (c.action === 'model') { setEngineOpen(true); setText('') }
     else if (c.action === 'mode') { setModeOpen(true); setText('') }
@@ -461,8 +461,8 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   if (!repos || !engines || (!env.loaded && !env.err)) return <p className="ncs-note" role="status">{t('Checking your coding engines…')}</p>
   if (!ready.length) return (
     <div className="ncs-empty" data-testid="ncs-empty">
-      <p>{t('Set up Claude Code or Codex in Settings → Models')}</p>
-      <Button onClick={() => navigate('settings:models')}>{t('Open Settings')}</Button>
+      <p>{t('Set up Claude Code or Codex in Settings > Coding agents')}</p>
+      <Button onClick={() => navigate('settings:coding')}>{t('Open Settings')}</Button>
       {err && <p className="error-text" role="alert">{err}</p>}
     </div>
   )

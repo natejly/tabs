@@ -1,6 +1,6 @@
 import { msg } from '../../../shared/i18n'
 import { macHost } from '../../../shared/platformWords'
-import { PERMISSION_STEPS, SURFACES, autonomyPatch, chatStep, stepOfAutonomy, type Autonomy, type Mode, type Surface } from '@boathouse/protocol'
+import { PERMISSION_STEPS, SURFACES, autonomyPatch, chatStep, settingsEntry, stepOfAutonomy, type Autonomy, type Mode, type Surface } from '@tabs/protocol'
 
 export const VIEWS = ['chat', 'library', 'settings'] as const
 /** 'site' is a pinned site's own workspace (not a navigate target: only a pinned tile opens it). */
@@ -8,15 +8,16 @@ export type View = (typeof VIEWS)[number] | 'site'
 
 /** The Settings nav groups and their order. `heading` false: the heading is left out (space only, read by screen readers). The Dev mode group lists ADVANCED_PAGES and shows only in Dev mode. */
 export const SETTINGS_GROUPS: readonly { label: string; heading: boolean; pages: readonly SettingsPage[] }[] = [
-  { label: msg('Preferences'), heading: false, pages: ['general', 'appearance', 'chat', 'browser', 'shortcuts', 'voice', 'snapshots'] },
-  { label: msg('Agents'), heading: true, pages: ['models', 'coding', 'usage', 'safety', 'archive'] },
+  { label: msg('Preferences'), heading: false, pages: ['general', 'notifications', 'appearance', 'chat', 'browser', 'voice', 'shortcuts', 'snapshots'] },
+  { label: msg('Agents'), heading: true, pages: ['models', 'safety', 'usage'] },
+  { label: msg('Coding'), heading: true, pages: ['coding', 'coding/sessions', 'coding/git', 'coding/view', 'archive'] },
   { label: msg('Connections'), heading: true, pages: ['connections', 'backends'] },
-  { label: msg('More'), heading: false, pages: ['advanced', 'labs', 'about'] },
+  { label: msg('More'), heading: false, pages: ['data', 'advanced', 'labs', 'about'] },
   { label: msg('Dev mode'), heading: true, pages: ['advanced/tuning', 'advanced/engines', 'advanced/server'] },
 ]
 
-/** The everyday pages (General, Appearance, Chat, Keybindings, Serving, Models, Safety, Connections), then Advanced, Labs and About, then three Dev-only pages. `shortcuts` is the Keybindings page: the id is older than the name. */
-export const SETTINGS_PAGES = ['general', 'appearance', 'chat', 'browser', 'backends', 'models', 'coding', 'usage', 'safety', 'connections', 'shortcuts', 'voice', 'snapshots', 'archive', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
+/** Every Settings page id; SETTINGS_GROUPS gives the nav its order. A page id is never renamed (stored selections and old links hold it): `shortcuts` is Keybindings, `backends` is Serving, `coding` is Coding agents. The last three are Dev mode only. */
+export const SETTINGS_PAGES = ['general', 'notifications', 'appearance', 'chat', 'browser', 'backends', 'models', 'coding', 'coding/sessions', 'coding/git', 'coding/view', 'usage', 'safety', 'connections', 'shortcuts', 'voice', 'snapshots', 'archive', 'data', 'advanced', 'labs', 'about', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** The Dev-only pages (the name is older than the plain Advanced page, which is listed for everyone). They sit in the Dev mode group. */
 export const ADVANCED_PAGES: readonly SettingsPage[] = ['advanced/tuning', 'advanced/engines', 'advanced/server']
@@ -65,10 +66,12 @@ export const resolvePage = (p: string): SettingsPage | null => (isPage(p) ? p : 
 
 const isPage = (p: string): p is SettingsPage => (SETTINGS_PAGES as readonly string[]).includes(p)
 
-/** Settings page a navigate target opens: 'usage' | 'activity' | 'settings:<page>[#<row id>]' (bare 'settings' keeps the current page). */
+/** Settings page a navigate target opens: 'usage' | 'activity' | 'settings:<page>[#<row id>]' (bare 'settings' keeps the current page). A named row wins over the page before it: the row may have moved since the link was written. */
 export const settingsPage = (target: string): SettingsPage | null => {
+  if (integrationTarget(target)) return 'connections'
   const p = target === 'usage' || target === 'activity' ? target : target.startsWith('settings:') ? target.slice(9).split('#')[0]! : ''
-  return resolvePage(integrationTarget(target) ? 'connections' : p)
+  const home = settingsEntry(settingsRow(target) ?? '')?.section
+  return home && isPage(home) ? home : resolvePage(p)
 }
 /** The catalog id (a slug) in `settings:integrations/<id>[#row]`, the target the server's connect card and lapse notice emit; null for any other target or an id that is not a plain slug. */
 export const integrationTarget = (target: string): string | null => {

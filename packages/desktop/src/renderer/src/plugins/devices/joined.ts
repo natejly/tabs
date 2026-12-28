@@ -1,4 +1,4 @@
-import type { LocalComputer } from '@boathouse/protocol'
+import type { LocalComputer } from '@tabs/protocol'
 
 /** The computer that used the code: one that was not there when it was made, or one that was paired but not connected then (joining again keeps its pairing and spends no code) and is connected now. */
 export const newlyJoined = (before: readonly LocalComputer[], now: readonly LocalComputer[]): LocalComputer | undefined =>

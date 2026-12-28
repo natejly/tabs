@@ -12,7 +12,7 @@ import { ask, Fail, grantText, mint, parseArgs, preflight, tailscaleIp, terminal
 const ROOT = mkdtempSync(join(tmpdir(), 'pair-')), CLI = 'c'.repeat(40)
 writeFileSync(join(ROOT, 'cli.json'), JSON.stringify({ token: CLI }))
 after(() => rmSync(ROOT, { recursive: true, force: true }))
-const ENV = { BOATHOUSE_DATA_ROOT: ROOT }
+const ENV = { TABS_DATA_ROOT: ROOT }
 const TOKEN = 't'.repeat(64)
 
 test('parseArgs: defaults are limited, no secrets, port 4000; flags and values parse; junk is refused', () => {
@@ -74,7 +74,7 @@ test('mint: sets the bind when none is set, mints with the chosen grant, prints 
   assert.match(out, /Code:\s+123456/)
   assert.match(out, /Full control of this server.*can use saved secrets/)
   assert.match(out, /expires in 5 minutes/)
-  assert.match(out, /boathouse-daemon join http:\/\/100\.64\.1\.2:4000 123456/)
+  assert.match(out, /tabs-daemon join http:\/\/100\.64\.1\.2:4000 123456/)
   const link = /boathouse:\/\/join\?\S+/.exec(out)?.[0]
   assert.deepEqual(parseJoin(link ?? '')?.map((n) => [n.url, n.code]), [['http://100.64.1.2:4000', '123456']])
   assert.ok(!out.includes(TOKEN)) // the token is only ever sent, never printed
@@ -189,7 +189,7 @@ test('mint --phone: the address an iPhone accepts (the name, not the number), an
   const out = lines.join('\n')
   assert.match(out, /Address:\s+http:\/\/box\.tail1\.ts\.net:4000/)
   assert.doesNotMatch(out, /100\.64\.1\.2/)
-  assert.doesNotMatch(out, /boathouse-daemon join/) // a phone has no terminal
+  assert.doesNotMatch(out, /tabs-daemon join/) // a phone has no terminal
   const link = /boathouse:\/\/join\?\S+/.exec(out)![0]
   const qr = lines.filter((l) => l.startsWith('\x1b[40;97m'))
   assert.equal(readQr(qr), link)

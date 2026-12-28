@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { EntryBody } from '@boathouse/protocol'
+import type { EntryBody } from '@tabs/protocol'
 import { createApp } from './http.js'
 import { createCrew } from './plugins/crew/store.js'
 import { FakeClaude, makeCtx, text, waitFor } from './testutil.js'

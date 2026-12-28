@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { previewKey } from '@boathouse/protocol'
+import { previewKey } from '@tabs/protocol'
 import { BotShim, type BotWc, type ShimHost } from './botRelayShim'
 import { runInNewContext } from 'node:vm'
 import { readFileSync } from 'node:fs'
@@ -300,7 +300,7 @@ test('partitions: an agent preview never shares a name with an owner Preview, wh
   // an agent preview is open and approved for localhost:3000
   agentPreviews.grant(A, 'localhost:3000'); agentPreviews.addTab(A, 1, 'localhost:3000')
   const apps = [APP]
-  // the owner's Preview (agent undefined): external navigation still goes to the default browser, requests are not filtered beyond the Boathouse server, the Bot's grants do not apply
+  // the owner's Preview (agent undefined): external navigation still goes to the default browser, requests are not filtered beyond the Tabs server, the Bot's grants do not apply
   assert.equal(navVerdict(undefined, 'https://example.com/'), 'external')
   assert.equal(navVerdict(undefined, 'http://localhost:9999/'), 'allow')
   assert.equal(requestCancelled(undefined, 'https://example.com/x.png', apps), false)

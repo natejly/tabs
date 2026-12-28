@@ -6,7 +6,7 @@ import { onStateChange, state } from './state'
 import { t } from '../shared/i18n'
 import { doneAfter, oldestStart, trayImageName, trayState, type TrayState } from './trayState'
 
-/** Boathouse character per state, black-on-transparent; the "Template" name (+ @2x sibling) makes macOS tint it for the menu bar. */
+/** Tabs character per state, black-on-transparent; the "Template" name (+ @2x sibling) makes macOS tint it for the menu bar. */
 function icon(s: TrayState) {
   return nativeImage.createFromPath(join(__dirname, '../../build', trayImageName(s)))
 }

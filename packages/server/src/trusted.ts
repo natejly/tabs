@@ -1,4 +1,4 @@
-import { isPublicSuffix } from '@boathouse/protocol'
+import { isPublicSuffix } from '@tabs/protocol'
 
 /**
  * One trusted-domain entry -> its stored form: lowercase host, scheme/userinfo/port/path and a leading `*.` removed.

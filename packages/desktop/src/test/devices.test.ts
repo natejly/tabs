@@ -168,8 +168,8 @@ test('the pair form takes whatever was copied: a join link, the terminal command
   const link = 'boathouse://join?v=1&n=abc_-9'
   assert.deepEqual(pairInput(` ${link} `), { link })
   assert.deepEqual(pairInput(`Open this: ${link}`), { link })
-  assert.deepEqual(pairInput('boathouse-daemon join http://100.64.0.9:4000 12345678'), { url: 'http://100.64.0.9:4000', code: '12345678' })
-  assert.deepEqual(pairInput('bin/boathouse-daemon join http://100.64.0.9:4000 123456'), { url: 'http://100.64.0.9:4000', code: '123456' })
+  assert.deepEqual(pairInput('tabs-daemon join http://100.64.0.9:4000 12345678'), { url: 'http://100.64.0.9:4000', code: '12345678' })
+  assert.deepEqual(pairInput('bin/tabs-daemon join http://100.64.0.9:4000 123456'), { url: 'http://100.64.0.9:4000', code: '123456' })
   assert.deepEqual(pairInput(' 100.64.0.9:4000 '), { url: '100.64.0.9:4000' })
   assert.deepEqual(pairInput(''), { url: '' })
   // A pair link's code is never used on a computer (main/index.ts handlePairLink): the owner types it.

@@ -8,16 +8,16 @@ Everything is sealed on your computer with a key made from your passphrase befor
 
 Not sealed: session ids, backup object names, sizes, times, your computers' names and ids, and the address and Google client id you set up with. Your email is stored in the Worker's settings.
 
-Only the one Google account you name can sign a computer in. Each computer then has its own token, which you can remove under Settings > Connections > Tabs Cloud. A removed computer that is still signed in to your Google account can join again, so for a lost or stolen computer also sign it out at myaccount.google.com.
+Only the one Google account you name can sign a computer in. Each computer then has its own token, which you can remove under Settings > Backup & storage > Tabs Cloud. A removed computer that is still signed in to your Google account can join again, so for a lost or stolen computer also sign it out at myaccount.google.com.
 
 A lost passphrase cannot be recovered.
 
 ## Set up
 
-You need a free Cloudflare account and Node. Tabs shows the command filled in under Settings > Connections > Tabs Cloud:
+You need a free Cloudflare account and Node. Tabs shows the command filled in under Settings > Backup & storage > Tabs Cloud:
 
 ```
-pnpm --filter @boathouse/cloud run setup --email=<google email> --client=<oauth client id>
+pnpm --filter @tabs/cloud run setup --email=<google email> --client=<oauth client id>
 ```
 
 It uses Cloudflare's own `wrangler`. If you are not signed in, your browser opens and you sign in yourself. It may ask you to pick a `workers.dev` name the first time. At the end it prints your address; paste it into Tabs.

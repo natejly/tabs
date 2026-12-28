@@ -1,12 +1,13 @@
+import '@tabs/protocol/envcompat' // first: later modules read env as they load
 import { existsSync, readFileSync, unwatchFile, watchFile } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { hostname, networkInterfaces } from 'node:os'
 import { join } from 'node:path'
-import type { CredentialIpcMessage, DaemonNeedCredentialMessage, DaemonServersIpcMessage, Platform, UcHelloRequest } from '@boathouse/protocol'
-import { CHUNKED_TRANSFER } from '@boathouse/protocol'
-import { leaveAppBundle } from '@boathouse/protocol/dataroot'
-import { resolveLoginPath } from '@boathouse/protocol/loginpath'
-import { deviceProof, ownServerProof, provenAddress, removedError } from '@boathouse/protocol/proof'
+import type { CredentialIpcMessage, DaemonNeedCredentialMessage, DaemonServersIpcMessage, Platform, UcHelloRequest } from '@tabs/protocol'
+import { CHUNKED_TRANSFER } from '@tabs/protocol'
+import { leaveAppBundle } from '@tabs/protocol/dataroot'
+import { resolveLoginPath } from '@tabs/protocol/loginpath'
+import { deviceProof, ownServerProof, provenAddress, removedError } from '@tabs/protocol/proof'
 import { createAudit } from './audit.js'
 import { looksLikeDaemon } from './control.js'
 import { scrubProcessEnv } from './env.js'
@@ -26,13 +27,13 @@ import { STATE_CHECK_MS, claimDaemonState, exitReason, pidAlive, readDaemonState
 const bootId = randomUUID()
 const log = (m: string) => console.log(`[daemon ${new Date().toISOString()}] ${m}`)
 const supervised = process.argv.includes('--supervised')
-const serverUrl = process.env.BOATHOUSE_SERVER_URL || `http://localhost:${process.env.PORT || 4000}`
+const serverUrl = process.env.TABS_SERVER_URL || `http://localhost:${process.env.PORT || 4000}`
 const root = dataRoot()
 const ownUrls = () => ownServerUrls(serverUrl, root) // where the server that server.json's owner token opens may be (it may have moved to another port since); it proves itself before it gets the token
 resolveLoginPath(process.env, { cacheFile: join(root, 'login-path.json') }) // GUI-started daemon has a bare PATH; host_shell, ptys and tools inherit this one
 const left = leaveAppBundle(root) // shells and tools inherit cwd; never the signed bundle
 if (left) log(left)
-const envCredential = process.env.BOATHOUSE_UC_CREDENTIAL
+const envCredential = process.env.TABS_UC_CREDENTIAL
 scrubProcessEnv() // D2: nothing secret stays in the daemon's own env (or leaks into shells)
 
 type ParentPort = { once(ev: 'message', cb: (e: { data: unknown }) => void): void; on(ev: 'message', cb: (e: { data: unknown }) => void): void; postMessage(m: unknown): void }
@@ -59,7 +60,7 @@ async function initialServers(id: string): Promise<{ specs: ServerSpec[]; standa
   }
   const specs = standaloneSpecs(id)
   if (!specs.length) await sweepRefused(root, log).catch(() => {}) // what the owner said no to while no daemon ran
-  if (!specs.length) throw new Error(`no credential: set BOATHOUSE_UC_CREDENTIAL or start the server (missing ${join(root, 'server.json')})`)
+  if (!specs.length) throw new Error(`no credential: set TABS_UC_CREDENTIAL or start the server (missing ${join(root, 'server.json')})`)
   return { specs, standalone: true, machineId: id }
 }
 
@@ -145,7 +146,7 @@ const TOUCH_TOKENS_MS = 12 * 3_600_000
 function touchTokens(): void {
   for (const e of loadServers(root)) {
     void provenAddress(addressesOf(e), e.deviceToken).then((at) => checkDevice(at, e.deviceToken), (x: { revoked?: boolean }) => ({ ok: false as const, status: x.revoked ? 401 : undefined })).then((r) => {
-      if (!r.ok && (r.status === 401 || r.status === 403)) log(`[${e.url}] the server no longer accepts this computer's device token (HTTP ${r.status}); join again with a new code: boathouse-daemon join ${e.url} <code>`)
+      if (!r.ok && (r.status === 401 || r.status === 403)) log(`[${e.url}] the server no longer accepts this computer's device token (HTTP ${r.status}); join again with a new code: tabs-daemon join ${e.url} <code>`)
     })
   }
 }
@@ -198,7 +199,7 @@ async function main() {
     return {
       label: hostname(), localRoot: s.localRoot, supervised, localToolPermission: effectivePermission(s), // its own level, not what a server asked: other computers may match it
       ...(s.localToolPermissionCeiling ? { localToolPermissionCeiling: s.localToolPermissionCeiling } : {}),
-      capabilities: { shell: true, read: true, ls: true, upload: true, download: true, spawn: true, ...(supervised && process.env.BOATHOUSE_HOST_APP ? { app: true as const } : {}), ...(process.platform === 'darwin' ? { chrome: true as const, imsg: true as const, desktop: true as const } : {}) },
+      capabilities: { shell: true, read: true, ls: true, upload: true, download: true, spawn: true, ...(supervised && process.env.TABS_HOST_APP ? { app: true as const } : {}), ...(process.platform === 'darwin' ? { chrome: true as const, imsg: true as const, desktop: true as const } : {}) },
       platform: process.platform as Platform, bootId, caps: [CHUNKED_TRANSFER],
       ...(reapedSpawns.length ? { reapedSpawns } : {}),
     }
@@ -214,7 +215,7 @@ async function main() {
   const may = (s: ServerSpec, at: number) => serveRules(root, refused)({ ...(s.id ? { id: s.id } : {}), url: s.url, at, own: true })
   const mesh = createMesh({
     machineId: id, hello, getSettings: () => loadSettings(root), audit, log, executor: { spawnGuard, supervisor, ...(existsSync(join(root, 'server.json')) ? { linkOffer: () => makeLinkOffer(root, ownUrls())().catch((e) => { log(`link code: ${(e as Error).message}`); throw e }) } : {}) },
-    debug: (m) => { if (process.env.BOATHOUSE_LOG_LEVEL?.toLowerCase() === 'debug') log(m) },
+    debug: (m) => { if (process.env.TABS_LOG_LEVEL?.toLowerCase() === 'debug') log(m) },
     ...(standalone ? {} : { needCredential: (url: string) => tellDesktop({ type: 'boathouse-daemon-need-credential', url }) }),
     // The app leaves out a server it cannot get a credential from now. What is not in the service's own list is gone, unless the app lost its list and handed over an empty one.
     onlyAway: (s, at) => (s.own ? !standalone : (!standalone || (!!s.id && at <= listLostAt(root))) && may(s, at)),
@@ -230,7 +231,7 @@ async function main() {
   // The network may have changed (the app saw wake/online, or an operator sent SIGUSR2): reconnect now.
   onDesktopMessage((m) => { if ((m as { type?: string } | null)?.type === 'boathouse-daemon-nudge') mesh.nudge() })
   if (process.platform !== 'win32') process.on('SIGUSR2', () => mesh.nudge())
-  // A server joined with `boathouse-daemon join` or handed over by the desktop (file changed) or SIGHUP picks up without a restart.
+  // A server joined with `tabs-daemon join` or handed over by the desktop (file changed) or SIGHUP picks up without a restart.
   const reload = () => {
     const bad = serversFileError(root)
     if (bad) return log(`${bad}; the servers it listed stay as they were`)

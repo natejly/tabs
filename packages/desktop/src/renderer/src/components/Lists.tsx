@@ -1,5 +1,5 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import type { Routine, Task } from '@boathouse/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
+import type { Routine, Task } from '@tabs/protocol'
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, getConnection } from '../api'
 import { useApp } from '../context'
@@ -7,7 +7,7 @@ import { useRowMotion } from '../lib/motion'
 import { deleteRoutineUndoable } from '../lib/trashActions'
 import { formatRelative } from '../lib/format'
 import { subagentCards, subagentState, subagentStep } from '../lib/subagents'
-import { visibleTasks } from '../lib/tasks'
+import { stopState, visibleTasks } from '../lib/tasks'
 import { splitRoutines } from '../plugins/routines/routineSplit'
 import { Icon } from './icons'
 import { AddRoutine } from './AddRoutine'
@@ -29,12 +29,13 @@ const REGEN = { get title() { return t('Regenerate secret?') }, body: 'Regenerat
 /** Folded to one line; the result (markdown) shows on expand. */
 export function TaskRow({ task: t, agent, now, onError, defaultOpen }: { task: Task; agent?: string; now: number; onError: (e: unknown) => void; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(!!defaultOpen)
+  const stop = stopState(t)
   return (
     <li id={`task-${t.id}`} className="item-col task-row">
       <button className="task-head row gap" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="task-caret" aria-hidden>{open ? '▾' : '▸'}</span>
         <span className="grow truncate item-title" title={t.title}>{t.title}</span>
-        <span className={`badge ${t.status}`}>{t.status}</span>
+        <span className={`badge ${stop === 'may still be running' ? 'warn' : t.status}`}>{stop === 'stopping' ? tl('Stopping') : stop ? tl('May still be running') : t.status}</span>
       </button>
       {t.status === 'running' && t.result && <div className="hint truncate">{t.result.split('\n').at(-1)}</div>}
       {open && (
@@ -46,7 +47,7 @@ export function TaskRow({ task: t, agent, now, onError, defaultOpen }: { task: T
         </div>
       )}
       {t.status === 'running' && (
-        <div className="row"><Button onClick={() => api.cancelTask(t.id).catch(onError)} size="sm">{tl('Cancel')}</Button></div>
+        <div className="row"><Button loading={stop === 'stopping'} onClick={() => api.cancelTask(t.id).catch(onError)} size="sm">{tl('Cancel')}</Button></div>
       )}
     </li>
   )
@@ -200,7 +201,7 @@ function WebhookRow({ routine: r }: { routine: Routine }) {
       </div>
       {dlg === 'settings' && <WebhookSettings id={r.id} onClose={() => setDlg(null)} />}
       {dlg === 'log' && <WebhookDeliveries id={r.id} onClose={() => setDlg(null)} />}
-      {r.needs === 'Webhooks are off' && <div className="hint">{t('Webhooks are off. Turn on "Let other apps start routines" in {advanced}.', { advanced: SETTINGS_PATHS.advanced })}</div>}
+      {r.needs === 'Webhooks are off' && <div className="hint">{t('Webhooks are off. Turn on "Let other apps start routines" in {routines}.', { routines: SETTINGS_PATHS.routines })}</div>}
       <div className="hint">{t('Anyone with this URL can wake this routine. It only works if your server is reachable from the internet (a Remote server, reverse proxy or tunnel is your setup). Proxy logs may show the secret; regenerate it if it leaks.')}</div>
     </div>
   )

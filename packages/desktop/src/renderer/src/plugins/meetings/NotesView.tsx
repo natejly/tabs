@@ -1,4 +1,4 @@
-import type { Meeting, MeetingNotesView } from '@boathouse/protocol'
+import type { Meeting, MeetingNotesView } from '@tabs/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
 import { BotCrewmate } from '../../components/crewmate/BotCrewmate'

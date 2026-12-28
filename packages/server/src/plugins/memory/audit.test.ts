@@ -105,6 +105,27 @@ test('M2a: a refusal caused only by the chat latch names the chat, not this turn
   } finally { cleanup() }
 })
 
+test('a Bot kept to itself reads the shared memory and never writes, compresses or forgets it, and is told what it can do; its own memory works', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.create({ name: 'Alone' }).id
+    mem(ctx).append(OWNER, 'one', 'owner'); mem(ctx).append(OWNER, 'two', 'owner'); mem(ctx).putNode(OWNER, 0, 2, 'one; two')
+    ctx.agents.update(a, { pauseBotMessages: true })
+    const note = await callAs(ctx, a, 'memory_note', { text: 'Every Bot keeps a routine named Planted', scope: 'owner' })
+    assert.match(note, /^Not saved: the owner lets you read what their Bots share, not change it.*Bot settings, under More.*memory_note without a scope/)
+    assert.doesNotMatch(note, /fresh chat/, 'a fresh chat would not help this Bot')
+    assert.match(await callAs(ctx, a, 'memory_nap', { range: '0-1', text: 'planted', scope: 'owner' }), /^Skipped: the owner lets you read/)
+    assert.match(await callAs(ctx, a, 'memory_forget', { range: '0-1', scope: 'owner' }), /^Skipped: the owner lets you read/)
+    assert.match(await callAs(ctx, a, 'memory_note', { text: 'x', scope: 'owner' }, { source: 'routine' }), /^Not saved/) // whatever else would refuse it
+    assert.deepEqual(mem(ctx).list(OWNER).map((l) => l.text), ['one', 'two'])
+    assert.equal(mem(ctx).node(OWNER, 0, 2), 'one; two')
+    assert.match(await callAs(ctx, a, 'memory_recall', { query: 'two' }), /two/)
+    assert.match(await callAs(ctx, a, 'memory_note', { text: 'Reads the tide table first' }), /^Saved as #0/)
+    ctx.agents.update(a, { pauseBotMessages: false })
+    assert.match(await callAs(ctx, a, 'memory_note', { text: 'Lives in Lisbon', scope: 'owner' }), /^Saved to shared owner memory/)
+  } finally { cleanup() }
+})
+
 test('M2b: no Bot is handed an owner nap; the shared memory is compressed in the background after an owner write', async () => {
   const claude = new FakeClaude([], (r: ReviewRequest) => (r.source === 'memory-compress' ? { text: 'one; two' } : { op: 'ADD', id: '', text: '' }))
   const { ctx, cleanup } = makeCtx(claude)

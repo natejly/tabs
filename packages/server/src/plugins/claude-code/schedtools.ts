@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { MAX_ACTIVE_ROUTINES, uid } from '../../util.js'
 import { targetFor } from './perms.js'
@@ -11,7 +12,7 @@ const mine = (ctx: Ctx, p: Rec) => ctx.scheduler.list(p.agentId).filter((r) => r
  * A session sees and changes only the tasks it made. A tainted session cannot schedule: the prompt would run later with no one watching.
  */
 export async function scheduleCall(ctx: Ctx, p: Rec, name: string, a: Record<string, unknown>, signal: AbortSignal = new AbortController().signal): Promise<string> {
-  if (!ctx.settings.get().agentSchedules) throw new Error('Scheduling from coding sessions is off. The owner can turn it on in Settings › Advanced.')
+  if (!ctx.settings.get().agentSchedules) throw new Error(`Scheduling from coding sessions is off. The owner can turn it on in ${SETTINGS_PATHS.codingPermissions}.`)
   const line = (r: ReturnType<typeof mine>[number]) => `${r.id} · ${r.name} · ${r.state} · ${r.trigger.kind === 'cron' ? r.trigger.cron : r.trigger.kind === 'once' ? new Date(r.trigger.at).toISOString() : r.trigger.kind} · ${r.code?.destination === 'new' ? 'new session each run' : r.code?.destination === 'fresh' ? 'one session, fresh each run' : 'one session'} · next ${r.nextRunAt ? new Date(r.nextRunAt).toISOString() : 'none'}${r.lastResult ? ` · last: ${r.lastResult.outcome}` : ''}`
   const own = (): ReturnType<typeof mine>[number] => {
     const id = str(a.id); const r = mine(ctx, p).find((x) => x.id === id)

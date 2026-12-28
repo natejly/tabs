@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, mock, test } from 'node:test'
-import type { Backend } from '@boathouse/protocol'
-import { encodeJoin } from '@boathouse/protocol/joinlink'
+import type { Backend } from '@tabs/protocol'
+import { encodeJoin } from '@tabs/protocol/joinlink'
 import { upsertRemote } from './backends'
 
 // Opening a join link for a server this computer has already: what the question says, and what its box does. Needs --experimental-test-module-mocks.

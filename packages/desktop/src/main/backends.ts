@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import type { Backend, BackendView, PairGrant } from '@boathouse/protocol'
-import { isPairableUrl } from '@boathouse/protocol/joinlink'
+import type { Backend, BackendView, PairGrant } from '@tabs/protocol'
+import { isPairableUrl } from '@tabs/protocol/joinlink'
 // The list of servers this computer is paired to. Pure (no electron, no fs) so it can be unit-tested; local-settings.ts persists it.
 
 export const LOCAL_ID = 'local'

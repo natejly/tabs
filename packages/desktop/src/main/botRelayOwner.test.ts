@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ownerTabDenied } from '@boathouse/protocol'
+import { ownerTabDenied } from '@tabs/protocol'
 import { BotShim, navAllowed, type BotWc, type ShimHost } from './botRelayShim'
 import { HANDED_NO_FILL, isGuestHanded, setGuestHanded } from './handedGuests'
 

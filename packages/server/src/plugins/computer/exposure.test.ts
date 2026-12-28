@@ -124,6 +124,21 @@ test('a background box command carries the turn taint to the wake that reports i
   } finally { s.cleanup() }
 })
 
+test('a background command names its worker without the secret in it, hidden before the cut', async () => {
+  const s = setup()
+  try {
+    let woke = 0
+    s.ctx.loop.sendPrompt = (async () => (woke++, {})) as never
+    const key = `sk-ant-api03-${'aB3dE6gH'.repeat(6)}`
+    await tool('box_shell').run({ command: `API=${key} node server.js`, background: true }, s.ctxOf(s.turn()))
+    await tool('box_shell').run({ command: `${'x'.repeat(66)} ${key}`, background: true }, s.ctxOf(s.turn())) // a cut at 80 would leave the start of the key
+    const titles = s.ctx.tasks.list(s.agent.id).map((k) => k.title)
+    assert.ok(titles.includes('API=[secret hidden] node server.js'), titles.join(' | '))
+    assert.doesNotMatch(titles.join(' '), /sk-ant/)
+    for (let i = 0; i < 100 && woke < 2; i++) await new Promise((r) => setTimeout(r, 10)) // both jobs report before the store closes
+  } finally { s.cleanup() }
+})
+
 // Impact, measured: the same "run a command, then send" turn, on a Bot whose box never saw untrusted bytes and on one whose box did.
 async function sendAfterShell(exposedTo?: string) {
   const { LEGACY_PLUGINS } = await import('../builtin.js')

@@ -1,4 +1,4 @@
-import type { WorkflowStoreRow } from '@boathouse/protocol'
+import type { WorkflowStoreRow } from '@tabs/protocol'
 import type { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'

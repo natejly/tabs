@@ -1,4 +1,4 @@
-# Running Boathouse on a Claude plan instead of API keys
+# Running Tabs on a Claude plan instead of API keys
 
 Status: design only, 2026-11-03, against `build` at be9b76c2. No code in this change. Policy pages read on 2026-11-03. Claude Code CLI tested at 2.1.306.
 
@@ -8,12 +8,12 @@ This is an engineering reading of published terms, not legal advice. Paths are r
 
 ## Recommendation
 
-**Do not make a Claude subscription login the model backend for Boathouse's agent loop. Pay with a Console API key and fund it from the monthly API credits on the Max or Ultra plan.** This needs no code, keeps full API fidelity and is the use Anthropic documents for "your own applications and agents".
+**Do not make a Claude subscription login the model backend for Tabs' agent loop. Pay with a Console API key and fund it from the monthly API credits on the Max or Ultra plan.** This needs no code, keeps full API fidelity and is the use Anthropic documents for "your own applications and agents".
 
 1. **Now:** if Nate is on Max or Ultra, link a Console organization, create a key in a dedicated workspace with a spend limit, and use the existing Anthropic provider. Max includes $100 a month and Ultra $200. **Pro is not eligible.**
 2. **Before anyone other than Nate gets a build:** change the Claude Code plugin's default from subscription login to API key. It is `auth: 'cli'` today. See [What is already in the repo](#what-is-already-in-the-repo).
 3. **Only if the credits are not enough and Nate accepts the policy risk:** build option C, Dev mode only, owner-only, never distributed. Ask Anthropic in writing first.
-4. **Never:** read or reuse an OAuth token from Boathouse, or use `bypassPermissions`.
+4. **Never:** read or reuse an OAuth token from Tabs, or use `bypassPermissions`.
 
 ## Why this is the answer
 
@@ -33,8 +33,8 @@ What Anthropic's pages say, by question:
 
 **Reading these together:**
 
-- **A distributed Boathouse that itself offers plan login (options C and E) is out**, unless Anthropic approves it. The text leaves little room.
-- **A distributed Boathouse that runs the real Claude Code binary, where each user signs in themselves (option B's terminal mode), is a different case.** The legal page allows it under the Commercial Terms: the binary is unmodified, no sign-in method is removed, and "Each end user must authenticate with their own" credentials. Sessions wrapped in the Agent SDK still meet the "previously approved" note.
+- **A distributed Tabs that itself offers plan login (options C and E) is out**, unless Anthropic approves it. The text leaves little room.
+- **A distributed Tabs that runs the real Claude Code binary, where each user signs in themselves (option B's terminal mode), is a different case.** The legal page allows it under the Commercial Terms: the binary is unmodified, no sign-in method is removed, and "Each end user must authenticate with their own" credentials. Sessions wrapped in the Agent SDK still meet the "previously approved" note.
 - **Nate alone, on his own Mac, running the unmodified binary he signed in to, is a grey area.** For: `claude -p` on a plan and `claude setup-token` "for CI pipelines, scripts" are both documented, so scripting is explicitly permitted to some degree. The routing ban is worded "on behalf of their users", which a single owner arguably falls outside, and advertised limits assume "ordinary, individual usage of Claude Code and the Agent SDK", which contemplates individual SDK use. Against: a personal assistant with its own system prompt, tools and background routines is not obviously "ordinary use of Claude Code", and "third-party traffic" may describe exactly this. I would not call it permitted or prohibited, and the risk falls on Nate's account, which he also uses for Claude Code.
 - **Personal use also carries a roadmap risk.** The headless docs say `--bare` "will become the default for `-p` in a future release", and in bare mode "Claude Code never reads OAuth credentials or the system keychain". I confirmed this today: `claude --bare -p` on a signed-in machine exits 1 with `Not logged in · Please run /login`. The docs do not say what happens to non-bare `-p` afterwards. A backend built on this may have a known expiry.
 
@@ -50,9 +50,9 @@ The cost motive is also mostly gone. Since the [October 7, 2026 update](https://
 | D | Same as C with an API key | Fine | Worse than A | As C | L | No reason to build it |
 | E | Agent SDK with plan login in a shipped product | Not allowed unless approved | Good | As C | L | Rejected unless approved |
 | F | Reuse the OAuth token against the Messages API | Prohibited in effect | Full | Unchanged | S | **Rejected** |
-| G | Store a `setup-token` token in Boathouse | Conflicts with "collect, store" | As C | As C | S | **Rejected** |
+| G | Store a `setup-token` token in Tabs | Conflicts with "collect, store" | As C | As C | S | **Rejected** |
 
-Why F and G are rejected even for one owner: F means Boathouse reads Claude Code's credential and calls the API as something it is not, which runs into the "misrepresent their identity" and credential text directly. It also means reading the Keychain, which the daemon deny list exists to stop (`docs/HARDENING.md` D1). G creates a one-year bearer token inside the app, a poor thing to keep near an agent that reads untrusted content. The plan-billing path this repo has for another provider is not a pattern to copy here, since that provider's rules differ.
+Why F and G are rejected even for one owner: F means Tabs reads Claude Code's credential and calls the API as something it is not, which runs into the "misrepresent their identity" and credential text directly. It also means reading the Keychain, which the daemon deny list exists to stop (`docs/HARDENING.md` D1). G creates a one-year bearer token inside the app, a poor thing to keep near an agent that reads untrusted content. The plan-billing path this repo has for another provider is not a pattern to copy here, since that provider's rules differ.
 
 ## What the credits buy
 
@@ -73,7 +73,7 @@ Small follow-ups worth doing under option A:
 
 ## What is already in the repo
 
-`S/plugins/claude-code` is a tool-driven coding-sessions plugin and not a model provider. `ClaudeClient` (`S/claude.ts:72`) only routes to API clients (`S/providers/router.ts`). No Boathouse tool is exposed over MCP today; `S/plugins/mcp` is client-only.
+`S/plugins/claude-code` is a tool-driven coding-sessions plugin and not a model provider. `ClaudeClient` (`S/claude.ts:72`) only routes to API clients (`S/providers/router.ts`). No Tabs tool is exposed over MCP today; `S/plugins/mcp` is client-only.
 
 Facts:
 
@@ -90,22 +90,22 @@ Assessment:
 - **If distributed:** bundling and running Claude Code needs the [Commercial Terms](https://www.anthropic.com/legal/commercial-terms) conditions on the legal page. The terminal mode can plausibly meet them if the user signs in themselves. The SDK path meets the "previously approved" note, and a settings row offering the subscription for SDK sessions is hard to square with it. The Agent SDK [branding rules](https://code.claude.com/docs/en/agent-sdk/overview) also need a check against the plugin's name.
 - **Release rule:** `docs/shipping.md` describes a private updater today, so nothing is broken yet. Add a line to its checklist: a build for anyone else ships with `auth: 'apiKey'` and no subscription option on SDK sessions, unless Anthropic has approved otherwise in writing.
 
-One gate finding, independent of auth: the [permissions docs](https://code.claude.com/docs/en/permissions) say that with no managed settings and no Team or Enterprise login, an installed mod handling `tool.check` can approve a call, and "Your `--permission-prompt-tool` or `canUseTool` callback isn't asked about a call the mod approves". Since `settingSources` includes `user`, a mod Nate installs could approve calls that never reach the Boathouse gate in a Code session. This has not been tested. It deserves its own look: detect such mods at session start and warn, or refuse (D6).
+One gate finding, independent of auth: the [permissions docs](https://code.claude.com/docs/en/permissions) say that with no managed settings and no Team or Enterprise login, an installed mod handling `tool.check` can approve a call, and "Your `--permission-prompt-tool` or `canUseTool` callback isn't asked about a call the mod approves". Since `settingSources` includes `user`, a mod Nate installs could approve calls that never reach the Tabs gate in a Code session. This has not been tested. It deserves its own look: detect such mods at session start and warn, or refuse (D6).
 
 ## Option C: design, if Nate chooses it
 
 ### Shape
 
-`ClaudeClient.stream` returns one assistant message and the Boathouse loop runs the tools. `claude -p` owns its own loop, so it cannot fit that interface without killing the process at each `tool_use` and replaying history. That would be slow, and it would fight the tool. Instead:
+`ClaudeClient.stream` returns one assistant message and the Tabs loop runs the tools. `claude -p` owns its own loop, so it cannot fit that interface without killing the process at each `tool_use` and replaying history. That would be slow, and it would fight the tool. Instead:
 
 - New generic core hook: a **turn engine**. A plugin may run a Bot's turn, with the core still owning the transcript, `TurnState`, Stop all and `runTool`. It is generic, and nothing in it names this plugin.
-- Plugin `claude-plan` implements it: one long-lived `claude -p` per active chat, with Boathouse's tools served to it over a local MCP server that calls the kernel pipeline.
+- Plugin `claude-plan` implements it: one long-lived `claude -p` per active chat, with Tabs' tools served to it over a local MCP server that calls the kernel pipeline.
 
 ```
 Bot turn ─▶ turn engine ─▶ claude -p (unmodified, signed in by the owner)
                               │  built-in tools removed
                               ▼ MCP tools/call
-                       Boathouse MCP handler ─▶ Loop.runTool ─▶ gateDecision ─▶ Approvals.gate ─▶ card
+                       Tabs MCP handler ─▶ Loop.runTool ─▶ gateDecision ─▶ Approvals.gate ─▶ card
                                                     (same TurnState, same taint)
 ```
 
@@ -119,7 +119,7 @@ claude -p \
   --restricted --tools "" --setting-sources "" --strict-mcp-config --disable-slash-commands \
   --mcp-config <0600 temp file> \
   --permission-mode default --permission-prompt-tool mcp__boathouse__approve \
-  --system-prompt <Boathouse prompt> --model <from a select> --no-session-persistence
+  --system-prompt <Tabs prompt> --model <from a select> --no-session-persistence
 ```
 
 - Not tested: `--input-format stream-json` as a long-lived process, and the combination of `--restricted` with the prompt tool.
@@ -127,7 +127,7 @@ claude -p \
 - `env` comes from `buildEnv`-style stripping. `ANTHROPIC_API_KEY` must be absent, because in `-p` "the key is always used when present", which would silently bill the key.
 - Set `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`: an MCP call moved to the background has its result lost when the run ends, and a pending card can wait a long time.
 - Reuse `assertSafeArgs`, extended to refuse `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `bypassPermissions`, `--allowedTools`, and every `--permission-mode` other than `default`.
-- Boathouse never calls login, never reads a credential, and never handles a token. The owner signs in with `claude auth login` in their own terminal. Boathouse can only report the outcome of a run.
+- Tabs never calls login, never reads a credential, and never handles a token. The owner signs in with `claude auth login` in their own terminal. Tabs can only report the outcome of a run.
 
 ### How the gate still applies
 
@@ -154,7 +154,7 @@ Details:
 
 ### Measured: tool and gate behaviour
 
-Method: a throwaway stdio MCP stub with do-nothing tools, in a scratch folder outside the repo, about 15 short Sonnet 5.5 calls on the owner's signed-in plan. No credential was read, and no skip flag was used. **The stub stood in for the gate**, so this tests Claude Code's side of the contract, not a real Boathouse integration.
+Method: a throwaway stdio MCP stub with do-nothing tools, in a scratch folder outside the repo, about 15 short Sonnet 5.5 calls on the owner's signed-in plan. No credential was read, and no skip flag was used. **The stub stood in for the gate**, so this tests Claude Code's side of the contract, not a real Tabs integration.
 
 | Test | Result |
 |---|---|
@@ -192,11 +192,11 @@ Consequence: the voice budget in `docs/voice-latency.md` cannot absorb a spawn p
 | Capability | Direct API (`S/claude.ts`) | Option C |
 |---|---|---|
 | Streaming text | Yes | Yes (`stream_event` deltas, observed) |
-| Tool schemas | Boathouse's own | Via MCP; nested schemas observed working |
+| Tool schemas | Tabs' own | Via MCP; nested schemas observed working |
 | `tool_choice`, strict tools | Controlled | I found no flag. Not controlled by us |
 | Prompt cache | Explicit breakpoints and `prewarm` (`claude.ts:181,264`) | Managed by Claude Code. Cache hits seen across runs; no prewarm |
-| System prompt | Boathouse's | `--system-prompt` works |
-| Context management | Boathouse's | Claude Code compacts on its own, so two histories can diverge |
+| System prompt | Tabs' | `--system-prompt` works |
+| Context management | Tabs' | Claude Code compacts on its own, so two histories can diverge |
 | Structured one-shots (`review`) | Yes | `--json-schema` (documented, untested) |
 | Usage | Exact, in ledger | `result.usage`; `total_cost_usd` is a [client-side estimate](https://code.claude.com/docs/en/headless) |
 | Halt guard | `withGuards` (`claude.ts`) | **Not on this path.** Must be rebuilt in the engine. (The budget guard was removed later, with all spending limits) |
@@ -216,7 +216,7 @@ Consequence: the voice budget in `docs/voice-latency.md` cannot absorb a spawn p
 
 | Attack or failure | Outcome under option C |
 |---|---|
-| Prompt injection asks the model to run a shell | No built-in exists. The only route is a Boathouse tool, which goes through the gate, with taint set |
+| Prompt injection asks the model to run a shell | No built-in exists. The only route is a Tabs tool, which goes through the gate, with taint set |
 | Model calls the approval tool itself | Hidden when designated (observed). The handler ignores its answer anyway |
 | A mod approves a call and skips the prompt tool | Documented possibility on a Pro or Max login. The handler still gates, which is why the gate is there. `--setting-sources ""` also dropped the owner's installed plugins in the probe, though a real mod was not tested |
 | A project ships hooks or rules | Empty cwd and locked flags (observed) |
@@ -242,9 +242,9 @@ Consequence: the voice budget in `docs/voice-latency.md` cannot absorb a spawn p
 | D2 | Do the credits cover your real usage? | Read 30 days of the usage ledger against $100 or $200 |
 | D3 | Link a Console organization? | Yes, a dedicated one with a dedicated workspace and spend limit. The link cannot be changed without support |
 | D4 | Build option C at all? | **No for now.** Revisit only if D2 shows a real gap and Anthropic answers D5 favourably |
-| D5 | Ask Anthropic in writing whether a personal, single-owner Boathouse may use the signed-in binary, and what a distributed version would need? | Yes, through the [contact on the legal page](https://www.anthropic.com/contact-sales). It costs little and replaces my reading with theirs |
+| D5 | Ask Anthropic in writing whether a personal, single-owner Tabs may use the signed-in binary, and what a distributed version would need? | Yes, through the [contact on the legal page](https://www.anthropic.com/contact-sales). It costs little and replaces my reading with theirs |
 | D6 | Claude Code plugin: keep `auth: 'cli'` default for yourself? Add a mod check? | Keep for now, as your earlier decision. Add the mod warning. Add the shipping rule now |
-| D7 | Is Boathouse ever going to anyone else? | This decides how urgent D5 and the plugin default are |
+| D7 | Is Tabs ever going to anyone else? | This decides how urgent D5 and the plugin default are |
 
 ## Sources
 

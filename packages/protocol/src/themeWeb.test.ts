@@ -5,5 +5,5 @@ import { themeWeb } from './themeWeb.js'
 
 test('checked-in browser-extension themes.js matches the generator', () => {
   const file = readFileSync(new URL('../../../clients/browser-extension/themes.js', import.meta.url), 'utf8')
-  assert.equal(file, themeWeb(), 'stale: run `pnpm --filter @boathouse/desktop exec tsx scripts/theme-web.ts`')
+  assert.equal(file, themeWeb(), 'stale: run `pnpm --filter @tabs/desktop exec tsx scripts/theme-web.ts`')
 })

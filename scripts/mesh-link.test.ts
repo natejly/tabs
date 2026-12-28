@@ -10,7 +10,7 @@ import { link, parseArgs } from './mesh-link.js'
 const ROOT = mkdtempSync(join(tmpdir(), 'mesh-link-')), CLI = 'c'.repeat(40)
 writeFileSync(join(ROOT, 'cli.json'), JSON.stringify({ token: CLI }))
 after(() => rmSync(ROOT, { recursive: true, force: true }))
-const ENV = { BOATHOUSE_DATA_ROOT: ROOT }
+const ENV = { TABS_DATA_ROOT: ROOT }
 const TOKEN = 't'.repeat(64)
 
 test('parseArgs: url and code are required, flags parse, junk is refused', () => {

@@ -1,7 +1,7 @@
 // Check connection (staged report) and multi-route racing for one backend. No electron imports: the probes are injected.
 import { randomBytes } from 'node:crypto'
-import { isTailnetBindHost, type Backend, type DiagReport, type DiagStage, type RouteProbe, type TailscaleStatus } from '@boathouse/protocol'
-import { deviceProof, verifyDevice, type DeviceProof } from '@boathouse/protocol/proof'
+import { isTailnetBindHost, type Backend, type DiagReport, type DiagStage, type RouteProbe, type TailscaleStatus } from '@tabs/protocol'
+import { deviceProof, verifyDevice, type DeviceProof } from '@tabs/protocol/proof'
 import { shortHost } from './pairaddress'
 import { probeUrl, type ProbeResult } from './probe'
 

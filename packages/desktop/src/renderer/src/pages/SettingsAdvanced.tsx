@@ -1,4 +1,4 @@
-import { PERSISTENCE, REVIEWER_MODEL, type Agent, type ConciergeMode, type Effort, type Persistence } from '@boathouse/protocol'
+import { PERSISTENCE, REVIEWER_MODEL, type Agent, type ConciergeMode, type Effort, type Persistence } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
 import { ModelDetails } from '../components/ModelDetails'
@@ -10,7 +10,7 @@ import { groupModels, modelName, modelOptions, ModelSelect, providersChanged, us
 import { PluginSettings } from '../components/PluginSurfaces'
 import { useApp } from '../context'
 import { Banner, Dialog, Field, Segmented, Select, Skeleton, Switch, Button } from '../ui'
-import type { BackendView } from '@boathouse/protocol'
+import type { BackendView } from '@tabs/protocol'
 import { removeConfirmed, statusLabel, statusOf, switchTo, useBackends } from '../lib/backends'
 import { PairWithHome, pairAndTell, pairBackAndTell } from '../plugins/devices/SettingsDevices'
 import { TailnetComputers } from '../plugins/devices/TailnetComputers'
@@ -20,12 +20,44 @@ import { chatgptState } from '../lib/providerStates'
 import { shownError } from '../lib/visibility'
 import { getWorkspace } from '../lib/workspace'
 import { backgroundGroups } from '../lib/backgroundModel'
-import { Sec, type Save } from './common'
+import { Apps } from './Apps'
+import { PageSections } from './blocks'
+import { Sec, type PageProps, type Save } from './common'
+import { ContextPage } from './SettingsContext'
+import { CapabilityEngines, EnginesPage } from './SettingsEngines'
+import { SetupChecklist } from '../components/SetupChecklist'
+import { SystemPromptView } from '../components/SystemPromptView'
 import { t } from '../../../shared/i18n'
 import { applyPreset, HOSTED_PRESETS, parseModelIds, presetFor } from '../lib/hostedPresets'
 
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
+
+/** Settings > Models: the plans Bots use, the models they start from, and models on this computer. */
+export function ModelsPage(props: PageProps) {
+  return <PageSections page="models" {...props} own={[{ order: 10, node: <ProvidersSec /> }, { order: 20, node: <ModelDefaults save={props.save} /> }, { order: 30, node: <LocalModels /> }]} />
+}
+
+/** Settings > Serving: which computers run and reach Tabs. Plugins that keep links to other servers add them under More (place "serving-more"). */
+export function BackendsPage(props: PageProps) {
+  return <PageSections page="backends" {...props} own={[{ order: 10, node: <BackendsSection setting="health.server" /> }, { order: 50, more: true, node: <PluginSettings place="serving-more" /> }]} />
+}
+
+/** Settings > Advanced: which service does a job, and what they need set up. */
+export function AdvancedPage(props: PageProps) {
+  return <PageSections page="advanced" {...props} own={[{ order: 10, node: <CapabilityEngines /> }, { order: 20, node: <Sec title={t('Setup')}><SetupChecklist setting="health.checklist" /></Sec> }]} />
+}
+
+/** Dev mode > Agent tuning. */
+export function TuningPage(props: PageProps) {
+  return <PageSections page="advanced/tuning" {...props} own={[{ order: 10, node: <ContextPage save={props.save} /> }, { order: 20, node: <SystemPromptView /> }, { order: 30, node: <LimitsPage save={props.save} /> }]} />
+}
+
+/** Dev mode > Engines & plugins. An opened plugin takes the whole page. */
+export function EnginesDevPage(props: PageProps) {
+  const [open, setOpen] = useState(false)
+  return <>{!open && <EnginesPage />}<Apps view="engines" onDetail={setOpen} />{!open && <PageSections page="advanced/engines" {...props} own={[{ order: 10, node: <ModelEngines save={props.save} /> }]} />}</>
+}
 
 /** The models every Bot starts from, and how hard they think. Every model choice comes from the server's provider list. */
 export function ModelDefaults({ save }: { save: Save }) {
@@ -40,6 +72,7 @@ export function ModelDefaults({ save }: { save: Save }) {
       <SettingRow setting="models.default" label={t('Main model')} desc={t('For every Bot without its own model.')}>
         {(id) => (list ? <ModelSelect id={id} list={list} value={settings.model} label={t('Main model')} onChange={(v) => save({ model: v })} saysOff /> : <Skeleton lines={1} />)}
       </SettingRow>
+      <PluginSettings place="models-default" />
       {own > 0 && <p className="hint">{own === 1 ? t('1 Bot uses its own model.') : `${own} Bots use their own model.`}</p>}
       <SettingRow setting="models.reviewer" label={t('Background model')} desc={t('Titles, safety checks and the status line. Automatic matches your provider.')}>
         {(id) => (list ? <ModelPicker id={id} label={t('Background model')} value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: t('Automatic') }]} groups={backgroundGroups(groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })))} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}

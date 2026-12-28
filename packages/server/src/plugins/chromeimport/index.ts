@@ -1,5 +1,5 @@
 import { log } from '../../log.js';
-import { isPublicSuffix, isSensitiveSite, type ChromeCookie, type BotLogin, type ChromeGrant, type ChromeImportResult, type ChromeLogin, type ChromeWebShare } from '@boathouse/protocol'
+import { isPublicSuffix, isSensitiveSite, type ChromeCookie, type BotLogin, type ChromeGrant, type ChromeImportResult, type ChromeLogin, type ChromeWebShare } from '@tabs/protocol'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'

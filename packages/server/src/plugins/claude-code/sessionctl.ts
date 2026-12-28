@@ -1,11 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Query } from '@anthropic-ai/claude-agent-sdk'
-import { CODE_CC_MODES, type CodeCcMode, type CodeControl, type CodeControlRes } from '@boathouse/protocol'
+import { CODE_CC_MODES, type CodeCcMode, type CodeControl, type CodeControlRes } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { capsFor, discoverLive } from './caps.js'
 import { closeIdle, liveQuery, livePty, note, steer, timing } from './runner.js'
+import { runningTasks } from './sdkmsgs.js'
 import { BYPASS, auditMode, bypassProblem } from './bypass.js'
 import { save } from './save.js'
 import { secretDest } from './secretpaths.js'
@@ -130,7 +131,12 @@ async function apply(ctx: Ctx, id: string, c: PlainControl, by: 'owner' | 'bot')
       case 'autocompact': await need('applyFlagSettings')({ autoCompactEnabled: c.value }); cc.autocompact = c.value ? 'auto' : undefined; break
       case 'compact': await steer(ctx, id, '/compact', 'next'); break
       case 'background': return { ok: true, applied: 'now', result: { moved: await need('backgroundTasks')(c.value) } }
-      case 'stopTask': await need('stopTask')(c.value); break
+      case 'stopTask': {
+        const task = s.tasks?.find((t) => t.id === c.value)
+        if (!task) throw new HttpError(404, 'This session has no such background task')
+        if (runningTasks(s).includes(task)) await need('stopTask')(c.value) // one that ended first needs no call
+        break
+      }
       case 'mcpToggle': await need('toggleMcpServer')(c.name, c.enabled); void discoverLive(ctx, s, q); break
       case 'mcpReconnect': await need('reconnectMcpServer')(c.name); void discoverLive(ctx, s, q); break
       case 'reloadPlugins': await need('reloadPlugins')(); void discoverLive(ctx, s, q); break

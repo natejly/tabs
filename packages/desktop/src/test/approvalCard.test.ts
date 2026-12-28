@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { EntryBody, Presentation } from '@boathouse/protocol'
+import type { EntryBody, Presentation } from '@tabs/protocol'
 import { createElement, type FC } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { previewOf, repeatsPreview, summaryLine, ApprovalCardView, approvalErr, shotCaption } from '../renderer/src/components/entries/ApprovalCardView'

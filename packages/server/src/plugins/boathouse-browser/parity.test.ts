@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, utimesSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, relative } from 'node:path'
 import { afterEach, test } from 'node:test'
+import { HOME_SECRETS, HOME_SECRETS_CODING_ONLY } from '@tabs/protocol'
 import { FakeClaude, makeCtx } from '../../testutil.js'
+import { FILE_NOTE } from '../computer/pagemap.js'
 import { controlFor, ownerInput, take } from './control.js'
+import { filesDir } from '../files/paths.js'
 import { createFile } from '../files/tools.js'
+import { relayOf } from './relay.js'
 import * as B from './session.js'
 import { ACTIONS, browserTool, prepareBrowser } from './tool.js'
 
@@ -142,6 +147,43 @@ test('upload: always one sensitive card naming the file and the site; never gran
   for (const text of ['/etc/passwd', '~/.ssh/id_rsa', '../../x', 'C:\\x', 'nope.txt', '']) await assert.rejects(prepareBrowser(c, { action: 'upload', ...ref, text }), /files folder|between folders|absolute|No such file|Name one of|\.\./, text)
   assert.equal(calls.slice(before).some((x) => x.method === 'DOM.setFileInputFiles'), false)
   assert.equal(existsSync('/etc/passwd') && !calls.some((x) => JSON.stringify(x.params ?? {}).includes('/etc/passwd')), true)
+})
+
+test('upload never reads the home folder: a real file in each protected place, named four ways, stays out; the same name in the library is the library file', async () => {
+  const { c, ctx, calls, act } = setup()
+  const home = mkdtempSync(join(tmpdir(), 'boathouse-upload-home-')), was = { home: process.env.HOME, cwd: process.cwd() }
+  cleanups.push(() => { process.chdir(was.cwd); if (was.home === undefined) delete process.env.HOME; else process.env.HOME = was.home; rmSync(home, { recursive: true, force: true }) })
+  process.env.HOME = home
+  process.chdir(home) // a bare name would resolve here too
+  const library = filesDir(ctx.cfg.dataRoot, { id: bot, shared: false })
+  const named = /No such file|absolute path|start with a dot|cannot contain "\.\."/ // refused for its name, not for the page or the ref
+  for (const place of [...HOME_SECRETS, ...HOME_SECRETS_CODING_ONLY]) {
+    const rel = `${place}/token.txt`, abs = join(home, rel)
+    mkdirSync(dirname(abs), { recursive: true })
+    writeFileSync(abs, 'HOME SECRET')
+    for (const text of [rel, `~/${rel}`, abs, relative(library, abs)]) {
+      await assert.rejects(prepareBrowser(c, { action: 'upload', ...ref, text }), named, `${text}: no card`)
+      await assert.rejects(async () => browserTool.run({ action: 'upload', ...ref, text, _sensitive: 'takeover', _allowed: true, _site: 'allowed.example' }, c), named, `${text}: not even approved`)
+    }
+  }
+  assert.equal(calls.some((x) => x.method === 'DOM.setFileInputFiles'), false)
+  createFile(ctx, bot, 'Library/Cookies/token.txt', 'library text', 'owner')
+  assert.match(await act({ action: 'upload', ...ref, text: 'Library/Cookies/token.txt' }), /^Put "token.txt"/)
+  assert.equal(readFileSync(calls.find((x) => x.method === 'DOM.setFileInputFiles')!.params.files[0], 'utf8'), 'library text')
+})
+
+test('what the screen tells a Bot about a file field works here: upload takes the name it gives, not the one it warns about, and a sent file once it is copied', async () => {
+  const { c, ctx, act } = setup()
+  const library = filesDir(ctx.cfg.dataRoot, { id: bot, shared: false }), sent = join(library, '.attachments/a1/sent.pdf')
+  const [, right, wrong] = /path inside ~\/files, like (\S+) \(not (\S+)\)/.exec(FILE_NOTE)!
+  mkdirSync(dirname(sent), { recursive: true })
+  for (const f of [join(library, right), sent]) writeFileSync(f, '%PDF-1.4') // as the shell on the Bot's computer leaves them: on disk, no tool call
+  assert.match(await act({ action: 'upload', ...ref, text: right }), /^Put "resume.pdf"/)
+  await assert.rejects(prepareBrowser(c, { action: 'upload', ...ref, text: wrong }), /absolute path/)
+  await assert.rejects(prepareBrowser(c, { action: 'upload', ...ref, text: '.attachments/a1/sent.pdf' }), /start with a dot/)
+  assert.match(FILE_NOTE, /~\/files\/\.attachments: copy it into ~\/files first/)
+  copyFileSync(sent, join(library, 'sent.pdf'))
+  assert.match(await act({ action: 'upload', ...ref, text: 'sent.pdf' }), /^Put "sent.pdf"/)
 })
 
 test('upload is refused on an owner tab, before any card, and no other action of the five works there either', async () => {
@@ -391,4 +433,17 @@ test('upload takes an absolute path only when it is one of the Bot\'s own listed
   await assert.rejects(prepareBrowser(c, { action: 'upload', ...ref, text: '/data/bot-downloads/bot1/other.pdf' }), /absolute path only works for a file in your downloads/)
   await act({ action: 'upload', ...ref, text: '/data/bot-downloads/bot1/report.pdf' })
   assert.deepEqual(calls.find((x) => x.method === 'DOM.setFileInputFiles')!.params.files, ['/data/bot-downloads/bot1/report.pdf'])
+})
+
+test('recording_stop says what stopped a recording that ended by itself: the size, the disk, or either when the app does not say', async () => {
+  const { ctx, act } = setup()
+  let end: Record<string, unknown> = {}
+  relayOf(ctx).call = (async (_a: string, method: string) => (method === 'Boathouse.recStop' ? { path: '/a/r.webm', bytes: 700 * 1048576, secs: 9, ...end } : {})) as never
+  const stop = async (x: Record<string, unknown>) => { end = x; return act({ action: 'recording_stop' }) }
+  assert.match(await stop({ truncated: false }), /^Recording saved: \/a\/r\.webm \(700\.0 MiB, 9 s\)/)
+  const disk = await stop({ truncated: true, why: 'disk' })
+  assert.match(disk, /^Recording saved \(stopped early: the owner's disk is nearly full/); assert.doesNotMatch(disk, /limit/)
+  const size = await stop({ truncated: true, why: 'size' })
+  assert.match(size, /^Recording saved \(stopped early: it reached the size limit\)/); assert.doesNotMatch(size, /disk/)
+  assert.match(await stop({ truncated: true }), /it reached the size limit, or the disk is nearly full/)
 })

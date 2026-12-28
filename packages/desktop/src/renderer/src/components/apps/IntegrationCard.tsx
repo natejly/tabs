@@ -1,5 +1,5 @@
 import { useAppOptional } from '../../context'
-import type { AppRow, IntegrationItem } from '@boathouse/protocol'
+import type { AppRow, IntegrationItem } from '@tabs/protocol'
 import type { ReactNode } from 'react'
 import { Card } from './AppCard'
 import { actionOf, pillOf, reachWords, type CardAction, type CardState } from '../../lib/integrations'

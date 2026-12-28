@@ -6,7 +6,7 @@ import { t } from '../../../shared/i18n'
 
 const NONE = 'Hide a skill…'
 
-/** Settings > Chat > Hidden skills: names kept out of the `$` and `/` menus and away from the agents (Claude Code, Codex and Bots). The picker lists the skills Tabs knows: the Bots' and the owner's Claude Code and Codex ones. */
+/** Settings > Connections > Skills > Hidden skills: names kept out of the `$` and `/` menus and away from the agents (Claude Code, Codex and Bots). The picker lists the skills Tabs knows: the Bots' and the owner's Claude Code and Codex ones. */
 export function HiddenSkills({ hidden, save }: { hidden: string[]; save(next: string[]): void }) {
   const [known, setKnown] = useState<string[]>([])
   useEffect(() => {

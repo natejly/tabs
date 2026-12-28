@@ -1,6 +1,6 @@
-import type { Backend, CredentialResponse, DaemonServer } from '@boathouse/protocol'
-import { isPairableUrl } from '@boathouse/protocol/joinlink'
-import { deviceProof, provenAddress } from '@boathouse/protocol/proof'
+import type { Backend, CredentialResponse, DaemonServer } from '@tabs/protocol'
+import { isPairableUrl } from '@tabs/protocol/joinlink'
+import { deviceProof, provenAddress } from '@tabs/protocol/proof'
 import { otherAddresses, servable } from './backends'
 // The daemon serves every server in the list, not only the active one. Pure (fetch and tokens injected) so it can be unit-tested; daemon.ts hands the result over IPC.
 // Each credential is minted with that server's own token (the local owner token, or this computer's device token on a remote): a device may mint only its own credential, and the token itself never leaves main.

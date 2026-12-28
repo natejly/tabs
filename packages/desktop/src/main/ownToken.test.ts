@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mock, test } from 'node:test'
-import { dataRootId } from '@boathouse/protocol/dataroot'
+import { dataRootId } from '@tabs/protocol/dataroot'
 
 // The app is connected to another server, so its own one may not run: what answers on this computer's port is asked for proof before it gets the owner token. Needs --experimental-test-module-mocks.
 const root = mkdtempSync(join(tmpdir(), 'own-token-')), CLI = 'c'.repeat(40)
@@ -15,7 +15,7 @@ writeFileSync(join(root, 'cli.json'), JSON.stringify({ token: CLI }))
 let key: string | undefined = CLI
 const s = createServer((q, a) => a.end(JSON.stringify({ ok: true, dataRootId: dataRootId(root), ...(key ? { proof: createHmac('sha256', key).update(`tabs-health:${(s.address() as AddressInfo).port}:${new URL(q.url!, 'http://x').searchParams.get('proof')}`).digest('hex') } : {}) })))
 await new Promise<void>((r) => s.listen(0, 'localhost', r))
-process.env.BOATHOUSE_DATA_ROOT = root
+process.env.TABS_DATA_ROOT = root
 process.env.PORT = String((s.address() as AddressInfo).port)
 const app = { isPackaged: false, getAppPath: () => root, getPath: () => root, on() {} }
 mock.module('electron', { defaultExport: { app }, namedExports: { app, BrowserWindow: { getAllWindows: () => [] } } })

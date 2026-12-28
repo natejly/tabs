@@ -1,3 +1,4 @@
+import { fillMsg, msgOf } from '@tabs/protocol'
 import { eventLine, quoted } from '../eventline.js'
 import { scheduleCheckin } from '../feel.js'
 import { presentAsk, presentTask } from '../plugins/agents/present.js'
@@ -13,6 +14,33 @@ import { S, str, type ToolCtx, type ToolDef } from './types.js'
 
 /** Kept for the legacy tool name and old tests; the limit now comes from Settings.loop.subagentMaxConcurrent. */
 export const MAX_RUNNING_SUBAGENTS = 4 // H2
+
+/** The brake on a chain of workers, where each result starts the next. A count, never money. It caps the pace: a chain slower than this keeps going. Tests shrink it.
+ *  `starts`: most workers, private asks and follow-ups one chat may start per rolling hour with no message or Retry from the owner in between. */
+export const WORKER_LIMITS = { starts: 40 }
+const HOUR = 3_600_000
+export const WORKERS_NOTICE = msgOf('Paused: many background jobs in a row. Say continue to keep going.')
+export const RUN_NOTICE = msgOf('A routine was held back: it started many background jobs in one run.')
+
+/** Throws when this chat has no starts left, and says so in the chat once per silence of the owner. Counted from the task rows and the transcript, so a restart resets neither. */
+function takeStart({ ctx, t, turn }: ToolCtx): void {
+  // A routine's run is a job the owner scheduled, not a step in a chain (its workers' results start no turn), so only what this run started counts. Its own scope is hidden: the notice goes to the Bot's chat.
+  const run = turn.source === 'routine'
+  const chat = run ? { id: t.agent.id, sid: t.agent.currentSessionId } : { id: t.tAgentId, sid: t.tSessionId || t.agent.currentSessionId }
+  const owner = ctx.tx.lastOwner(chat.id, chat.sid)
+  const rows = ctx.tasks.list(t.tAgentId)
+  // A tap on Retry is the owner acting too. Its call runs in the Bot's own chat, whichever thread the failed worker was from, so any tap on this Bot's workers counts.
+  const tap = run ? 0 : Math.max(0, ...rows.map((x) => x.retriedAt ?? 0))
+  const since = Math.max(Date.now() - HOUR, (run ? turn.startedAt : owner?.createdAt) ?? 0, tap)
+  const n = rows.filter((x) => x.kind === 'subagent' && x.sessionId === t.tSessionId && x.startedAt >= since).length
+  if (n < WORKER_LIMITS.starts) return
+  const msg = run ? RUN_NOTICE : WORKERS_NOTICE, text = fillMsg(msg)
+  if (!ctx.tx.after(chat.id, owner?.seq ?? 0).some((e) => e.sessionId === chat.sid && e.createdAt >= tap && e.body.kind === 'notice' && e.body.text === text)) {
+    ctx.tx.add(chat.id, chat.sid, { kind: 'notice', text, msg })
+    ctx.audit.log('worker_brake', t.agent.id, { chat: t.tAgentId, starts: n })
+  }
+  throw new Error(`Not started: ${n} background jobs or private asks were already started here ${run ? 'in this run' : 'in the last hour with no message from the owner'}, which is the limit. Stop here: do not try again. Report what is done and what is left${run ? '.' : '; the owner can say continue.'}`)
+}
 
 interface TaskInput { agent?: string; description: string; prompt: string; background: boolean; worker?: string; /** Explicit model id for this run; checked against the usable models. */ model?: string; /** Asked through ask_bot: the card says "Asked X". */ ask?: boolean; /** run_in_background: fixed-tier attempts by job type. */ route?: { job: JobType; check?: Check }; /** Allowlist. Undefined = default (no terminal). `terminal` already expanded. */ tools?: string[]; /** The names the caller wrote, before `tools` gained aliases (box_shell's screen): only these can be unknown-tool errors. */ typed?: string[]; /** The parent tool call, kept so the owner can Retry a config-error failure. */ retry?: { tool: string; input: Record<string, unknown> } }
 
@@ -47,6 +75,7 @@ const chains = new Map<string, Promise<unknown>>()
 async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   const { ctx, t } = c
   if (c.isChild) throw new Error('task failed because subagents cannot start other subagents. Do the work yourself.')
+  takeStart(c)
   const max = ctx.settings.get().loop.subagentMaxConcurrent
   const subs = ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent')
   let workerId: string | undefined
@@ -102,7 +131,8 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     const now = new Set(ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent' && x.status === 'running').map((x) => x.worker ?? x.id))
     if (now.size >= max) throw new Error(`At most ${max} workers can run at once. Wait for one to finish, or send a follow-up to a running one with task {worker: id}.`)
   }
-  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description, workerId, { sessionId: t.tSessionId, homeAgentId: t.agent.id, model: shown, ...(c.turn.chain ? { chain: c.turn.chain } : {}) })
+  takeStart(c) // same for the starts used up while this call waited
+  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description, workerId, { sessionId: t.tSessionId, homeAgentId: t.agent.id, model: shown, ...(c.turn.chain ? { chain: c.turn.chain } : {}), ...(i.background ? {} : { foreground: true as const }) })
   if (!workerId) eventLine(ctx, t.tAgentId, t.tSessionId || t.agent.currentSessionId, `Started subagent ${quoted(task.title)}`, { kind: 'subagent', id: task.worker ?? task.id })
   if (i.background) scheduleCheckin(ctx, t.agent.id, task.id, asked ? `Asked ${persona.name}` : i.description)
   if (c.toolEntryId) ctx.tx.update(c.toolEntryId, { taskId: task.worker ?? task.id })
@@ -192,6 +222,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     const steered = Symbol('steered')
     const first = c.steerSignal ? await Promise.race([p, new Promise<symbol>((res) => { if (c.steerSignal!.aborted) res(steered); else c.steerSignal!.addEventListener('abort', () => res(steered), { once: true }) })]) : await p
     if (first === steered) {
+      ctx.tasks.attach(task.id, { foreground: undefined })
       detach(p)
       return `Interrupted by owner message. The worker keeps running in the background (worker ${id}); its result arrives as a message. Answer the owner now.`
     }
@@ -238,9 +269,9 @@ export const taskTools: ToolDef[] = [
   {
     name: 'ask_bot',
     description:
-      'Ask another Bot a question and wait for its answer. It runs privately with its own persona, memory and tools (it cannot see this chat, so include what it needs) and its answer comes back as this result. It cannot ask further Bots. Use message_bot instead to hand something off without waiting.',
+      'Ask another Bot a question and wait for its answer. It runs privately with its own persona, memory and tools, cannot see this chat (include what it needs) and cannot ask further Bots.',
     properties: {
-      bot: S('Id or exact name of the Bot to ask'),
+      bot: S('Its id or exact name'),
       question: S('The complete question or small job, with any context it needs'),
     },
     required: ['bot', 'question'],
@@ -256,16 +287,16 @@ export const taskTools: ToolDef[] = [
     // Older name of ask_bot (and of background copies of yourself); still works.
     name: 'task',
     description:
-      'Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true. stop: true stops that worker now, or all yours if worker is omitted (owner says stop/cancel).',
+      'Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. stop: true stops that worker now, or all yours if worker is omitted (owner says stop/cancel).',
     properties: {
       description: S('Short title for the job'),
       prompt: S('Complete, self-contained instructions and the expected result'),
       stop: { type: 'boolean', description: 'Stop instead of follow-up (no description/prompt needed)' },
-      agent: S('Optional id or exact name of another Bot to do the job as (uses that Bot\'s persona and plugins)'),
-      worker: S('Id of a worker from an earlier task to continue in the same workstream (it keeps everything it already did and read)'),
-      background: { type: 'boolean', description: 'Default true: the result arrives later as a message. false = wait for the result (only for a quick job you need before you can reply)' },
-      model: S('Optional model id from the enabled models; omit to use the default for this job'),
-      tools: { type: 'array', items: { type: 'string' }, description: 'Tool names the subagent may use. "terminal" grants the shell tools; box_shell also grants computer. Omit or ["*"]: all default tools (no shell); []: none. Unknown names error. task cannot be granted.' },
+      agent: S('Id or exact name of another Bot to do the job (with its persona and plugins)'),
+      worker: S('Id of a worker from an earlier task, to continue its work (it keeps what it did and read)'),
+      background: { type: 'boolean', description: 'Default true: the result arrives later as a message. false: wait for it (only a quick job you need before you can reply)' },
+      model: S('Id of an enabled model; omit for this job\'s default'),
+      tools: { type: 'array', items: { type: 'string' }, description: 'Tools the worker may use. "terminal" grants the shell tools; box_shell also grants computer. Omit or ["*"]: all default tools (no shell); []: none. Unknown names error; task cannot be granted.' },
     },
     required: [],
     surface: 'subagent',

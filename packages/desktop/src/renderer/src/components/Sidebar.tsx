@@ -1,7 +1,7 @@
 import { isFileRef } from '../lib/htmlPage'
 import { Pleased, pleases } from './crewmate/pleased'
 import { HostPressureNotice } from './HostPressure'
-import { CREW_COLORS, MATE_COLORS, mateFor, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@boathouse/protocol'
+import { CREW_COLORS, MATE_COLORS, mateFor, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@tabs/protocol'
 import { prefetchChat } from '../lib/chatCache'
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { RailResizer } from './RailResizer'
@@ -26,6 +26,7 @@ import { popOutApp } from '../lib/popout'
 import { askConfirm, Avatar, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
 import { botDeleteCopy, crewDeleteCopy } from '../lib/undoDelete'
 import { dropDraft } from '../lib/composerDrafts'
+import { botMenuItems } from '../lib/botMenu'
 import { uiPrefs } from '../lib/uiPrefs'
 import { t } from '../../../shared/i18n'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
@@ -366,7 +367,7 @@ export function Sidebar() {
     const copyId: MenuItem[] = devMode ? [{ label: t('Copy ID'), icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []
     const newWindow: MenuItem[] = window.desktop?.popOut ? [{ label: t('Open in new window'), icon: 'panel', onSelect: () => { popOutApp({ type: 'chat', id: a.id, title: a.name }) } }] : []
     const details: MenuItem = { label: t('Details'), icon: 'info', onSelect: () => { select(a.id); showDetails(a.id) } }
-    if (isHome) return [details, edit, unread, newChat, ...newWindow, ...copyId]
+    if (isHome) return [details, edit, unread, newChat, ...botMenuItems(a), ...newWindow, ...copyId]
     const pinned = layout.pins.includes(a.id)
     const remove: MenuItem = { label: t('Delete…'), icon: 'trash', danger: true, onSelect: () => { void confirmDelete(botDeleteCopy(a.name)).then((ok) => { if (ok) api.deleteAgent(a.id).then(() => { dropDraft(a.id); if (selectedId === a.id) navigate('chat'); resync() }).catch(resync) }) } }
     return [
@@ -384,6 +385,7 @@ export function Sidebar() {
         ],
       },
       newChat,
+      ...botMenuItems(a),
       ...newWindow,
       ...copyId,
       'sep',
@@ -403,6 +405,9 @@ export function Sidebar() {
     const close: MenuItem = { label: t('Close'), icon: 'x', danger: true, onSelect: gone }
     return [
       { label: t('Open'), icon: 'globe', onSelect: () => openPin(p) },
+      // A pinned site shows no toolbar: Back and Forward are here for the mouse (they need the page loaded this run).
+      { label: t('Back'), icon: 'chevronLeft', disabled: !webBarOf(itemId)?.nav.back, onSelect: () => webBarOf(itemId)?.act.back() },
+      { label: t('Forward'), icon: 'chevron', disabled: !webBarOf(itemId)?.nav.fwd, onSelect: () => webBarOf(itemId)?.act.forward() },
       { label: t('Reload'), icon: 'routines', onSelect: () => { if (webBarOf(itemId)) webBarOf(itemId)!.act.reload(); else openPin(p) } },
       { label: t('Copy link'), icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(p.url).then(() => say('Link copied')).catch(() => {}) } },
       { label: t('Rename…'), icon: 'edit', onSelect: () => setRenamingSite(p.id) },

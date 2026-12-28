@@ -1,4 +1,4 @@
-import type { OwnerCounts, OwnerLoginInfo } from '@boathouse/protocol'
+import type { OwnerCounts, OwnerLoginInfo } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { notifyError } from '../../context'
 import { removeImported } from '../../lib/bookmarks'
@@ -8,7 +8,7 @@ import { t } from '../../../../shared/i18n'
 export type OwnerState = OwnerCounts & { importedAt: number }
 
 /**
- * What the owner has imported into Boathouse's own browser, and how to take it back out (desktop main keeps it; passwords never reach here, only site and username).
+ * What the owner has imported into Tabs' own browser, and how to take it back out (desktop main keeps it; passwords never reach here, only site and username).
  * The Settings Browser section and the first-run card both read it; the import itself runs in ChromeImportSheet.
  */
 export function useOwnerData() {

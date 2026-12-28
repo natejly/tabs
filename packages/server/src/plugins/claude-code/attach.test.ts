@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { attachRefusal, CODE_ATTACH_LIMITS as L, parseGoal, slashFor } from '@boathouse/protocol'
+import { attachRefusal, CODE_ATTACH_LIMITS as L, parseGoal, slashFor } from '@tabs/protocol'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { dropAll, isSecretPath, listFiles, listMeta, load, readCapped, readFileRef, remove, resetSweep, resolve, sniff, store, sweep } from './attach.js'
 import { fitImage } from './imagefit.js'
@@ -217,7 +217,7 @@ test('pinnedGoal only wraps a goal the engine does not hold; syncGoal follows Cl
   assert.equal(pinnedGoal({}, 'hi'), 'hi')
   assert.equal(pinnedGoal({ goal: { text: 'x', native: true, setAt: 1 } }, 'hi'), 'hi')
   assert.match(pinnedGoal({ goal: { text: 'ship\nit', native: false, setAt: 1 } }, 'hi'), /^\[Session goal, set by the owner: ship it\..*\]\n\nhi$/)
-  const s: { goal?: import('@boathouse/protocol').CodeGoal } = {}
+  const s: { goal?: import('@tabs/protocol').CodeGoal } = {}
   assert.equal(syncGoal(s, null), false)
   assert.equal(syncGoal(s, { condition: 'tests green', iterations: 2, last_reason: 'two failing' }), true)
   assert.deepEqual([s.goal!.text, s.goal!.native, s.goal!.iterations, s.goal!.reason], ['tests green', true, 2, 'two failing'])
@@ -293,6 +293,10 @@ test('resolve: the per-message size is checked before a chat upload is copied in
   const m1 = store(ctx, 's', 'm1.pdf', pdf(), 'owner'), m2 = store(ctx, 's', 'm2.pdf', pdf(), 'owner')
   const before = listMeta(ctx, 's').length
   await assert.rejects(resolve(ctx, 's', [m1.id, m2.id, 'c0'], bot), /at most 20 MB/)
+  const film = path.join(ctx.cfg.dataRoot, 'blobs', 'f'.repeat(64)) // a chat upload may be any size: it is refused without being read
+  fs.mkdirSync(path.dirname(film), { recursive: true }); fs.writeFileSync(film, ''); fs.truncateSync(film, 5 * 1024 ** 3)
+  ctx.store<{ id: string }>('attachments').put({ id: 'film', agentId: bot, name: 'film.mov', mediaType: 'video/quicktime', text: '', blobId: 'f'.repeat(64), createdAt: 1 } as never)
+  await assert.rejects(resolve(ctx, 's', ['film'], bot), /at most 200 MB/)
   assert.equal(listMeta(ctx, 's').length, before, 'nothing was copied in')
 }))
 
@@ -301,7 +305,7 @@ test('cleanGoal drops bidi and zero-width marks and controls; a goal change is a
   assert.equal(cleanGoal('\u200b\u202e'), '')
   const m = markGoal({ type: 'user' }, 'x'); assert.deepEqual(goalOf(m), { text: 'x' })
   assert.equal(goalOf({ type: 'user', message: { content: '/goal evil' } }), undefined)
-  const s: { goal?: import('@boathouse/protocol').CodeGoal } = { goal: { text: 'a', native: true, setAt: 1, by: 'phone' } }
+  const s: { goal?: import('@tabs/protocol').CodeGoal } = { goal: { text: 'a', native: true, setAt: 1, by: 'phone' } }
   syncGoal(s, { condition: 'b\u202e', iterations: 1 }); assert.deepEqual([s.goal!.text, s.goal!.by], ['b', 'phone'])
 })
 

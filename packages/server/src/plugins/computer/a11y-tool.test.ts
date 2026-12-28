@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Thumb } from '@boathouse/protocol'
+import type { Thumb } from '@tabs/protocol'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import type { ExecArgvOpts } from '../../slots.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'
@@ -10,7 +10,7 @@ import computer from './index.js'
 import { useSandbox, type DisplayAction, type Sandbox } from './sandbox.js'
 import { forgetA11y } from './a11y.js'
 import { nativeClickKind, nativeFocusKind, nativePasswordGuard } from './password.js'
-import { forgetInput, probes, releaseHeldKeys, timing } from './tool.js'
+import { forgetInput, judgeEveryPress, probes, releaseHeldKeys, timing } from './tool.js'
 import { forgetWindows, lastListed } from './windows.js'
 
 const tool = computer.tools.find((t) => t.name === 'computer')!
@@ -100,6 +100,21 @@ test('press_element: the box is asked by id, role and name as the Bot; no coordi
   } finally { s.cleanup() }
 })
 
+test('every press judged: the card names the element from the latest list, not from what the model says it is', async () => {
+  const s = setup(fake().sb)
+  judgeEveryPress(s.turn)
+  try {
+    await tool.run({ action: 'screenshot' }, s.c)
+    const x = { ctx: s.ctx, agent: s.agent }
+    const card = async (i: Record<string, unknown>) => tool.summary(await tool.prepare!(i, s.c), x)
+    assert.equal(await card({ action: 'press_element', element: 7, label: 'Cancel' }), 'Press element [7] "Pay now" (50, 305)')
+    assert.equal(await card({ action: 'type_element', element: 2, text: 'element [2]' }), 'Type "element [2]" into element [2] "Name" (50, 105)')
+    assert.equal(await card({ action: 'press_element', element: 5 }), 'Press element [5] (50, 225)') // no name
+    assert.equal(await card({ action: 'press_element', element: 99 }), 'Press element [99]')
+    assert.deepEqual((await tool.present!(s.ctx, await tool.prepare!({ action: 'click_element', element: 7 }, s.c), { agent: s.agent })).fields, [{ label: 'Action', value: 'Click element [7] "Pay now" (50, 305)' }])
+  } finally { s.cleanup() }
+})
+
 test('set_text: the text is on stdin only, never in argv or the audit', async () => {
   const f = fake()
   const s = setup(f.sb)
@@ -130,6 +145,22 @@ test('a verb the element cannot do falls back to a click at its centre; a stale 
     assert.match(await tool.run({ action: 'press_element', element: 1 }, t.c), /changed on screen.*new look/)
     assert.deepEqual(g.inputs, [])
   } finally { t.cleanup() }
+})
+
+test('focus_element, every press judged: when the tree cannot move the focus, the click it falls back to is judged first; a button that would be pressed is left alone', async () => {
+  const f = fake((argv) => (argv[1] === 'at' ? { output: JSON.stringify({ a11y: true, node: Number(argv[3]) > 280 ? { role: 'push button', name: 'Pay now', states: [], actions: ['click'] } : { role: 'text', name: 'Name', states: ['editable'], actions: [] } }), exitCode: 0 } : { output: '{"ok":false}', exitCode: 4 }))
+  const s = setup(f.sb)
+  judgeEveryPress(s.turn)
+  try {
+    await tool.run({ action: 'screenshot' }, s.c)
+    const pay = await tool.prepare!({ action: 'focus_element', element: 7 }, s.c)
+    assert.equal(pay._sensitive, undefined) // the tree is asked to move the focus, which presses nothing
+    assert.equal(tool.summary(pay, { ctx: s.ctx, agent: s.agent }), 'Focus element [7] "Pay now" (50, 305)')
+    assert.match(await tool.run(pay, s.c), /cannot take the focus without a click/)
+    assert.deepEqual(f.inputs, [])
+    await tool.run(await tool.prepare!({ action: 'focus_element', element: 2 }, s.c), s.c)
+    assert.deepEqual(f.inputs, [{ type: 'click', x: 50, y: 105 }]) // a text field may be clicked
+  } finally { s.cleanup() }
 })
 
 test('label: an element number that now means something else is not acted on, and nothing is sent to the box', async () => {
@@ -298,6 +329,20 @@ test('m3: key_up Shift_L releases a key_down shift (and the other way round), so
       assert.match(await tool.run({ action: 'key', text: 'Insert' }, s.c), /Done/)
     })
   } finally { s.cleanup(); forgetInput(s.agent.id) }
+})
+
+test('a key_down stopped while the password check runs puts nothing down and is not remembered as held', async () => {
+  const f = fake()
+  const s = setup(f.sb)
+  const ac = new AbortController()
+  const orig = probes.passwordGuard
+  try {
+    probes.passwordGuard = async () => (ac.abort(), 'clear')
+    await assert.rejects(tool.run({ action: 'key_down', text: 'v' }, { ...s.c, signal: ac.signal }))
+    probes.passwordGuard = async () => 'password'
+    await releaseHeldKeys(s.ctx, s.agent.id)
+    assert.deepEqual(f.inputs, [])
+  } finally { probes.passwordGuard = orig; s.cleanup() }
 })
 
 test('m2: held keys are released and forgotten at turn end and when the Bot is deleted; the window list is forgotten too', async () => {

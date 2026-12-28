@@ -7,9 +7,9 @@ One computer runs the Tabs **server** and holds your chats. Others can lend it t
 ## Add a computer that runs tools for this server
 
 1. **Settings > Serving > Let other computers use this server > Turn on**, then **Add a computer**.
-2. On the other computer (Node 22 and a checkout with `pnpm i` done), run `./bin/boathouse-daemon install-cli` once, then the command the dialog shows (`boathouse-daemon join <url> <code>`).
+2. On the other computer (Node 22 and a checkout with `pnpm i` done), run `./bin/tabs-daemon install-cli` once, then the command the dialog shows (`tabs-daemon join <url> <code>`).
 
-`boathouse-daemon list`, `status` and `remove` manage it there.
+`tabs-daemon list`, `status` and `remove` manage it there.
 
 ## Use this server from another computer
 
@@ -25,6 +25,6 @@ Tailscale tells Tabs which computer asks, not which program on it. So before a s
 
 **Pairing with a code works in both directions.** The computer you pair from also offers itself to the one you paired with, so Bots and coding sessions on either one can use the other. While **Pair my computers automatically** is on there, your own computer's offer is taken by itself, unless you removed it there; otherwise Tabs asks on the other computer first. For that, both need this version of Tabs, the app open, and **Let other computers use this server** turned on. If you paired an older version, update both and press **Pair both ways** under **Your other computers**. A paired computer whose Tailscale address changes is found again by itself, and a sign-in that ran out after 30 days without use is renewed. What the removed computer was still running for the one that removed it stops, once it hears of it (both need this version of Tabs).
 
-**Links to a session** (**Copy link** on a session) open on any computer whose server has the session, or that has the one that does under **Settings > Coding > More > Linked servers** (pairing under Serving does not list its sessions). If a linked computer is off, the tab says which one could not be asked and opens the session once it is back; if no linked computer has it, the tab says so.
+**Links to a session** (**Copy link** on a session) open on any computer whose server has the session, or that has the one that does under **Settings > Serving > More > Linked servers** (pairing under Serving does not list its sessions). If a linked computer is off, the tab says which one could not be asked and opens the session once it is back; if no linked computer has it, the tab says so.
 
-**SSH environments** (**Settings > Connections**) add a computer by SSH host; they have not been tried against a real host. On a server with no app, `tabs serve` and `tabs pair` do the same from a terminal ([the `tabs` command](../cli.md)).
+**SSH environments** (**Settings > Serving**) add a computer by SSH host; they have not been tried against a real host. On a server with no app, `tabs serve` and `tabs pair` do the same from a terminal ([the `tabs` command](../cli.md)).

@@ -1,7 +1,7 @@
 import { skillBlurb, skillTitle } from '../lib/skillText'
 import { useAppsFilter } from '../lib/appsFilter'
-import { SETTINGS_PAGE_LABELS } from '@boathouse/protocol'
-import type { AppRow, RecommendedItem, RecommendedResponse, Skill, StageResponse } from '@boathouse/protocol'
+import { SETTINGS_PAGE_LABELS } from '@tabs/protocol'
+import type { AppRow, RecommendedItem, RecommendedResponse, Skill, StageResponse } from '@tabs/protocol'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { AddMcpDialog } from '../components/apps/AddMcpDialog'
@@ -13,7 +13,8 @@ import { ReviewDialog } from '../components/plugins/ReviewDialog'
 import { ConnectButton } from '../components/apps/ConnectButton'
 import { SkillDetail } from '../components/apps/SkillDetail'
 import { Icon } from '../components/icons'
-import { useApp } from '../context'
+import { HiddenSkills } from '../components/HiddenSkills'
+import { notifyError, useApp } from '../context'
 import { on } from '../lib/bus'
 import { defaultBadge, pillOf } from '../lib/apps'
 import { groupPage, openCodingServerDialog, pluginCards, splitConnections, suggestions } from '../lib/plugins'
@@ -24,6 +25,7 @@ import { takeOpenApp } from '../lib/tour'
 import { Banner, Button, EmptyState, SkeletonList } from '../ui'
 import { ErrorBanner } from './common'
 import { PluginAdmin } from './SettingsPlugins'
+import { SettingRow } from './settingRow'
 import { t } from '../../../shared/i18n'
 
 type Open = { type: 'app'; id: string; connect?: boolean; account?: string } | { type: 'skill'; name: string } | null
@@ -41,11 +43,11 @@ function Group({ title, help, setting, children }: { title: string; help?: strin
 const Grid = ({ children }: { children: ReactNode }) => <div className="app-grid">{children}</div>
 
 /**
- * Settings > Connections: what is connected, what can be added, the plugin blocks (tools for coding sessions), skills, then the blocks ordered 50 and up (backup and sync).
+ * Settings > Connections: what is connected, what can be added, the plugin blocks (tools for coding sessions), skills, then the blocks ordered 50 and up.
  * `view="engines"` (Dev mode, Engines & plugins) shows only the built-in features.
  */
 export function Apps({ onDetail, view = 'connections', blocks = [] }: { onDetail?(open: boolean): void; view?: 'connections' | 'engines'; blocks?: { order: number; node: ReactNode }[] } = {}) {
-  const { devMode, navigate } = useApp()
+  const { devMode, navigate, settings, patchSettings } = useApp()
   const main = view === 'connections'
   const [rows, setRows] = useState<AppRow[] | null>(null)
   const [skills, setSkills] = useState<Skill[] | null>(null)
@@ -157,6 +159,9 @@ export function Apps({ onDetail, view = 'connections', blocks = [] }: { onDetail
               ))}
               <AddCard label={t('Add skill')} onClick={() => setDialog('skill')} />
             </Grid>
+            <SettingRow setting="chat.hidden-skills" label={t('Hidden skills')} desc={t('Kept out of menus and hidden from Bots.')}>
+              <HiddenSkills hidden={settings.disabledSkills ?? []} save={(next) => void patchSettings({ disabledSkills: next }).catch(notifyError)} />
+            </SettingRow>
           </Group>}
           {after.map((b) => b.node)}
           {needle && main && !apps.length && !services.length && !addApps.length && !addable.length && !extra.length && !mine.length && <EmptyState title={t('No matches')} />}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Agent } from '@boathouse/protocol'
+import type { Agent } from '@tabs/protocol'
 import { agentForTurn } from '../../turnhooks.js'
 import { PRODUCT_PROMPT, PRODUCT_PROMPT_NO_BOX } from '../../prompt.js'
 import { buildSnapshot, buildSystem } from '../../snapshot.js'

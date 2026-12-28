@@ -1,21 +1,23 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import type { WorkspaceInfo } from '@boathouse/protocol'
-import { dataRootId } from '@boathouse/protocol/dataroot'
-import { cliToken, ownServerProof, type OwnProof } from '@boathouse/protocol/proof'
-import { rememberSecret } from '@boathouse/protocol/redact'
+import type { WorkspaceInfo } from '@tabs/protocol'
+import { dataRootId } from '@tabs/protocol/dataroot'
+import { cliToken, ownServerProof, type OwnProof } from '@tabs/protocol/proof'
+import { IN_USE_EXIT, lockHolder } from '@tabs/protocol/datalock'
+import { rememberSecret } from '@tabs/protocol/redact'
 import { getBackendState, getRemoteOnly, getRemoteServer, touchBackend } from './local-settings'
-import { attachDecision, isServerCommand, pidAlive, rotateLog, rotateLogInPlace, sseBackoffMs } from './logic'
+import { attachDecision, folderInUse, silentSince, isServerCommand, pidAlive, rotateLog, rotateLogInPlace, sseBackoffMs } from './logic'
 import { app } from 'electron'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
 import { sealedSpawn } from './spawnGuard'
+import { KEEPS_EXITING } from './windowLifecycleLogic'
 import { LOCAL_URL, resolveServer, type RemoteServer } from './remote'
 import { reportServerExit } from './crashes'
 import { AdaptiveProbe, classifyProbeError, type ProbeResult } from './probe'
 import { raceRoutes, verifyDevice } from './connection'
-import { isPairableUrl } from '@boathouse/protocol/joinlink'
+import { isPairableUrl } from '@tabs/protocol/joinlink'
 import { lifecycle } from './state'
 import { LAUNCH_WAIT_MS, retryDelayMs, startState, step, wantsLocal, workspaceInfo, type LaunchEvent, type LaunchState } from './workspace'
 
@@ -24,29 +26,36 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 let spawned: { kill(): unknown; pid?: number } | null = null
 let stopping = false
 let failures = 0 // consecutive short-lived server runs
+let inUseSince = 0 // our servers find another one on this data folder since then (0: the last one did not)
 
 /** Sandboxed canvas thumbnail renderer + the canvas kit runtime, for whichever exist (dev: next to the package; packaged: Resources). */
 function renderEnv(): Record<string, string> {
   const [bin, kit] = app.isPackaged
     ? [join(process.resourcesPath, 'bin/boathouse-render'), join(process.resourcesPath, 'canvas-kit/runtime.js')]
     : [join(app.getAppPath(), 'resources/native/boathouse-render'), join(app.getAppPath(), 'out/canvas-kit/runtime.js')]
-  return { ...(existsSync(bin) && { BOATHOUSE_RENDER_BIN: bin }), ...(existsSync(kit) && { BOATHOUSE_CANVAS_KIT: kit }) }
+  return { ...(existsSync(bin) && { TABS_RENDER_BIN: bin }), ...(existsSync(kit) && { TABS_CANVAS_KIT: kit }) }
 }
 
 const pidFile = () => dataFile('server.pid')
-/** A live pid that is not a Boathouse server (pid reuse after a reboot or force-kill) is a stale lock. */
-function ownsLock(pid: number): boolean {
+/** A live pid that is not a Tabs server (pid reuse after a reboot or force-kill) is a stale one. Not proof the other way: the number may now belong to a server of another data folder. */
+function isServer(pid: number): boolean {
   if (!pidAlive(pid)) return false
   try { return isServerCommand(execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', timeout: 2000 })) } catch { return false }
 }
-const lockedPid = (): number => { try { return Number(readFileSync(pidFile(), 'utf8')) } catch { return 0 } }
+const startedPid = (): number => { try { return Number(readFileSync(pidFile(), 'utf8')) } catch { return 0 } }
+const localPort = (): number => Number(new URL(LOCAL_URL).port) || 80
+/** Is a server that will answer on our port alive for this data folder? The one this app started (server.pid, left when the app was killed), or whichever one holds the folder (`pnpm dev`, the background service). */
+function otherServer(): boolean {
+  const holder = lockHolder(dataRoot())
+  return isServer(startedPid()) || (holder?.port === localPort() && isServer(holder.pid))
+}
 
 /** It answers as this computer's own server but cannot prove it, and could not have: no server that proves itself has used this data folder yet. */
 const tooOldToProve = (p: OwnProof): boolean => p === 'unknown' && !cliToken(dataRoot())
 
 /** True when a server answers /health and is ours; throws when the port is held by something else: a stray dev/test server would 401 every call, and any program there would be given the owner token. */
 async function healthy(): Promise<boolean> {
-  if (!remoteServer() && process.env.BOATHOUSE_E2E !== '1') { // e2e may put a proxy in front of the server, and the proof is bound to the port the server itself hears
+  if (!remoteServer() && process.env.TABS_E2E !== '1') { // e2e may put a proxy in front of the server, and the proof is bound to the port the server itself hears
     const p = await ownServerProof(serverUrl(), dataRoot(), fetch, 1500)
     if (p === 'down') return false
     if (p !== 'proved' && !tooOldToProve(p)) return heldPort()
@@ -82,7 +91,7 @@ export async function ensureServer(): Promise<void> {
   await decideWorkspace()
   try { touchBackend(runningBackendId()) } catch { /* last-used is cosmetic */ }
   if (await healthy()) return
-  if (process.env.BOATHOUSE_E2E === '1' && !sealedSpawn(process.env, dataRoot())) {
+  if (process.env.TABS_E2E === '1' && !sealedSpawn(process.env, dataRoot())) {
     const deadline = Date.now() + 20_000
     while (Date.now() < deadline) {
       if (await healthy()) return
@@ -97,20 +106,37 @@ export async function ensureServer(): Promise<void> {
     }
     throw new Error('Quit while waiting for the remote server')
   }
-  const { BOATHOUSE_GH_TOKEN: _updaterToken, ...rest } = process.env // the updater token is for the main process only
-  const env = scrubUndefined({ ...rest, BOATHOUSE_DATA_ROOT: dataRoot(), BOATHOUSE_STDERR_LOGFILE: '1', BOATHOUSE_DESKTOP_HOST: '1', ...(homeServer() ? { BOATHOUSE_INSTANCE_NAME: `${hostname().replace(/\.local$/i, '')} (local)` } : {}), ...renderEnv() }) // stderr lands in logs/server.log, so log.ts must not append it again
-  // A live pid on the lock means another server owns this data folder (maybe still booting): wait for it, never start a second.
-  const other = lockedPid()
-  let waitingOnOther = !!other && ownsLock(other)
-  if (!waitingOnOther) supervise(env)
+  const { TABS_GH_TOKEN: _updaterToken, ...rest } = process.env // the updater token is for the main process only
+  const env = scrubUndefined({ ...rest, TABS_DATA_ROOT: dataRoot(), TABS_STDERR_LOGFILE: '1', TABS_DESKTOP_HOST: '1', ...(homeServer() ? { TABS_INSTANCE_NAME: `${hostname().replace(/\.local$/i, '')} (local)` } : {}), ...renderEnv() }) // stderr lands in logs/server.log, so log.ts must not append it again
+  // Another server has this data folder (maybe still booting): wait for it before starting one.
+  if (otherServer()) void waitForOther(env)
+  else supervise(env)
   // ponytail: waits until healthy; only a crash loop (5 quick exits) gives up. No overall deadline, a slow migration is fine.
   while (!lifecycle.isQuitting) {
     if (await healthy()) return
-    if (waitingOnOther && !ownsLock(lockedPid())) (waitingOnOther = false, supervise(env)) // the other server died
-    if (failures >= 5) throw new Error('Server keeps exiting during startup (see logs/server.log)')
+    if (failures >= 5) throw new Error(KEEPS_EXITING)
+    const holder = inUseSince ? lockHolder(dataRoot()) : undefined
+    inUseSince = silentSince(inUseSince, existsSync(dataFile('upgrade-progress.json')), Date.now())
+    if (inUseSince && (!holder || holder.pid !== spawned?.pid)) {
+      const why = folderInUse(holder && pidAlive(holder.pid) ? holder : undefined, localPort(), Date.now() - inUseSince)
+      if (why) throw new Error(why)
+    }
     await sleep(400)
   }
   throw new Error('Quit while waiting for the server')
+}
+
+/** How long a process that looks like this folder's server may keep ours from being tried, while it answers nothing. */
+const OTHER_WAIT_MS = 10_000
+/**
+ * Another server has this data folder: stand by until it answers (the app uses it, as at launch) or is gone, then start ours.
+ * The pid can mislead for good (its number reused after a crash or a power cut), so ours is tried after OTHER_WAIT_MS anyway: the folder's own lock decides, and a second server exits before it touches anything.
+ */
+async function waitForOther(env: Record<string, string>): Promise<void> {
+  for (const since = Date.now(); !stopping && !lifecycle.isQuitting; await sleep(500)) {
+    if (await healthy().catch(() => false)) return
+    if (!otherServer() || Date.now() - since > OTHER_WAIT_MS) return supervise(env)
+  }
 }
 
 /** Spawns the server and respawns it with backoff whenever it exits on its own. */
@@ -121,10 +147,12 @@ function supervise(env: Record<string, string>): void {
   cap.unref()
   const onExit = (code: number | null, signal: string | null) => {
     clearInterval(cap)
-    reportServerExit(code, signal, stopping || lifecycle.isQuitting)
+    inUseSince = code === IN_USE_EXIT ? inUseSince || Date.now() : 0
+    if (!inUseSince) reportServerExit(code, signal, stopping || lifecycle.isQuitting)
     if (spawned?.pid === pid) spawned = null
-    try { if (lockedPid() === pid) rmSync(pidFile()) } catch { /* already gone */ }
+    try { if (startedPid() === pid) rmSync(pidFile()) } catch { /* already gone */ }
     if (stopping || lifecycle.isQuitting) return
+    if (inUseSince) return void waitForOther(env) // not a crash
     failures = Date.now() - started > 60_000 ? 1 : failures + 1
     setTimeout(() => { if (!stopping && !lifecycle.isQuitting && !spawned) supervise(env) }, sseBackoffMs(failures - 1))
   }

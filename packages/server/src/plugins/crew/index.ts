@@ -1,13 +1,14 @@
-import { CREW_COLORS, DEFAULT_CREW_SETTINGS, MAX_CREW_INSTRUCTIONS, type Crew } from '@boathouse/protocol'
+import { CREW_COLORS, DEFAULT_CREW_SETTINGS, MAX_CREW_INSTRUCTIONS, type Crew } from '@tabs/protocol'
 import { z } from 'zod'
 import { denyNonApp } from '../../auth.js'
 import { HttpError, uid } from '../../util.js'
+import { sweepOnce } from '../files/attach.js'
 import { diskFiles } from '../files/disk.js'
 import { files, purgeFile } from '../files/tools.js'
 import type { PluginManifest } from '../types.js'
 import { benchRoutes } from './bench.js'
 import { conciergeBlock } from './concierge.js'
-import { crewThreads, roomOf } from './driver.js'
+import { crewThreads, openWaiting, roomOf } from './driver.js'
 import { inviteFromTurn } from './invite.js'
 import { backfillActivity, dropFloorFields, migrateCrews } from './migrate.js'
 import { routeNote } from './route.js'
@@ -59,6 +60,7 @@ const plugin: PluginManifest = {
   notes: async (ctx, agent, m) => routeNote(ctx, agent, m),
   migrate: (ctx) => { migrateCrews(ctx); dropFloorFields(ctx); backfillActivity(ctx) },
   threads: crewThreads,
+  booted: openWaiting,
   turnDone: inviteFromTurn,
   onAgentDelete: (ctx, id) => {
     for (const c of crewsOf(ctx, id)) crews(ctx).put({ ...c, memberIds: c.memberIds.filter((m) => m !== id) })
@@ -115,7 +117,7 @@ const plugin: PluginManifest = {
       let deletedFiles = 0, movedFiles = 0
       let movedTo: { id: string; name: string } | undefined
       if (c.req.query('files') === 'delete') {
-        for (const f of files(ctx).list(s.id)) deletedFiles += purgeFile(ctx, f.id) ? 1 : 0
+        deletedFiles = sweepOnce(ctx, () => files(ctx).list(s.id).filter((f) => purgeFile(ctx, f.id)).length)
       } else {
         const mine0 = files(ctx).list(s.id)
         if (mine0.length) {

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Installs boathouse-capture and two Quick Actions. Override dirs for testing:
-#   BIN_DIR, SERVICES_DIR, CONF; set BOATHOUSE_URL / BOATHOUSE_CAPTURE_TOKEN to skip prompts.
+#   BIN_DIR, SERVICES_DIR, CONF; set TABS_URL / TABS_CAPTURE_TOKEN to skip prompts.
 set -e
+TABS_URL=${TABS_URL:-$BOATHOUSE_URL}; TABS_CAPTURE_TOKEN=${TABS_CAPTURE_TOKEN:-$BOATHOUSE_CAPTURE_TOKEN} # names before the rename
 HERE=$(cd "$(dirname "$0")" && pwd)
 BIN_DIR="${BIN_DIR:-$HOME/.local/bin}"
 SERVICES_DIR="${SERVICES_DIR:-$HOME/Library/Services}"
@@ -11,17 +12,17 @@ mkdir -p "$BIN_DIR" "$SERVICES_DIR"
 cp "$HERE/boathouse-capture" "$BIN_DIR/boathouse-capture"
 chmod 755 "$BIN_DIR/boathouse-capture"
 
-if [ -z "$BOATHOUSE_URL" ]; then
-  printf 'Boathouse URL [http://localhost:4000]: '; read -r BOATHOUSE_URL
-  BOATHOUSE_URL=${BOATHOUSE_URL:-http://localhost:4000}
+if [ -z "$TABS_URL" ]; then
+  printf 'Tabs URL [http://localhost:4000]: '; read -r TABS_URL
+  TABS_URL=${TABS_URL:-http://localhost:4000}
 fi
-if [ -z "$BOATHOUSE_CAPTURE_TOKEN" ]; then
+if [ -z "$TABS_CAPTURE_TOKEN" ]; then
   printf 'Capture token (Settings > Server & logs > Browser & Mac capture): '
-  stty -echo 2>/dev/null || true; read -r BOATHOUSE_CAPTURE_TOKEN; stty echo 2>/dev/null || true; echo
+  stty -echo 2>/dev/null || true; read -r TABS_CAPTURE_TOKEN; stty echo 2>/dev/null || true; echo
 fi
-[ -n "$BOATHOUSE_CAPTURE_TOKEN" ] || { echo "token required" >&2; exit 1; }
+[ -n "$TABS_CAPTURE_TOKEN" ] || { echo "token required" >&2; exit 1; }
 umask 077
-printf 'BOATHOUSE_URL=%s\nBOATHOUSE_CAPTURE_TOKEN=%s\n' "$BOATHOUSE_URL" "$BOATHOUSE_CAPTURE_TOKEN" > "$CONF"
+printf 'TABS_URL=%s\nTABS_CAPTURE_TOKEN=%s\n' "$TABS_URL" "$TABS_CAPTURE_TOKEN" > "$CONF"
 chmod 600 "$CONF"
 
 # make_workflow NAME INPUT_METHOD(0=stdin,1=args) SERVICE_INPUT_TYPE ACCEPT_TYPE SEND_KEY SEND_TYPE
@@ -204,8 +205,8 @@ PLIST
   plutil -lint "$dir/Info.plist" "$dir/document.wflow" >/dev/null
 }
 
-make_workflow "Send to Boathouse" 0 com.apple.Automator.text NSSendTypes public.utf8-plain-text
-make_workflow "Send Files to Boathouse" 1 com.apple.Automator.fileSystemObject NSSendFileTypes public.item
+make_workflow "Send to Tabs" 0 com.apple.Automator.text NSSendTypes public.utf8-plain-text
+make_workflow "Send Files to Tabs" 1 com.apple.Automator.fileSystemObject NSSendFileTypes public.item
 
 /System/Library/CoreServices/pbs -update 2>/dev/null || true
 echo "Installed. Quick Actions: Services menu (text) and Finder right-click > Quick Actions (files)."

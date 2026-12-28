@@ -110,7 +110,7 @@ test('the owner adds an action to a project and gives it a key; both are saved',
     await page.reload()
     await page.locator('.rail').waitFor()
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await openSettingsPage(page, 'Coding')
+    await openSettingsPage(page, 'coding/git')
     await page.locator('.settings-page .code-repo summary', { hasText: 'Project options' }).click()
     const box = page.getByTestId('repo-actions')
     await box.getByTestId('repo-action-add').click()

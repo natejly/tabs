@@ -7,7 +7,8 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { dataRootId, writeServerAt } from '@boathouse/protocol/dataroot'
+import { dataRootId } from '@tabs/protocol/dataroot'
+import { writeLockNote } from '@tabs/protocol/datalock'
 import { createSpawnRegistry } from './spawnreg.js'
 import { createSupervisorHost, supervisionAvailable } from './supervisor.js'
 
@@ -56,8 +57,8 @@ async function server(o: { uses?: string; cli?: string; token?: string; strict?:
 }
 function daemon(root: string, port: number, args: string[] = [], env: Record<string, string> = {}): { p: ChildProcess; log: () => string } {
   let log = ''
-  const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(BOATHOUSE_|GROKBOT_|PORT$)/.test(k)))
-  const p = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), new URL('./main.ts', import.meta.url).pathname, ...args], { stdio: ['ignore', 'pipe', 'pipe', ...(args.length ? ['ipc' as const] : [])], env: { ...base, HOME: root, BOATHOUSE_DATA_ROOT: root, PORT: String(port), ...env } })
+  const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TABS_|GROKBOT_|PORT$)/.test(k)))
+  const p = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), new URL('./main.ts', import.meta.url).pathname, ...args], { stdio: ['ignore', 'pipe', 'pipe', ...(args.length ? ['ipc' as const] : [])], env: { ...base, HOME: root, TABS_DATA_ROOT: root, PORT: String(port), ...env } })
   for (const s of [p.stdout!, p.stderr!]) s.on('data', (d) => { log += d })
   cleanup.push(() => p.kill('SIGKILL'))
   return { p, log: () => log }
@@ -200,7 +201,7 @@ test('this computer\'s own server is served when the daemon was given another sp
   symlinkSync(root, link)
   cleanup.push(() => rmSync(link, { force: true }))
   const own = await server({ uses: link })
-  writeServerAt(link, own.port) // as the server does at start
+  writeLockNote(link, own.port) // as the server does at start
   const { p } = daemon(root, own.port)
   await until(() => own.saw('/uc/hello'), 8000)
   p.kill('SIGTERM')
@@ -208,8 +209,8 @@ test('this computer\'s own server is served when the daemon was given another sp
 
 test('the port this computer\'s own server wrote down wins over a PORT from some project shell', async () => {
   const root = dataRoot(), own = await server({ uses: root }), other = await server()
-  writeServerAt(root, own.port)
-  const { p } = daemon(root, other.port, [], { BOATHOUSE_SERVER_URL: 'https://mac.tail.ts.net:8443' })
+  writeLockNote(root, own.port)
+  const { p } = daemon(root, other.port, [], { TABS_SERVER_URL: 'https://mac.tail.ts.net:8443' })
   await until(() => own.saw('/uc/hello'), 8000)
   assert.ok(!other.saw(OWNER))
   p.kill('SIGTERM')
@@ -351,7 +352,7 @@ test('two servers that share an address are both served: one only listed, or tak
 
 test('a server joined at the default port through a tunnel is served while this computer\'s own one is on another port', async () => {
   const root = dataRoot(), own = await server({ uses: root }), box = await server({ token: 'dev-token' })
-  writeServerAt(root, own.port)
+  writeLockNote(root, own.port)
   file(root, [{ url: box.url, deviceToken: 'dev-token' }])
   const { p } = daemon(root, box.port)
   await until(() => own.saw('/uc/hello') && box.saw('/uc/hello'), 8000)
@@ -420,7 +421,7 @@ test('with nothing left to serve, what the owner said no to while no daemon ran 
   const box = await server({ token: 'dev-token' }), away = await server(), other = bare()
   file(other, [{ url: box.url, deviceToken: 'dev-token' }, { url: away.url, deviceToken: 'dev-2' }])
   const its = await leftBehind(other, 's2', box.url), stays = await leftBehind(other, 's3', away.url)
-  const cli = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), new URL('./cli.ts', import.meta.url).pathname, 'remove', box.url, '--data-root', other], { stdio: 'ignore', env: { ...process.env, HOME: other, BOATHOUSE_DATA_ROOT: other } })
+  const cli = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), new URL('./cli.ts', import.meta.url).pathname, 'remove', box.url, '--data-root', other], { stdio: 'ignore', env: { ...process.env, HOME: other, TABS_DATA_ROOT: other } })
   await until(() => cli.exitCode !== null)
   assert.ok(!alive(its) && alive(stays))
   assert.deepEqual((JSON.parse(readFileSync(join(other, 'daemon-servers.json'), 'utf8')) as { url: string }[]).map((e) => e.url), [away.url])

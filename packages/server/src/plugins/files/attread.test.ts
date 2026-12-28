@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { mock, test } from 'node:test'
-import type { AttachmentRef } from '@boathouse/protocol'
+import type { AttachmentRef } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
@@ -12,7 +12,7 @@ import { commitBlob, stageBuffer, type Staged } from '../../uploads/blobs.js'
 import { partialNote, UNPARSED, MB } from '../../uploads/limits.js'
 import { pdf, xlsx } from '../../uploads/fixtures/make-fixtures.js'
 import { buildSnapshot, buildSystem, cachePrefix } from '../../snapshot.js'
-import { attachments, boxPath, claim, content, expire, type Attachment } from './attach.js'
+import { attachments, boxPath, claim, content, expire, materialize, type Attachment } from './attach.js'
 import { filesDir } from './paths.js'
 import { hasAttachments } from './attread.js'
 import { IMAGE_NOTE, parts } from '../../providers/wire.js'
@@ -219,18 +219,36 @@ const fx = (n: string) => fs.readFileSync(new URL(n, FX))
 const GIF = Buffer.from('R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', 'base64')
 const WEBP = Buffer.from('UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==', 'base64')
 
-test('images upload as attachments (png, jpeg, gif, webp); oversized ones get a readable 400', () => withCtx(async ({ app, a }) => {
+test('images upload as attachments (png, jpeg, gif, webp); one a model cannot be shown is stored and named, never refused or sent', () => withCtx(async ({ ctx, app, a }) => {
   for (const [n, b] of [['receipt.png', fx('receipt.png')], ['photo.jpg', fx('photo.jpg')], ['a.gif', GIF], ['a.webp', WEBP]] as const) {
     const r = await upload(app, a, n, b)
     assert.equal(r.kind, 'image')
   }
-  const f = new FormData(); f.set('agentId', a); f.set('file', new File([new Uint8Array(Buffer.concat([fx('receipt.png'), Buffer.alloc(5 * MB + 1)]))], 'big.png'))
-  const r = await app.request('/api/attachments', { method: 'POST', headers: A, body: f })
-  assert.equal(r.status, 400)
-  assert.match(JSON.stringify(await r.json()), /too large; images can be up to 5 MB/)
+  const heavy = Buffer.concat([fx('receipt.png'), Buffer.alloc(5 * MB + 1)])
   const tall = Buffer.from(fx('receipt.png')); tall.writeUInt32BE(9000, 20) // IHDR height
-  const g = new FormData(); g.set('agentId', a); g.set('file', new File([new Uint8Array(tall)], 'tall.png'))
-  assert.equal((await app.request('/api/attachments', { method: 'POST', headers: A, body: g })).status, 400)
+  for (const [n, b] of [['big.png', heavy], ['tall.png', tall]] as const) {
+    const ref = await upload(app, a, n, b)
+    claim(ctx, a, [ref.id], ctx.agents.get(a)!.currentSessionId)
+    const r = await content(ctx, [ref], { documents: true })
+    assert.deepEqual(r.native.map((x) => x.type), ['text'], `${n} is not in the request`)
+    assert.match(JSON.stringify(r.native[0]), /not shown, it is over 5 MB or 8000 px on a side.*in your computer at/)
+    assert.ok(fs.statSync(materialize(ctx, attachments(ctx).get(ref.id)!)!).size === b.length, 'the original is whole in the Bot\'s computer')
+    const shots: { mediaType: string; dataBase64: string }[] = []
+    assert.match(await readWith(ctx, a, { id: ref.id, image: true }, shots), /more than a model can be shown/)
+    assert.equal(shots.length, 0)
+  }
+}))
+
+test('more pictures than one request takes: 20 are shown, the rest are stored and named', () => withCtx(async ({ ctx, app, a }) => {
+  const refs = []
+  for (let i = 0; i < 23; i++) refs.push(await upload(app, a, `p${i}.png`, fx('receipt.png')))
+  claim(ctx, a, refs.map((r) => r.id), ctx.agents.get(a)!.currentSessionId)
+  const r = await content(ctx, refs, { documents: true })
+  assert.equal(r.native.filter((x) => x.type === 'image').length, 20)
+  const last = JSON.stringify(r.native.at(-1))
+  for (const x of refs.slice(20)) assert.ok(last.includes(x.id), 'named, with its id')
+  assert.match(last, /not shown here \(one message shows up to 20 pictures/)
+  assert.equal(JSON.stringify(r.history.at(-1)), last, 'later turns still know about them')
 }))
 
 test('an image attachment is a vision block this turn, a text line in history; non-vision models get IMAGE_NOTE', () => withCtx(async ({ ctx, a, app }) => {

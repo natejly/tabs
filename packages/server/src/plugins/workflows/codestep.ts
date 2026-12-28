@@ -1,5 +1,5 @@
-import type { CodeEngineId, WorkflowRun } from '@boathouse/protocol'
-import { CODE_ENGINES } from '@boathouse/protocol'
+import type { CodeEngineId, WorkflowRun } from '@tabs/protocol'
+import { CODE_ENGINES } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { assertAttended } from '../claude-code/attended.js'
@@ -10,7 +10,7 @@ import { runningTasks } from '../claude-code/sdkmsgs.js'
 import { repoOf, sessions, type Rec } from '../claude-code/store.js'
 import { check, extractJson, outputBrief } from '../claude-code/typedoutput.js'
 import { Aborted, dur, type AgentResult, type AgentSpec } from './engine.js'
-import type { StepReturnType } from '@boathouse/protocol'
+import type { StepReturnType } from '@tabs/protocol'
 
 /** A step that runs as a coding session instead of a Bot's thread: its `threadId` in the journal is `cc:<session>`. */
 export const CODE_THREAD = 'cc:'

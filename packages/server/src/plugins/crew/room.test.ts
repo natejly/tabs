@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
-import type { Agent, Crew, Entry } from '@boathouse/protocol'
+import type { Agent, Crew, Entry } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { Coll } from '../../db.js'
 import { makeCtx, waitFor } from '../../testutil.js'

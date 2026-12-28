@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { CodeBotsRes, CodeRenameRes, CodeEvent, CodeOwnerSendRes, CodeSummary, Principal } from '@boathouse/protocol'
-import { CODE_ATTACH_LIMITS, PROJECT_COLORS } from '@boathouse/protocol'
+import type { CodeBotsRes, CodeRenameRes, CodeEvent, CodeOwnerSendRes, CodeSummary, Principal } from '@tabs/protocol'
+import { CODE_ATTACH_LIMITS, PROJECT_COLORS } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
@@ -430,7 +430,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
       stream.onAbort(() => void codeBus.off('output', output))
       stream.onAbort(trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort(), bearerOf(c)))
       while (!stream.aborted) {
-        await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || 15_000)
+        await stream.sleep(Number(process.env.TABS_SSE_HEARTBEAT_MS) || 15_000)
         if (!stream.aborted) await send.after(() => stream.write('event: ping\ndata: {}\n\n'))
       }
     })

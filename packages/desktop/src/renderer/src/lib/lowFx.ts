@@ -1,6 +1,6 @@
 /** Software rendering (no graphics card): the moving extras cost frames there, so <html data-lowfx> switches them off. Fills, reveals and tooltips stay. */
 
-/** `override` is BOATHOUSE_LOWFX ('1' on, '0' off); otherwise `renderer` decides, null meaning there is no GL context at all. */
+/** `override` is TABS_LOWFX ('1' on, '0' off); otherwise `renderer` decides, null meaning there is no GL context at all. */
 export const lowFx = (override: string | undefined, renderer: () => string | null): boolean => {
   if (override === '1' || override === '0') return override === '1'
   const r = renderer()

@@ -21,8 +21,8 @@ export const DEFAULT_TIMEOUT_MS = 30_000
 export const LONG_TIMEOUT_MS = 10 * 60_000
 /** XHR upload: abort when no byte of progress (or reply) for this long. */
 export const UPLOAD_IDLE_MS = 45_000
-/** XHR upload: absolute cap however much progress it makes. */
-export const UPLOAD_CAP_MS = 20 * 60_000
+/** Once the whole file is sent, how long the server may take to check and file it: it reads a big one again from its disk. */
+export const uploadSettleMs = (size: number): number => UPLOAD_IDLE_MS + Math.ceil(size / (50 * 1_048_576)) * 1000
 
 /**
  * Runs `run` with an abort signal that fires after `ms`; the timeout rejects even when `run` ignores the signal (a never-settling fetch).
@@ -126,21 +126,32 @@ export async function withAuthRetry<T>(env: Pick<ReqEnv, 'refresh' | 'onAuthExpi
   }
 }
 
+/** At most `n` of these run at once; the rest wait their turn. (A browser queues requests past six to one host, and one that only waits would look stalled.) */
+export function limiter(n: number): <T>(run: () => Promise<T>) => Promise<T> {
+  let busy = 0
+  const waiting: (() => void)[] = []
+  return async (run) => {
+    if (busy >= n) await new Promise<void>((ok) => waiting.push(ok)); else busy++
+    try { return await run() } finally { const next = waiting.shift(); if (next) next(); else busy-- }
+  }
+}
+
 export interface Timers { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout }
 
 /**
  * Stall guard for one XHR upload: `onTimeout` fires when nothing has moved for `idleMs` (call `progress()` on every progress event and on upload end),
- * or when the whole upload exceeds `capMs`. Call `done()` on any outcome.
+ * and, for a caller that sets `capMs`, when the whole upload takes longer (a large file on a slow link is not a stall, so uploads set none).
+ * `progress(ms)` allows that next pause to be longer. Call `done()` on any outcome.
  */
-export function guardUpload(o: { idleMs?: number; capMs?: number; onTimeout: (why: 'idle' | 'cap') => void; timers?: Timers }): { progress(): void; done(): void } {
-  const { idleMs = UPLOAD_IDLE_MS, capMs = UPLOAD_CAP_MS, onTimeout } = o
+export function guardUpload(o: { idleMs?: number; capMs?: number; onTimeout: (why: 'idle' | 'cap') => void; timers?: Timers }): { progress(ms?: number): void; done(): void } {
+  const { idleMs = UPLOAD_IDLE_MS, capMs, onTimeout } = o
   const tm = o.timers ?? { setTimeout: ((f: () => void, ms?: number) => setTimeout(f, ms)) as typeof setTimeout, clearTimeout: ((t?: Parameters<typeof clearTimeout>[0]) => clearTimeout(t)) as typeof clearTimeout } // wrapped: a bare setTimeout called as tm.setTimeout has the wrong `this` and throws Illegal invocation in a browser
   let finished = false
   const fire = (why: 'idle' | 'cap') => { if (finished) return; finished = true; tm.clearTimeout(idle); tm.clearTimeout(cap); onTimeout(why) }
   let idle = tm.setTimeout(() => fire('idle'), idleMs)
-  const cap = tm.setTimeout(() => fire('cap'), capMs)
+  const cap = capMs === undefined ? undefined : tm.setTimeout(() => fire('cap'), capMs)
   return {
-    progress() { if (finished) return; tm.clearTimeout(idle); idle = tm.setTimeout(() => fire('idle'), idleMs) },
+    progress(ms = idleMs) { if (finished) return; tm.clearTimeout(idle); idle = tm.setTimeout(() => fire('idle'), ms) },
     done() { finished = true; tm.clearTimeout(idle); tm.clearTimeout(cap) },
   }
 }

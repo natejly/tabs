@@ -6,7 +6,8 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mock, test } from 'node:test'
-import { dataRootId, writeServerAt } from '@boathouse/protocol/dataroot'
+import { dataRootId } from '@tabs/protocol/dataroot'
+import { writeLockNote } from '@tabs/protocol/datalock'
 
 // The app uses this computer's own server: what answers on its port is asked for proof before the app attaches and calls it with the owner token. Needs --experimental-test-module-mocks.
 const root = mkdtempSync(join(tmpdir(), 'own-attach-')), CLI = 'c'.repeat(40), seen: string[] = []
@@ -15,9 +16,9 @@ let answer: (proof: string) => { body: string; status?: number; to?: string }
 const s = createServer((q, a) => { seen.push(String(q.headers.authorization)); const r = answer(new URL(q.url!, 'http://x').searchParams.get('proof') ?? ''); a.writeHead(r.status ?? 200, r.to ? { location: r.to } : {}); a.end(r.body) })
 await new Promise<void>((r) => s.listen(0, 'localhost', r))
 const port = (s.address() as AddressInfo).port
-process.env.BOATHOUSE_DATA_ROOT = root
+process.env.TABS_DATA_ROOT = root
 process.env.PORT = String(port)
-delete process.env.BOATHOUSE_E2E
+delete process.env.TABS_E2E
 const app = { isPackaged: false, getAppPath: () => root, getPath: () => root, on() {} }
 mock.module('electron', { defaultExport: { app }, namedExports: { app, BrowserWindow: { getAllWindows: () => [] } } })
 const here = (p: string) => new URL(p, import.meta.url).href
@@ -52,13 +53,13 @@ test('the app attaches to its own server only: not to another program on that po
     try {
       answer = (n) => says({ dataRootId: dataRootId(link), proof: proof(CLI, n) })
       await assert.rejects(ensureServer(), /held by another program/, 'the right key, but it names another folder: a copy')
-      writeServerAt(link, port) // the same folder by another path, as its server wrote down
+      writeLockNote(link, port) // the same folder by another path, as its server wrote down
       await ensureServer()
       // a copy of the folder brings the note and the key along: what answers is still the original's server
       const copy = mkdtempSync(join(tmpdir(), 'own-attach-copy-'))
       cpSync(root, copy, { recursive: true })
-      process.env.BOATHOUSE_DATA_ROOT = copy
-      try { await assert.rejects(ensureServer(), /held by another program/) } finally { process.env.BOATHOUSE_DATA_ROOT = root; rmSync(copy, { recursive: true, force: true }) }
+      process.env.TABS_DATA_ROOT = copy
+      try { await assert.rejects(ensureServer(), /held by another program/) } finally { process.env.TABS_DATA_ROOT = root; rmSync(copy, { recursive: true, force: true }) }
     } finally { rmSync(link) }
     assert.equal(await ownServerToken(), 'owner-secret')
     assert.deepEqual([...new Set(seen)], ['undefined'], 'the asking itself carries no token')

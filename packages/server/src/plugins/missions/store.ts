@@ -1,4 +1,4 @@
-import type { Crew, Mission, MissionEvent, MissionEventKind, MissionStep, MissionView } from '@boathouse/protocol'
+import type { Crew, Mission, MissionEvent, MissionEventKind, MissionStep, MissionView } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, uid } from '../../util.js'
 import { sessions as codeSessions } from '../claude-code/store.js'
@@ -64,8 +64,11 @@ export function live(ctx: Ctx, agentId: string, sid: string): boolean {
   return l.running.some((s) => baseSession(s) === sid) || l.queued.some((s) => baseSession(s) === sid)
 }
 
-/** A background worker or coding session started from this thread is still running: its result will wake the thread, so a turn that ended before it is not a step that ended without a call. */
-export const hasWork = (ctx: Ctx, sid: string): boolean => ctx.tasks.list().some((t) => t.status === 'running' && t.sessionId && baseSession(t.sessionId) === sid)
+/** Does this thread still hold what the mission itself asked there (`who`: a step's id, or 'lead')? It can be live for another reason: an owner message that waited for the restart. */
+export const asked = (ctx: Ctx, m: Mission, sid: string, who: string): boolean => ctx.loop.messagesIn(sid).some((id) => id.startsWith(`mission|${m.id}|${who}|`))
+
+/** A background worker or coding session started from this thread is still running: its result will wake the thread, so a turn that ended before it is not a step that ended without a call. One being stopped sends no result. */
+export const hasWork = (ctx: Ctx, sid: string): boolean => ctx.tasks.list().some((t) => t.status === 'running' && !t.stoppingAt && t.sessionId && baseSession(t.sessionId) === sid)
 
 export const stepOfSession = (m: Mission, sid: string): MissionStep | undefined => m.plan.find((s) => s.sessionId === baseSession(sid))
 /** The active mission a model session belongs to (a step thread or the lead's), with which. */

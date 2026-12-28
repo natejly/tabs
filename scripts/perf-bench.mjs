@@ -32,15 +32,15 @@ const ENTRIES = 300
 const FILES = 150
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : NaN }
-const tmp = mkdtempSync(join(tmpdir(), 'boathouse-perf-'))
+const tmp = mkdtempSync(join(tmpdir(), 'tabs-perf-'))
 const children = new Set()
 const cleanup = () => { for (const c of children) { try { c.kill() } catch { /* gone */ } } rmSync(tmp, { recursive: true, force: true }) }
 process.on('exit', () => { cleanup(); rmSync(join(serverDir, 'dist/perf-bench'), { recursive: true, force: true }) })
 process.on('SIGINT', () => process.exit(130))
 
 const env = (dataRoot) => ({
-  ...process.env, PORT: String(PORT), BOATHOUSE_DATA_ROOT: dataRoot, BOATHOUSE_FAKE_PROVIDER: '1',
-  BOATHOUSE_NO_DAEMON: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake',
+  ...process.env, PORT: String(PORT), TABS_DATA_ROOT: dataRoot, TABS_FAKE_PROVIDER: '1',
+  TABS_NO_DAEMON: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake',
 })
 
 /** Spawn the server on `dataRoot`; resolves with ms from spawn to /health answering. */
@@ -113,7 +113,7 @@ async function electronRun(agents, label) {
   const { _electron: electron } = createRequire(join(desktopDir, 'package.json'))('@playwright/test')
   const userData = mkdtempSync(join(tmp, 'user-'))
   const t0 = Date.now()
-  const app = await electron.launch({ args: [desktopDir, `--user-data-dir=${userData}`], env: { ...env(join(tmp, 'seeded')), BOATHOUSE_E2E: '1' } })
+  const app = await electron.launch({ args: [desktopDir, `--user-data-dir=${userData}`], env: { ...env(join(tmp, 'seeded')), TABS_E2E: '1' } })
   const out = {}
   try {
     const page = await app.firstWindow()

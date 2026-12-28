@@ -11,12 +11,12 @@ import { findBinary } from './agents.js'
  * text: an entry is shown only when every field passes the strict checks below, and an entry that fails is dropped whole.
  */
 export const REGISTRY_URL = 'https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json'
-export const TEST_FILE = 'BOATHOUSE_ACP_REGISTRY_FILE' // test seam: a local index instead of the network
+export const TEST_FILE = 'TABS_ACP_REGISTRY_FILE' // test seam: a local index instead of the network
 export const MAX_BYTES = 5_000_000
 export const MAX_ENTRIES = 500
 const TTL_MS = 60 * 60_000
 
-/** Adapters for agents Boathouse already connects natively with real approvals: hidden from Browse, with a note. */
+/** Adapters for agents Tabs already connects natively with real approvals: hidden from Browse, with a note. */
 const NATIVE = /^(claude|claude-code|claude-acp|claude-code-acp|claude-agent-acp|codex|codex-acp)$/i
 export const NATIVE_NOTE = 'Claude Code and Codex are not listed here: use the built-in Claude Code / Codex connection.'
 

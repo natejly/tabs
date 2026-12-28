@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import { PlanBars } from '../../components/PlanBars'
 import '../../components/planbars.css'
 import { useLiveStatus } from '../../lib/useLiveStatus'

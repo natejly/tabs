@@ -1,8 +1,8 @@
 import crypto from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { isTailnetBindHost } from '@boathouse/protocol'
-import { smallJson } from '@boathouse/protocol/proof'
+import { isTailnetBindHost } from '@tabs/protocol'
+import { smallJson } from '@tabs/protocol/proof'
 import { isTailnet, socketAddr } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
@@ -21,8 +21,9 @@ const made = (ctx: Ctx): Map<string, Nonce> => nonces.get(ctx) ?? (nonces.set(ct
 
 /** The caller's own address: the socket's, whatever a header or a trusted proxy says. */
 export const callerIp = (c: Context): string => (socketAddr(c) ?? '').replace(/^::ffff:/i, '')
-/** A direct tailnet call that no web page can make: no Origin, and the Host is a tailnet address, not a name (DNS rebinding). */
-export const plainTailnet = (c: Context): boolean => isTailnet(c) && c.req.header('origin') === undefined && isTailnetBindHost((c.req.header('host') ?? '').replace(/:\d+$/, ''))
+const FORWARDED = ['forwarded', 'x-forwarded-for', 'x-real-ip', 'via']
+/** A direct tailnet call that no web page can make: no Origin, the Host is a tailnet address, not a name (DNS rebinding), and no proxy in between (the socket would not say who asks). */
+export const plainTailnet = (c: Context): boolean => isTailnet(c) && c.req.header('origin') === undefined && !FORWARDED.some((h) => c.req.header(h) !== undefined) && isTailnetBindHost((c.req.header('host') ?? '').replace(/:\d+$/, ''))
 export const isJson = (c: Context): boolean => (c.req.header('content-type') ?? '').toLowerCase().startsWith('application/json')
 
 /** For the app on this computer alone: a nonce for asking the server at `url`, good once, for that address, for as long as an ask takes. */

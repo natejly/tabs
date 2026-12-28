@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash, createHmac } from 'node:crypto'
 import { test } from 'node:test'
-import type { Backend } from '@boathouse/protocol'
+import type { Backend } from '@tabs/protocol'
 import { readBackends, upsertRemote } from './backends'
 import { desktopEntries } from './handoff'
 import { buildServers, sameServers, standing, startCredential, touchRemotes } from './mesh'

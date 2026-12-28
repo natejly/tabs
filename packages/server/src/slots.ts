@@ -1,7 +1,7 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
-import { PLATFORMS, SLOT_IDS } from '@boathouse/protocol'
+import { SETTINGS_PATHS, slotPath } from '@tabs/protocol'
+import { PLATFORMS, SLOT_IDS } from '@tabs/protocol'
 import { denyNonOwner } from './auth.js'
-import type { Agent, AuthorizedBy, BoxState, CapabilitySlot, ChromeCookie, ChromeOrigin, ChromeProfile, DirEntry, MemoryLine, MemoryScope, Platform, PluginState, AnyProviderId, Side, SlotId } from '@boathouse/protocol'
+import type { Agent, AuthorizedBy, BoxState, CapabilitySlot, ChromeCookie, ChromeOrigin, ChromeProfile, DirEntry, MemoryLine, MemoryScope, Platform, PluginState, AnyProviderId, Side, SlotId } from '@tabs/protocol'
 import type { Hono, Context } from 'hono'
 import { z } from 'zod'
 import type { ToolParam } from './claude.js'
@@ -26,10 +26,14 @@ export interface ExecOpts {
   as?: 'screen'
   /** Server code only: text fed to the command's stdin (keeps bytes out of argv and logs). */
   input?: string
+  /** Server code only, when it reads the output as data: characters to keep (default 100,000). Past it the middle is dropped and the result says `cut`. */
+  maxOutput?: number
+  /** `signal` ended the wait, but the command could not be confirmed gone from the sandbox: what `Tasks` needs to go on stopping it. */
+  onStopFailed?: (job: { pid: number; logPath: string }) => void
 }
-export interface ExecResult { output: string; exitCode: number | null }
+export interface ExecResult { output: string; exitCode: number | null; /** The middle of `output` is missing: it was longer than what is kept. */ cut?: boolean }
 /** Server code only. `as`: 'screen' is the screen-and-browser user, 'bot' the Bot's own unprivileged one (the default). There is no root. */
-export interface ExecArgvOpts { as?: 'screen' | 'bot'; input?: string; timeoutSec?: number; signal?: AbortSignal; detach?: boolean }
+export interface ExecArgvOpts { as?: 'screen' | 'bot'; input?: string; timeoutSec?: number; signal?: AbortSignal; detach?: boolean; /** As ExecOpts.maxOutput. */ maxOutput?: number }
 export type DisplayAction =
   | { type: 'click'; x: number; y: number; button?: 'left' | 'right' | 'middle'; count?: 1 | 2 | 3; /** Held for the click: ctrl, shift, alt, super. */ modifiers?: string[] }
   | { type: 'move' | 'drag'; x: number; y: number; toX?: number; toY?: number; /** Drag only. */ button?: 'left' | 'right' | 'middle'; /** Drag only: points to pass through (at most 20); the last one is the end. */ path?: { x: number; y: number }[] }
@@ -48,7 +52,8 @@ export interface SandboxDisplay {
   /** ready: the screen is up. asleep: it would start on ensure. unavailable: no display image or no Docker. Never starts anything. */
   status(agentId: string): Promise<'ready' | 'asleep' | 'unavailable'>
   ensure(agentId: string): Promise<'ready' | 'unavailable'>
-  screenshot(agentId: string, o?: { maxWidth?: number; /** Draw the mouse pointer. */ pointer?: boolean; /** Also return a fingerprint of every full-size pixel. */ pixels?: boolean }): Promise<{ jpegBase64: string; width: number; height: number; pixels?: string }>
+  /** `peek`: a preview's look, not a use: it never starts the box or holds off its idle stop, and a failed one is not logged (the next comes in seconds). */
+  screenshot(agentId: string, o?: { maxWidth?: number; /** Draw the mouse pointer. */ pointer?: boolean; /** Also return a fingerprint of every full-size pixel. */ pixels?: boolean; peek?: boolean }): Promise<{ jpegBase64: string; width: number; height: number; pixels?: string }>
   /** A region of the screen at native resolution, scaled down only past `maxWidth`. Optional: a screen without it has no zoom. */
   zoom?(agentId: string, region: { x: number; y: number; width: number; height: number }, o?: { maxWidth?: number; signal?: AbortSignal }): Promise<{ jpegBase64: string; width: number; height: number }>
   input(agentId: string, a: DisplayAction, o?: { signal?: AbortSignal }): Promise<void>
@@ -62,6 +67,7 @@ export interface Sandbox {
   exec(agentId: string, command: string, o?: ExecOpts): Promise<ExecResult>
   /** Run one program with an argument vector: no shell, so model text never becomes a command string. Callers check it exists. `detach` returns at once. */
   execArgv?(agentId: string, argv: string[], o?: ExecArgvOpts): Promise<ExecResult>
+  /** The whole file as text, byte for byte when it is UTF-8. A file over 5 MB comes back as its start and a last line `[truncated: only the first 5 MB of this file is shown]`; nothing else may be left out unsaid. */
   readFile(agentId: string, path: string, o?: { signal?: AbortSignal }): Promise<string>
   writeFile(agentId: string, path: string, content: string, o?: { signal?: AbortSignal }): Promise<void>
   list(agentId: string, path: string, o?: { signal?: AbortSignal }): Promise<string>
@@ -253,7 +259,7 @@ export interface Where { agent?: Agent; client?: Platform }
 
 export class SlotError extends Error {
   constructor(public slot: SlotId, public provider: string, reason: string) {
-    super(`${SLOTS[slot].label} provider "${provider}" is not available: ${reason.replace(/[.\s]+$/, '')}. Choose another in ${SETTINGS_PATHS.engines}.`)
+    super(`${SLOTS[slot].label} provider "${provider}" is not available: ${reason.replace(/[.\s]+$/, '')}. Choose another in ${slotPath(slot)}.`)
   }
 }
 
@@ -322,7 +328,7 @@ export class Slots {
       const f = all.find((x) => x.p.id === id)
       if (f) return { id, pluginId: f.pluginId, p: f.p }
       const off = this.ctx.plugins.list().find((m) => this.ctx.plugins.isOff(m.id) && m.provides?.some((q) => q.slot === slot && q.id === id)) // a provider on a plugin the owner turned off is not "not installed"
-      return { reason: off ? `its plugin ${off.name} is turned off in ${off.app || off.connection ? SETTINGS_PATHS.apps : SETTINGS_PATHS.builtIn}` : 'not installed' }
+      return { reason: off ? `its plugin ${off.name} is turned off in ${off.app || off.connection ? SETTINGS_PATHS.connections : SETTINGS_PATHS.builtIn}` : 'not installed' }
     }
     const av = all.filter((x) => this.available(slot, x.p, w))
     let top = av.some((x) => x.p.platforms) ? av.filter((x) => x.p.platforms) : av
@@ -333,7 +339,7 @@ export class Slots {
       if (mine.length) top = mine
     }
     if (!top.length) return { reason: notHere(slot) }
-    if (top.length > 1) return { reason: `Choose one in ${SETTINGS_PATHS.engines}` }
+    if (top.length > 1) return { reason: `Choose one in ${slotPath(slot)}` }
     return { id: top[0]!.p.id, pluginId: top[0]!.pluginId, p: top[0]!.p }
   }
 

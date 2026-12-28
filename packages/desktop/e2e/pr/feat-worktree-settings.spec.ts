@@ -7,7 +7,7 @@ const cfg = async (env: { url: string; token: string }) => (await (await fetch(`
 
 const open = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Coding')
+  await openSettingsPage(page, 'coding/git')
 }
 const row = (page: import('@playwright/test').Page, id: string) => page.locator(`[data-setting="${id}"]`)
 

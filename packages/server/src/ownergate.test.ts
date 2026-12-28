@@ -27,6 +27,8 @@ test('H5: a paired device is refused the host-level config, skills and vault rou
     assert.equal(await hit('PUT', '/api/claude-code/config'), 403)
     assert.equal(await hit('POST', '/api/skills/install', { path: '/tmp/x' }), 403)
     assert.equal(await hit('POST', '/api/vault', { name: 'a', value: 'b' }), 403)
+    assert.equal(await hit('POST', '/api/vault/import/preview'), 403)
+    assert.equal(await hit('POST', '/api/vault/import?pick=0'), 403)
     assert.equal(await hit('PATCH', '/api/vault/x', { value: 'b' }), 403)
     assert.equal(await hit('DELETE', '/api/vault/x'), 403)
     // E22 tightened the autonomy and terminal-input routes (covered below); PUT of the page back stays open.

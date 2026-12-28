@@ -1,4 +1,4 @@
-import type { CodeSession } from '@boathouse/protocol'
+import type { CodeSession } from '@tabs/protocol'
 import type { ComponentType } from 'react'
 import { clearSession, getSessions, registerSession, updateSession, type DockSession } from '../../lib/dock'
 import { formatElapsed } from '../../lib/elapsed'

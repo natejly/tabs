@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { UsageResetCredits, UsageResetOutcome } from '@boathouse/protocol'
+import type { UsageResetCredits, UsageResetOutcome } from '@tabs/protocol'
 import { callJson, SourceError, type Fetch } from './quota.js'
 
 const API = 'https://api.anthropic.com'

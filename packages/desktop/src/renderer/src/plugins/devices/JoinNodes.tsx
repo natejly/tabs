@@ -1,4 +1,4 @@
-import type { JoinBundle, JoinResult } from '@boathouse/protocol'
+import type { JoinBundle, JoinResult } from '@tabs/protocol'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { errText } from '../../api'
 import { Banner, Button, Dialog, Spinner, useNow } from '../../ui'

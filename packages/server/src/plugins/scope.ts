@@ -1,4 +1,4 @@
-import { CORE_PLUGIN, OWNER_AGENT_TRUST_FIELDS, OWNER_ASSISTANT_KEYS, OWNER_LOOP_KEYS, OWNER_SETTINGS_KEYS } from '@boathouse/protocol'
+import { CORE_PLUGIN, OWNER_AGENT_TRUST_FIELDS, OWNER_ASSISTANT_KEYS, OWNER_LOOP_KEYS, OWNER_SETTINGS_KEYS } from '@tabs/protocol'
 import type { Ctx } from '../ctx.js'
 import { CtxWeakMap, RAW_CTX, rawCtx } from '../rawctx.js'
 import type { PluginManifest } from './types.js'

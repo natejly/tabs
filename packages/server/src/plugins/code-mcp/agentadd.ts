@@ -1,4 +1,4 @@
-import { engineLabel } from '@boathouse/protocol'
+import { engineLabel } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, uid } from '../../util.js'
 import { errResult, type McpResult, type McpTool } from '../claude-plan/mcphost.js'

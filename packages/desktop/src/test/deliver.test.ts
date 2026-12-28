@@ -3,12 +3,13 @@ import { test } from 'node:test'
 import { createDelivered, safeName } from '../main/deliver'
 
 function io(pick: string | undefined = '/Users/o/Downloads/r.pdf') {
-  const log = { writes: [] as [string, number][], revealed: [] as string[], picked: [] as string[] }
+  const log = { writes: [] as [string, number][], fetched: [] as [string, string][], revealed: [] as string[], picked: [] as string[] }
   const files = new Set<string>()
   return {
     log, files,
     io: {
       pickSavePath: async (n: string) => (log.picked.push(n), pick),
+      fetch: async (f: string, from: string) => { log.fetched.push([f, from]); files.add(f) },
       write: async (f: string, d: Buffer) => { log.writes.push([f, d.length]); files.add(f) },
       exists: (f: string) => files.has(f),
       reveal: (f: string) => { log.revealed.push(f) },
@@ -46,4 +47,16 @@ test('reveal: shows the saved copy; otherwise needs data and writes under the ap
   await d.save('k3', 'r.pdf', buf(2))
   assert.equal(await d.reveal('k3', 'r.pdf'), true)
   assert.equal(a.log.revealed.at(-1), '/Users/o/Downloads/r.pdf')
+})
+test('a stored file is handed over as its address and streamed; only an address on the app server counts', async () => {
+  const a = io()
+  const d = createDelivered(a.io)
+  assert.equal(await d.save('k', 'big.mov', { path: '/api/files/1/blob' }), true)
+  assert.equal(await d.reveal('k9', 'big.mov', { path: '/api/files/2/blob' }), true)
+  assert.equal(await d.stage('k8', 'big.mov', { path: '/api/files/3/blob?x=1' }), true)
+  assert.deepEqual(a.log.fetched, [['/Users/o/Downloads/r.pdf', '/api/files/1/blob'], ['/app/Delivered/k9/big.mov', '/api/files/2/blob'], ['/app/Delivered/k8/big.mov', '/api/files/3/blob?x=1']])
+  assert.equal(a.log.writes.length, 0)
+  const asked = a.log.picked.length
+  for (const path of ['https://elsewhere.example/api/x', '//elsewhere.example/api/x', '/etc/passwd', '/api/../secret', '/api\\x', '']) await assert.rejects(d.save('k', 'a', { path }), /No file data/)
+  assert.equal(a.log.picked.length, asked, 'refused before the owner is asked where to save')
 })

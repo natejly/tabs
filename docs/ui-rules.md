@@ -1,6 +1,6 @@
 # UI design rules
 
-Nate's rules for every Boathouse UI change (desktop, iOS, plugins). Reviewers and agent runs should check against these.
+Nate's rules for every Tabs UI change (desktop, iOS, plugins). Reviewers and agent runs should check against these.
 
 ## UI design rules
 
@@ -26,3 +26,6 @@ Nate's rules for every Boathouse UI change (desktop, iOS, plugins). Reviewers an
 - Metrics are tokens in styles.css (`--set-*`): nav 240, content 896, header 48, section title 16/600, row title 14/500, select 160/224, slider 208.
 - Every registry row with a settings key and a known default gets a reset icon while it differs; "Restore defaults" (header, with confirm) resets all of them except Safety. Both go through `defaultsDiff` / `resetPatch` in protocol `settings-registry.ts`.
 - Nav groups live in `lib/nav.ts` `SETTINGS_GROUPS`. Saves are automatic.
+- Each page has one job (`docs/audits/2026-12-27-settings.md`) and is composed in its own file with `<PageSections>` (`pages/blocks.tsx`); `Settings.tsx` is only the shell. Rare rows go under the page's one "More", at the bottom.
+- A setting has one control. Another page that needs it links to it (`navigate('settings:<page>#<row id>')`). `settingsOneControl.test.ts` fails on a second control; its list of exceptions gives the reason for each.
+- A row that moves changes its `section` in the registry and gets a line in `settingsLinks.test.ts`: links to a row follow the registry, so old links keep working.

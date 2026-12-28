@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS, type CodePeer } from '@boathouse/protocol'
+import { SETTINGS_PATHS, type CodePeer } from '@tabs/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { formatRelative } from '../../lib/format'
@@ -32,7 +32,7 @@ export function PeersSettings() {
     try { await peersApi.unlink(p.id); await load(); void startMachines.revalidate() } catch (e) { setErr(errText(e)) }
   }
   return (
-    <Sec title={t('Linked servers')}>
+    <Sec title={t('Linked servers')} setting="coding.linked-servers">
       <p className="hint">{rich('Sessions on a linked computer keep running while this one is closed. On it, run <c>pnpm pair --owner --code-only</c> and enter the code here. Revoke it there under {serving}.', { c: (x) => <code className="mono">{x}</code> }, { serving: SETTINGS_PATHS.devices })}</p>
       {peers?.map((p) => (
         <div key={p.id} className="row gap" data-testid="peer-row">

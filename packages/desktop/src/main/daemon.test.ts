@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mock, test } from 'node:test'
-import type { Backend, CredentialIpcMessage, DaemonServersIpcMessage } from '@boathouse/protocol'
+import type { Backend, CredentialIpcMessage, DaemonServersIpcMessage } from '@tabs/protocol'
 
 // What the app tells the daemon it started, and when. Needs --experimental-test-module-mocks.
 const root = mkdtempSync(join(tmpdir(), 'app-daemon-'))

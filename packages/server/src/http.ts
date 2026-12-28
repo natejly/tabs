@@ -4,8 +4,8 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, CLI_VIA, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, RUN_ON, MODES, OWNER_AGENT_FIELDS, OWNER_ASSISTANT_KEYS, OWNER_LOOP_KEYS, OWNER_SETTINGS_KEYS, REACTION_EMOJI, isCodeScope, ROLE_MAX, SSE_ENC_DELTA, SSE_ENC_PARAM, SSE_HEARTBEAT_MS, SSE_PING, SSE_RESYNC, SURFACES } from '@boathouse/protocol'
-import type { Agent, ViewingRef, AmbitionLevel, Entry, Mode, Surface } from '@boathouse/protocol'
+import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, CLI_VIA, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, RUN_ON, MODES, OWNER_AGENT_FIELDS, OWNER_ASSISTANT_KEYS, OWNER_LOOP_KEYS, MESSAGE_FILES, MESSAGE_IMAGES, OWNER_SETTINGS_KEYS, REACTION_EMOJI, isCodeScope, ROLE_MAX, SSE_ENC_DELTA, SSE_ENC_PARAM, SSE_HEARTBEAT_MS, SSE_PING, SSE_RESYNC, SURFACES } from '@tabs/protocol'
+import type { Agent, ViewingRef, AmbitionLevel, Entry, Mode, Surface } from '@tabs/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
@@ -14,7 +14,7 @@ import { actAs } from './actor.js'
 import { ensureCliToken } from './config.js'
 import { ownerSeen } from './ownerseen.js'
 import { appOwner, relayedAsPhone, browserGuard, cliMayCall, isCli, denyCli, denyNonApp, denyNonOwner, isLoopback, localPort, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
-import { dataRootId } from '@boathouse/protocol/dataroot'
+import { dataRootId } from '@tabs/protocol/dataroot'
 import { buildInfo } from './buildInfo.js'
 import { pluginHealth } from './plugins/pluginhealth.js'
 import type { PluginManifest } from './plugins/types.js'
@@ -27,12 +27,13 @@ import { recentErrors, recordError } from './errors.js'
 import { enqueueSSE, entrySender, SSE_HEADERS } from './events.js'
 import { errMsg, HttpError, uid } from './util.js'
 import { redact } from './redact.js'
-import { isStreamedUploadPath } from './uploads/multipart.js'
+import { isStreamedUpload } from './uploads/multipart.js'
 import { isWildcardTool, unknownTools } from './snapshot.js'
 import { undoCall } from './toolpipeline.js'
 
-/** One JSON request body on /api/*: a prompt with 10 base64 images fits well inside it. */
+/** The largest /api/* body a route may hold in memory (JSON, or raw bytes). Files go through the routes that stream to disk, which have no size limit. */
 const MAX_API_BODY = 64 * 1024 * 1024
+const BODY_TOO_LARGE = 'That is too large to send in one request (over 64 MB). Attach it as a file instead.'
 export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'file://']) // no 'null': sandboxed iframes send it; the packaged file:// renderer sends no Origin at all
 const HALTED_MESSAGE = 'Tabs is stopped. Resume in Settings.'
 
@@ -102,9 +103,9 @@ const sendPrompt = z.object({
   agentId: z.string(),
   messageId: z.string().min(1),
   text: z.string().max(1_000_000),
-  images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(10).optional(),
+  images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(MESSAGE_IMAGES, `Up to ${MESSAGE_IMAGES} pictures can sit in the message itself; attach the rest as files`).optional(),
   viewing: z.object({ kind: z.string().max(20), id: z.string().max(100), version: z.number().int().min(0).optional(), url: z.string().max(2000).optional(), title: z.string().max(300).optional() }).passthrough().optional(), // a plugin's own fields are validated by its `parseViewing` hook
-  attachments: z.array(z.string().min(1)).max(10).optional(),
+  attachments: z.array(z.string().min(1)).max(MESSAGE_FILES, `One message can carry up to ${MESSAGE_FILES} files; send the rest in another message`).optional(),
   mentions: z.array(z.object({ type: z.literal('mention'), id: z.string().min(1).max(100), name: z.string().min(1).max(100) })).max(20).optional(),
   queue: z.boolean().optional(),
   now: z.boolean().optional(),
@@ -123,9 +124,31 @@ function checkAllowTools(ctx: Ctx, agent: Agent | undefined, names: string[] | u
   if (bad.length) throw new HttpError(400, `Unknown tool(s): ${bad.join(', ')}. allowTools takes exact tool names, not wildcards.`)
 }
 
+const appCors = () => cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] })
+const guardBrowsers = async (c: Context, next: () => Promise<void>) => { const no = browserGuard(c, ALLOWED_ORIGINS); if (no) return c.json(no, 403); await next() }
+const cliTokenOf = (ctx: Ctx): string | undefined => { try { return ensureCliToken(ctx.cfg.dataRoot) } catch { return undefined } } // no file, no CLI access: fail closed
+
+/** `?proof=<nonce>`: loopback callers get HMAC(cli token, nonce), which only the server that owns this data root can compute. The `tabs` command checks it before it sends any token. */
+const health = (ctx: Ctx, cliToken: string | undefined) => (c: Context) => {
+  const nonce = c.req.query('proof')
+  const proof = nonce && cliToken && isLoopback(c) && nonce.length <= 200 ? crypto.createHmac('sha256', cliToken).update(`tabs-health:${localPort(c) ?? ''}:${nonce}`).digest('hex') : undefined
+  return c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...buildInfo(), ...pluginHealth(ctx), ...(proof ? { proof } : {}) } : {}) })
+}
+
+/** What a server on hold serves (TABS_HOLD_FILE): whether it is there and how far it got. Everything else, before any sign-in, is "not now". */
+export function createHoldApp(ctx: Ctx): Hono {
+  const app = new Hono()
+  app.use('*', guardBrowsers)
+  app.use('*', appCors())
+  app.get('/health', health(ctx, cliTokenOf(ctx)))
+  app.get('/ready', (c) => c.json({ state: ctx.boot.phase, reasons: [] }, 503))
+  app.all('*', (c) => c.json({ error: 'Tabs is being updated and will be back in a moment.' }, 503, { 'Retry-After': '5' }))
+  return app
+}
+
 export function createApp(ctx: Ctx, token: string): Hono {
   const app = new Hono()
-  const cliToken = (() => { try { return ensureCliToken(ctx.cfg.dataRoot) } catch { return undefined } })() // no file, no CLI access: fail closed
+  const cliToken = cliTokenOf(ctx)
   const authenticate = makeAuthenticate(ctx, token, { scoped: true, ...(cliToken ? { cliToken } : {}) })
 
   app.onError((err, c) => {
@@ -137,14 +160,14 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ error: 'Internal error' }, 500)
   })
 
-  app.use('*', async (c, next) => { const no = browserGuard(c, ALLOWED_ORIGINS); if (no) return c.json(no, 403); await next() })
-  // Every body, whatever its Content-Type (c.req.json() ignores it); multipart uploads stream to disk and are capped in readUpload.
+  app.use('*', guardBrowsers)
+  // Every body, whatever its Content-Type (c.req.json() ignores it); the routes that stream a file to disk check the free space instead.
   // A streaming cap, not Hono's bodyLimit: that buffers a body with no Content-Length whole, which would undo a route's own earlier cap (meetings chunks stop at 5 MB).
   app.use('/api/*', async (c, next) => {
-    // Only the routes that stream with readUpload are exempt; a multipart Content-Type on any other route (which reads c.req.json()) is still capped.
-    if (isStreamedUploadPath(new URL(c.req.url).pathname) && /^multipart\/form-data/i.test(c.req.header('content-type') ?? '')) return next()
+    // Only registered routes are exempt; a multipart Content-Type on any other route (which reads c.req.json()) is still capped. Nothing is read here: the sign-in check below runs before any route touches the body.
+    if (isStreamedUpload(c.req.method, new URL(c.req.url).pathname, c.req.header('content-type'))) return next()
     const len = c.req.header('content-length')
-    if (len && !c.req.header('transfer-encoding')) return Number(len) > MAX_API_BODY ? c.json({ error: 'Request body too large' }, 413) : next()
+    if (len && !c.req.header('transfer-encoding')) return Number(len) > MAX_API_BODY ? c.json({ error: BODY_TOO_LARGE }, 413) : next()
     const raw = c.req.raw.body
     if (!raw) return next()
     const reader = raw.getReader()
@@ -154,7 +177,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
         const { done, value } = await reader.read()
         if (done) return ctl.close()
         size += value.length
-        if (size > MAX_API_BODY) { void reader.cancel().catch(() => {}); return ctl.error(new HttpError(413, 'Request body too large')) }
+        if (size > MAX_API_BODY) { void reader.cancel().catch(() => {}); return ctl.error(new HttpError(413, BODY_TOO_LARGE)) }
         ctl.enqueue(value)
       },
       cancel: (why) => reader.cancel(why),
@@ -162,14 +185,9 @@ export function createApp(ctx: Ctx, token: string): Hono {
     c.req.raw = new Request(c.req.raw, { body, duplex: 'half' } as RequestInit)
     return next()
   })
-  app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
+  app.use('*', appCors())
 
-  // `?proof=<nonce>`: loopback callers get HMAC(cli token, nonce), which only the server that owns this data root can compute. The `tabs` command checks it before it sends any token.
-  app.get('/health', (c) => {
-    const nonce = c.req.query('proof')
-    const proof = nonce && cliToken && isLoopback(c) && nonce.length <= 200 ? crypto.createHmac('sha256', cliToken).update(`tabs-health:${localPort(c) ?? ''}:${nonce}`).digest('hex') : undefined
-    return c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...buildInfo(), ...pluginHealth(ctx), ...(proof ? { proof } : {}) } : {}) })
-  })
+  app.get('/health', health(ctx, cliToken))
   for (const p of ctx.plugins.list()) p.publicRoutes?.(app, ctx) // unauthenticated besides /health; each authenticates itself (pairing code, the /hooks/:id secret)
   app.route('/uc', bridgeRoutes(ctx.bridge, (kind, data) => ctx.audit.log(kind, undefined, data))) // machine-credential auth, not the owner token
 
@@ -251,7 +269,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
         if (since > 0 && replay.truncated) send(SSE_RESYNC, {}) // rows older than the replay cap were dropped: the client must refetch, not trust `since`
         for (const e of replay.entries) sendEntry(e, true)
         while (!stream.aborted) {
-          await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) // env override is for tests only
+          await stream.sleep(Number(process.env.TABS_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) // env override is for tests only
           if (stream.aborted || (principal.kind !== 'owner' || (principal.via && principal.via !== CLI_VIA)) && recheckToken(ctx, presented!) === 'gone') break // revoked: the stream ends within one heartbeat; no sliding, a half-open stream must not keep a lost device's token alive
           if (!stream.aborted) await send.after(() => stream.write(`event: ${SSE_PING}\ndata: {}\n\n`))
         }
@@ -439,7 +457,12 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const { agentId, action } = z.object({ agentId: z.string(), action: z.enum(['now', 'cancel', 'edit', 'remove']) }).parse(await c.req.json())
     const id = c.req.param('messageId')
     const text = ctx.tx.get(id)?.body
-    if (!(await ctx.loop.queued(agentId, id, action))) throw new HttpError(409, action === 'edit' || action === 'remove' ? 'Already sent: the Bot has read that message' : 'That message is no longer waiting')
+    if (!(await ctx.loop.queued(agentId, id, action))) {
+      const now = ctx.tx.get(id), unsent = now?.body.kind === 'user_message' && !!now.body.unsent
+      // Nothing holds it any more (a turn read it, or it is Not sent): Send now has nothing to do and sends nothing twice, and the bubble already says which. Don't send is only refused when the Bot has read it.
+      if (now?.agentId === agentId && (action === 'now' || (action === 'cancel' && unsent))) return c.json({ ok: true, waiting: false })
+      throw new HttpError(409, (action === 'edit' || action === 'remove') && !unsent ? 'Already sent: the Bot has read that message' : 'That message is no longer waiting')
+    }
     return c.json({ ok: true, ...(action === 'edit' && text?.kind === 'user_message' ? { text: text.text } : {}) })
   })
   // A coding-scoped token (pairing scope `code`) reaches only the Claude Code cards: not other Bots' approvals, and not the bulk or rule routes.

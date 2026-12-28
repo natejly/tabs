@@ -1,4 +1,4 @@
-import { hasHiddenTag, parseHiddenTags } from '@boathouse/protocol'
+import { hasHiddenTag, parseHiddenTags } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { sessions } from './store.js'
 

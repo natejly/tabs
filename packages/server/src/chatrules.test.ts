@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Surface } from '@boathouse/protocol'
+import type { Surface } from '@tabs/protocol'
 import { ChatRules, scopeFor } from './chatrules.js'
 
 const sh = (command: string, tool = 'box_shell', surface: Surface = 'box_shell') => scopeFor(tool, { command }, surface)

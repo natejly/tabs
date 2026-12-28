@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { CodeShip } from '@boathouse/protocol'
+import type { CodeShip } from '@tabs/protocol'
 import { classify } from './policy.js'
 import { dangerous } from './perms.js'
 import { execFileSync } from 'node:child_process'

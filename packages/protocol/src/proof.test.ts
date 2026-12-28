@@ -4,7 +4,8 @@ import { cpSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { dataRootId, serverAt, writeServerAt } from './dataroot.js'
+import { dataRootId } from './dataroot.js'
+import { LOCK_NOTE, serverAt, writeLockNote } from './datalock.js'
 import { deviceProof, ownServerProof, provenAddress, smallJson, verifyDevice } from './proof.js'
 
 const hmac = (key: string, text: string) => createHmac('sha256', key).update(text).digest('hex')
@@ -45,7 +46,7 @@ test('ownServerProof: it names this data folder, by any path its server wrote do
     writeFileSync(join(root, 'cli.json'), JSON.stringify({ token: CLI }))
     assert.equal(await ownServerProof(U, root, says(dataRootId(root), CLI)), 'proved')
     assert.equal(await ownServerProof(U, root, says(dataRootId(link), CLI)), 'stranger') // the right key and another folder: a copy
-    writeServerAt(link, 4321)
+    writeLockNote(link, 4321)
     assert.equal(await ownServerProof(U, root, says(dataRootId(link), CLI)), 'proved')
     assert.equal(await ownServerProof(U, link, says(dataRootId(link), CLI)), 'proved')
     assert.equal(await ownServerProof(U, root, says('elsewhere', CLI)), 'stranger')
@@ -62,7 +63,7 @@ test('ownServerProof: it names this data folder, by any path its server wrote do
     for (const id of [dataRootId(root), dataRootId(link)]) assert.equal(await ownServerProof(U, copy, says(id, CLI)), 'stranger') // the copy brought the key and the note along: that is still the original's server
     rmSync(copy, { recursive: true, force: true })
     const path = JSON.stringify(realpathSync(root))
-    for (const text of ['', '{}', `{"port":0,"id":"a","path":${path}}`, `{"port":70000,"id":"a","path":${path}}`, `{"port":4000,"path":${path}}`, '{"port":4000,"id":"a"}', 'null']) { writeFileSync(join(root, 'server-at.json'), text); assert.equal(serverAt(root), undefined, text) }
+    for (const text of ['', '{}', `{"port":0,"id":"a","path":${path}}`, `{"port":70000,"id":"a","path":${path}}`, `{"port":4000,"path":${path}}`, '{"port":4000,"id":"a"}', 'null']) { writeFileSync(join(root, LOCK_NOTE), text); assert.equal(serverAt(root), undefined, text) }
   } finally { rmSync(link); rmSync(root, { recursive: true, force: true }) }
 })
 
