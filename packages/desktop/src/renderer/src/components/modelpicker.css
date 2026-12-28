@@ -30,8 +30,10 @@
 .mp-foot { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); margin: 0; padding: var(--s-2) var(--s-3); border-top: var(--hairline) solid var(--border); color: var(--text-2); font-size: var(--t-13); }
 .mp-foot select { width: auto; }
 
-/* Rows: the full name wraps to two lines (and is the tooltip) instead of cutting at "with a rath..."; the chip uses the same short name. */
-.mp-opt-name { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 18px; overflow-wrap: anywhere; }
+/* Rows: the name comes first and is never cut: a long one wraps between words. What a model lacks goes under it, so nothing beside the name takes its room. */
+.mp-opt-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mp-opt-name { flex: 1; min-width: 0; line-height: 18px; overflow-wrap: break-word; }
+.mp-size { flex: none; min-width: 32px; text-align: right; font-size: var(--t-12); color: var(--text-3); }
 /* "Default" is plain muted text, the same weight as the check mark beside it. */
 .mp-def { flex: none; font-size: var(--t-12); color: var(--text-3); }
 .mp-sec-head { display: flex; align-items: center; gap: var(--s-1); padding: var(--s-2) var(--s-2) var(--s-1); font-size: var(--t-12); font-weight: 500; color: var(--text-3); }

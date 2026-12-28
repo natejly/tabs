@@ -55,7 +55,7 @@ test('message box: one line with +, the text and Send; mode, model and context a
   await expect(c.locator('.mode-chip')).toHaveCount(0)
 })
 
-test('the + menu opens the model picker; a model picked for this chat shows as a chip until it is reset', async ({ page }, info) => {
+test('the + menu opens the model picker; a model picked for this chat shows as a chip, which stays with the Bot\'s own model after a reset', async ({ page }, info) => {
   const c = box(page), plus = c.getByRole('button', { name: 'Attach files, mode and model' })
   await plus.click()
   await page.getByRole('menuitem', { name: /^Model: / }).click()
@@ -69,7 +69,9 @@ test('the + menu opens the model picker; a model picked for this chat shows as a
   await expect(c.locator('.mp-trigger')).toBeVisible()
   await c.locator('.mp-trigger').click()
   await card.getByRole('button', { name: 'Reset to Bot default' }).click()
-  await expect(c.locator('.mp-trigger')).toHaveCount(0)
+  await expect(card).toBeHidden()
+  await expect(c.locator('.mp-trigger')).toBeVisible() // the button just pressed does not vanish: it says what the Bot runs
+  await expect(c.locator('.mp-trigger')).not.toHaveAttribute('data-picked')
 })
 
 test('Details opens on the Bot; settings, computer and past threads are folded, and Bot settings opens its fold', async ({ page }, info) => {

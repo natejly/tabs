@@ -9,6 +9,7 @@ import { swr, type Swr } from '../../swr.js'
 import { forgetProbes } from './caps.js'
 import { onEngineChange } from './clistate.js'
 import { registeredEngines } from './engines.js'
+import { claudeCodingModel } from './claudemodel.js'
 import { engineView, engineViews, isShortList, ownerEnv, TOO_SLOW, type EngineView } from './ownerstart.js'
 import { isServerMachine } from './machines.js'
 import { peerForMachine, relayJson } from './peers.js'
@@ -65,11 +66,19 @@ export function checkStartEngines(ctx: Ctx, force = false): void {
 /** Something that changes the answer happened: serve the old list as stale and refresh now. */
 export function invalidateStartEngines(ctx: Ctx): void { entries.get(ctx)?.cache.invalidate() }
 
+/** A start on Default runs what the owner set before Claude Code's own default (the runner's order), so its row names that one. Read at each ask: it can change without the list changing. */
+function asSet(ctx: Ctx, e: EngineView): EngineView {
+  if (e.id !== 'claude-code') return e
+  const host = ctx.agents.list().find((a) => a.isMain) // the Bot that hosts the owner's sessions
+  const set = (host && claudeCodingModel(ctx, { agentId: host.id })) || config(ctx).model
+  return set ? { ...e, models: e.models.map((m) => (m.id === 'default' ? { ...m, resolved: set } : m)) } : e
+}
+
 export async function startEngines(ctx: Ctx): Promise<StartEnginesRes> {
   const e = entry(ctx)
   checkStartEngines(ctx)
   const r = await e.cache.get()
-  return { engines: r.value, at: r.at, stale: r.stale }
+  return { engines: r.value.map((v) => asSet(ctx, v)), at: r.at, stale: r.stale }
 }
 
 /** Boot and a timer: warm the cache, keep it fresh, and listen for the events above. Returns the stop function. */

@@ -50,7 +50,10 @@ async function claudeStatus(ctx: Ctx, discover = false): Promise<EngineStatus> {
   const ok = await Promise.race([(claudeCli.state?.(ctx) ?? Promise.resolve(false)).catch(() => false), new Promise<false>((r) => setTimeout(() => r(false), probeLimit.ms).unref())]) // a hung `claude auth status` is not signed in, never a stalled list
   return ok ? { ready: true, models: discover ? await discoveredModels(ctx) : known() } : { ready: false, hint: SIGN_IN, models: [] }
 }
-const asModels = (ms: { id: string; label: string }[]): EngineStatus['models'] => { const rest = ms.filter((m) => m.id !== 'default'); return rest.length ? [CLAUDE_MODELS[0]!, ...rest.map((m) => ({ id: m.id, label: m.label }))] : CLAUDE_MODELS }
+const asModels = (ms: { id: string; label: string; resolved?: string }[]): EngineStatus['models'] => {
+  const rest = ms.filter((m) => m.id !== 'default'), res = (m?: { resolved?: string }) => (m?.resolved ? { resolved: m.resolved } : {})
+  return rest.length ? [{ ...CLAUDE_MODELS[0]!, ...res(ms.find((m) => m.id === 'default')) }, ...rest.map((m) => ({ id: m.id, label: m.label, ...res(m) }))] : CLAUDE_MODELS
+}
 /** What the start box was shown: the cached probe's models, else the short list. A start never spawns a probe. */
 export const isShortList = (ms: unknown): boolean => ms === CLAUDE_MODELS
 const known = (): EngineStatus['models'] => { const c = peekProbe(); return c?.models?.length ? [...new Map([...asModels(c.models), ...CLAUDE_MODELS].map((m) => [m.id, m])).values()] : CLAUDE_MODELS }

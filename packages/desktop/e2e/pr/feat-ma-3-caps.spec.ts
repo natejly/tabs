@@ -56,7 +56,7 @@ async function run(page: Page, env: { url: string; token: string }, theme: strin
   const card = page.locator('.mp-card')
   await expect(card).toBeVisible()
   await card.locator('.mp-route', { hasText: /local|this mac/i }).click()
-  await expect(card.getByText('mystery-model')).toBeVisible()
+  await expect(card.getByText('Mystery Model')).toBeVisible()
   await page.waitForTimeout(600)
   await expect(card.locator('.mp-chip').first()).toBeVisible()
   await card.screenshot({ path: shotPath('ma-3', `picker-${theme}-${width}.png`) })

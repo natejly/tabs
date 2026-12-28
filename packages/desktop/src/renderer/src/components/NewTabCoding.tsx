@@ -108,14 +108,14 @@ function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, o
   const uid = useId()
   const needle = q.trim().toLowerCase()
   const every = useMemo(() => modelRows(engines, engine.id), [engines, engine.id])
-  const rows = every.filter((m) => !needle || m.name.toLowerCase().includes(needle))
+  const rows = every.filter((m) => !needle || m.name.toLowerCase().includes(needle) || m.id.toLowerCase().includes(needle))
   const more = engines.some((e) => !e.ready)
   const cur = engine.models.find((m) => m.id === model)
   const toggle = () => { setQ(''); setOpen(!open) }
   const pick = (m: ModelRow) => { onPick(m.engine, m.id); setOpen(false) }
   const isOn = (m: ModelRow) => (m.engine === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: m.engine as CodeEngineId, model: m.id }))
   const act = (m: ModelRow, also: boolean) => (also ? onExtra(m.engine as CodeEngineId, m.id) : pick(m))
-  const name = modelName(engine, cur)
+  const name = modelName(engine, cur, engine.models)
   const label = `${name}${effort ? ` · ${cap(effort)}` : ''}${extras.length ? ` and ${extras.length} more` : ''}`
   return (
     <span className="mp">

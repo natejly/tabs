@@ -7,6 +7,8 @@ import { engineChanged } from './clistate.js'
 import { registerEngine, type EngineStatus } from './engines.js'
 import { FakeQuery, Gate, init } from './fakesdk.js'
 import { probeLimit, setClaudeCliState } from './ownerstart.js'
+import { modelsOf } from './caps.js'
+import { config, saveConfig } from './store.js'
 import { checkStartEngines, startEngines, startEnginesRoutes, watchStartEngines } from './startengines.js'
 
 type Cx = ReturnType<typeof makeCtx>['ctx']
@@ -123,3 +125,22 @@ test('the route is owner only and returns the list with when it was measured', (
   const j = (await (await as('owner').request('/api/claude-code/start-engines')).json()) as { engines: unknown[]; at: number; stale: boolean }
   assert.ok(j.engines.length >= 2 && j.at > 0 && typeof j.stale === 'boolean')
 }))
+
+test('Default names the model a start on it runs: what the owner set for coding goes before Claude Code\'s own, and a change shows at the next ask', () => world(async (ctx) => {
+  const def = async () => (await startEngines(ctx)).engines.find((e) => e.id === 'claude-code')!.models.find((m) => m.id === 'default')?.resolved
+  const own = await def()
+  const n = S.calls
+  saveConfig(ctx, { ...config(ctx), model: 'sonnet' })
+  assert.equal(await def(), 'sonnet')
+  ctx.agents.update(ctx.agents.ensureMain().id, { codingModel: 'fable' }) // the Bot that hosts the owner's sessions
+  assert.equal(await def(), 'fable')
+  ctx.agents.update(ctx.agents.ensureMain().id, { codingModel: '' })
+  saveConfig(ctx, { ...config(ctx), model: undefined })
+  assert.equal(await def(), own)
+  assert.equal(S.calls, n, 'nothing was probed again')
+}))
+
+test('a row keeps the exact model its short name stands for', () => {
+  const m = modelsOf([{ value: 'default', displayName: 'Default (recommended)', resolvedModel: 'claude-opus-5-6' }, { value: 'claude-opus-5-5', displayName: 'Opus 5.5', resolvedModel: 'claude-opus-5-5' }] as never)
+  assert.deepEqual(m?.map((x) => x.resolved), ['claude-opus-5-6', undefined])
+})
