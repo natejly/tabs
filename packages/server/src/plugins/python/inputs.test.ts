@@ -22,6 +22,7 @@ test('inputs are copies of the files as they were checked, and land in the job f
   assert.deepEqual(r, { lines: ['.in/note.txt (from attachment att1)', '.in/note (2).txt (from docs/note.txt)'], bytes: 15 })
   const got = (n: string) => fs.readFileSync(path.join(outDir, '.in', n), 'utf8')
   assert.deepEqual([got('note.txt'), got('note (2).txt')], ['hello', 'from files'])
+  await assert.rejects(stageInputs(c, files, outDir, ['att1', 'docs/note.txt'], 14), /docs\/note.txt is too large to pass in: inputs take at most 14 B together/); fs.rmSync(path.join(outDir, '.in/note (3).txt'))
   fs.writeFileSync(path.join(outDir, '.in/note (2).txt'), 'changed')
   assert.equal(fs.readFileSync(path.join(files, 'docs/note.txt'), 'utf8'), 'from files')
 
