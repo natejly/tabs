@@ -1,9 +1,11 @@
 import type { InboxFix, InboxItem, InboxPublish } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { clean } from '../../inbox.js'
+import { redactSecrets } from '../../redact.js'
 import { NotStarted } from '../claude-code/routinerun.js'
 import { doneEvents, holdOf, setResume } from './hold.js'
-import { listRuns } from './runs.js'
+import { listRuns, type RunRec } from './runs.js'
 import type { Notifier, Stored } from './triggers.js'
 
 /** Why an unattended run did not happen, in the kinds the owner can act on. By-design skips (off, quiet hours, nothing to do, rate limit) never come here. `budget` is historical: a card a spending limit left behind, cleared like the rest. `off` is no failure: errors paused the routine and no other card says so. */
@@ -168,11 +170,13 @@ function leave(ctx: Ctx, routineId: string, why: Why): void {
   stillWaiting(ctx, cur, rest)
 }
 
+/** After the last ` did not run: `: the name before it may hold any words. */
+const reasonIn = (title: string): string => title.split(' did not run: ').at(-1)!
+
 /** Write a shared card again for the routines it still stands for. */
-function stillWaiting(ctx: Ctx, cur: InboxItem, members: Members): void {
+function stillWaiting(ctx: Ctx, cur: InboxItem, members: Members, reason = reasonIn(cur.title)): void {
   const ids = Object.keys(members)
   const names = ids.map((x) => members[x]!.name).join(', ')
-  const reason = cur.title.slice(cur.title.indexOf(': ') + 2)
   ctx.inbox.publish({ ...cur, title: `${ids.length > 1 ? `${ids.length} routines` : names} did not run: ${reason}`, summary: `Still waiting: ${names}.${pausedText(ctx, members)}${ids.some((x) => members[x]!.acted) ? ` ${MAY_HAVE_ACTED}` : ''}` })
 }
 
@@ -224,36 +228,57 @@ export function releaseBudgetHolds(ctx: Ctx): void {
   }
 }
 
+const wentWell = (x: RunRec): boolean => x.status === 'ok' || x.status === 'queued'
+
 /** When this routine last ran well, as far as is on record; 0 when it is not. */
 function lastGood(ctx: Ctx, r: Stored): number {
   const runs = listRuns(ctx, r.id)
-  const good = runs.find((x) => x.status === 'ok' || x.status === 'queued')
+  const good = runs.find(wentWell)
   if (good) return good.endedAt ?? 0
   // The record is short, and a gate script that often says no fills it with skips: the row still knows. Not with any other run on record: a crew's row says `quiet` before its run is over.
   return runs.every((x) => x.status === 'skipped') && (r.lastResult?.outcome === 'quiet' || r.lastResult?.outcome === 'reported') ? r.lastResult.at : 0
 }
 
+/** Does an event of this routine wait with nothing that says so? A card of its own does, and closeStaleRuns puts one up for a run the app cut off. */
+const waitsUnsaid = (ctx: Ctx, r: Stored): boolean => !!holdOf(ctx, r.id)?.events.length && !hasCard(ctx, r.id) && !listRuns(ctx, r.id).some((x) => x.status === 'running')
+
+/** What a shared card says went wrong when no title has it whole. */
+const REASONS: Partial<Record<Why, string>> = { provider: 'the model provider could not be used', unreachable: 'the model could not be reached', plan: 'the Claude plan is out' }
+
 /**
  * Boot, before closeStaleRuns: past fifty cards of one kind of outage, an older version gave every routine a card of its own and remembered only the last
- * one that failed. The start closes all of them but the newest, so that one has to name every routine that is still down.
+ * one that failed. The start closes all of them but the newest, so that one, or a new one when the owner closed it, has to name every routine that is still down.
  */
 export function rejoinShared(ctx: Ctx): void {
   const open = ctx.inbox.list({ includeArchived: true })
   for (const why of SHARED) {
     const cards = open.filter((i) => i.id === id(ALL, why))
-    if (cards.length < 2) continue
-    const members = membersOf(ctx, why)
+    const newest = ctx.inbox.get(id(ALL, why))
+    if (cards.every((c) => c.href === newest?.href)) continue
+    const last = membersOf(ctx, why)
+    const members: Members = newest ? { ...last } : {} // no newest: the owner closed the card of the last one, so that one is dealt with
     const known = Object.keys(members).length
-    for (const r of ctx.scheduler.list() as Stored[]) {
-      if (members[r.id] || !Number(kvGet(ctx.db, countKey(r.id, why)))) continue
+    const routines = (ctx.scheduler.list() as Stored[]).map((r) => ({ r, start: clean(redactSecrets(`${r.name} did not run:`), 120).slice(0, 119) })) // as a title is stored: cleaned, and cut at 120
+    const said = known ? [newest!] : [] // the cards that speak for the members
+    const used = new Set<string>()
+    for (const card of cards) {
       // The card has no routine id: its Bot and its title tell. A crew's card is in the main Bot's chat.
-      const card = cards.find((c) => c.title.startsWith(`${r.name} did not run: `) && (c.agentId === r.agentId || !ctx.agents.get(r.agentId)))
-      if (card && card.createdAt > lastGood(ctx, r)) members[r.id] = { name: r.name, agentId: r.agentId, ...(warns(card) ? { acted: true } : {}) }
+      const named = routines.filter(({ r, start }) => card.title.startsWith(start) && (card.agentId === r.agentId || !ctx.agents.get(r.agentId))).map(({ r }) => r)
+      // Of routines with one name, it is about the one with a run that went wrong closest to it. A run has one card.
+      const run = named.length < 2 ? undefined : named.flatMap((r) => listRuns(ctx, r.id).filter((x) => x.endedAt && !wentWell(x) && !used.has(x.id)).map((x) => ({ r, id: x.id, at: x.endedAt! })))
+        .sort((a, b) => Math.abs(a.at - card.createdAt) - Math.abs(b.at - card.createdAt))[0]
+      if (run) used.add(run.id)
+      const r = named.length < 2 ? named[0] : run?.r
+      if (!r || last[r.id] || members[r.id] || !Number(kvGet(ctx.db, countKey(r.id, why)))) continue
+      if ((run?.at ?? card.createdAt) <= lastGood(ctx, r) && !waitsUnsaid(ctx, r)) continue
+      members[r.id] = { name: r.name, agentId: r.agentId, ...(warns(card) ? { acted: true } : {}) }
+      said.push(card)
     }
     const ids = Object.keys(members)
     if (ids.length === known) continue
     kvSet(ctx.db, countKey(ALL, why), JSON.stringify(members))
-    stillWaiting(ctx, { ...cards[0]!, actions: buttons(ctx, ids, ids.some((x) => members[x]!.acted)) }, members)
+    const whole = said.find((c) => !c.title.endsWith('…'))
+    stillWaiting(ctx, { ...said[0]!, actions: buttons(ctx, ids, ids.some((x) => members[x]!.acted)) }, members, whole ? reasonIn(whole.title) : REASONS[why])
   }
 }
 

@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { NEEDS_UNATTENDED_MODEL, type Routine } from '@tabs/protocol'
 import { ChatGPTError } from '@siwc/local'
 import { ConfigError, NeedsUnattendedModel, isTransient, type ClaudeClient } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { clean } from '../../inbox.js'
 import { createRouter } from '../../providers/router.js'
 import { ProviderError } from '../../providers/wire.js'
 import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
 import { PlanStop, type PlanSource } from '../chatgpt/pay.js'
 import { rig } from '../claude-plan/rig.js'
+import { runWidgetAction } from '../core/widgets.js'
 import { localBaseFor } from '../local/index.js'
 import { clearFailures, flag, MAY_HAVE_ACTED } from './failures.js'
 import { doneEvents, holdOf, keepEvent } from './hold.js'
@@ -674,6 +676,177 @@ test('update: a forgotten routine that may have sent something keeps its warning
     assert.deepEqual([items(ctx).length, card!.summary], [1, `Still waiting: Brief, Check mail. ${MAY_HAVE_ACTED}`])
     assert.deepEqual(card!.actions!.map((a) => a.label), ['Run again'])
   })
+})
+
+type Worn = { ctx: Ctx; pushes: string[]; rs: Routine[]; run: (r: Routine, how: 'good' | 'bad' | Error, event?: string) => Promise<void>; /** A button of the newest open card. */ press: (action: 'run' | 'dismiss') => Promise<void>; /** The update and two starts: the titles of the cards then, and how many pushes it took. */ start: () => Promise<[string[], number]> }
+/** An older version past its fifty shared cards: each outage from here on puts up a card of its own, and only the last routine is remembered. Runs are an hour apart (the test mocks Date). */
+const worn = (t: TestContext, names: (string | object)[], fn: (c: Worn) => Promise<void>) => setup(async ({ ctx, main, r, script, pushes }) => {
+  ctx.triggers.retryMs = 0
+  const rs = names.map((x) => ctx.scheduler.create(main, { prompt: 'x', trigger: { kind: 'webhook' }, ...(typeof x === 'string' ? { name: x } : x) } as never))
+  const update = oldInbox(ctx)
+  for (const [why, reason] of [['unreachable', 'the model could not be reached'], ['provider', 'the model provider is not set up']] as const) {
+    for (let i = 0; i < 50; i++) { flag(ctx, ctx.triggers.notifier, r as never, why, reason, ''); clearFailures(ctx, r.id) }
+  }
+  ctx.scheduler.remove(r.id)
+  assert.equal(items(ctx).length, 0)
+  await fn({
+    ctx, pushes, rs,
+    run: async (x, how, event) => {
+      t.mock.timers.tick(3_600_000) // past the hourly limit on runs
+      script(() => { if (how !== 'good') throw how === 'bad' ? blip() : how; return '' })
+      await ctx.triggers.fireRoutine(x.id, event ? { label: 'webhook', text: event } : undefined)
+    },
+    press: async (action) => {
+      t.mock.timers.tick(1000)
+      script(() => '')
+      await runWidgetAction(ctx, items(ctx)[0]!.href.split('entry=')[1]!, 'act', { action }, { kind: 'owner' })
+      await waitFor(() => rs.every((x) => !ctx.triggers.busy(x.id)))
+    },
+    start: async () => {
+      t.mock.timers.tick(1000)
+      update()
+      const told = pushes.length
+      for (let i = 0; i < 2; i++) await boot(ctx)
+      return [items(ctx).map((i) => i.title), pushes.length - told]
+    },
+  })
+})
+const LONG = 'Summarize every unread message from the project mailing lists and send me the three that need an answer today'
+
+test('update: the shared card that stays says what went wrong, whatever the names on it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const [reached, setUp] = ['the model could not be reached', 'the model provider is not set up']
+  const cases: [names: string[], error: () => Error, reason: string][] = [
+    [['Check mail', 'Brief', 'Watch: GitHub releases'], blip, reached],
+    [['Check: invoices', 'Follow up: call the bank'], blip, reached],
+    [['Why the backup did not run: a report', 'Say why it did not run: twice'], blip, reached],
+    [['Check mail', LONG.slice(0, 90)], blip, reached], // its title is cut in the reason
+    [['Check mail', LONG], blip, reached], // and here before it
+    [[LONG, `${LONG.slice(0, 90)}.`], blip, reached], // no title has it
+    [['Check mail', LONG], () => new ConfigError('no key'), setUp],
+    [[LONG, `${LONG.slice(0, 90)}.`], () => new ConfigError('no key'), 'the model provider could not be used'],
+  ]
+  for (const [names, error, reason] of cases) {
+    await worn(t, names, async ({ ctx, rs, run, start }) => {
+      for (const r of rs) await run(r, error())
+      assert.deepEqual(await start(), [[`${names.length} routines did not run: ${reason}`], 0], names.join())
+      for (const [i, r] of [...rs].reverse().entries()) {
+        await run(r, 'good')
+        const left = names.length - 1 - i
+        assert.deepEqual(items(ctx).map((c) => c.title), left ? [left > 1 ? `${left} routines did not run: ${reason}` : clean(`${names[0]} did not run: ${reason}`, 120)] : [], names.join())
+      }
+    })
+  }
+  const refused = () => new ProviderError('Anthropic', 401, 'no')
+  await worn(t, ['Check mail', 'Brief'], async ({ rs: [mail, brief], run, start }) => {
+    await run(mail!, new ConfigError('no key'))
+    await run(brief!, refused())
+    await run(brief!, 'good')
+    assert.deepEqual(await start(), [[`Check mail did not run: ${setUp}`], 0], 'not what was wrong with a routine that is well again')
+  })
+  await worn(t, ['Brief', LONG.slice(0, 90), LONG], async ({ rs: [brief, a, b], run, start }) => {
+    await run(brief!, new ConfigError('no key'))
+    await run(brief!, 'good')
+    for (const r of [a!, b!]) await run(r, refused())
+    assert.deepEqual(await start(), [['2 routines did not run: the model provider could not be used'], 0], 'nor here')
+  })
+})
+
+test('update: a routine that is down keeps a card when the only one open is not the newest', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const once = { name: 'Call the bank', trigger: { kind: 'once', at: Date.now() + 90 * 86_400_000 } }
+  await worn(t, [once, 'Brief'], async ({ ctx, rs: [bank, brief], run, press, start }) => {
+    await run(bank!, 'bad')
+    await run(brief!, 'bad')
+    await press('run') // Brief is well again: its card, the newest, is closed
+    assert.deepEqual([items(ctx).length, ctx.scheduler.get(bank!.id)!.state], [1, 'done'])
+    assert.deepEqual(await start(), [['Call the bank did not run: the model could not be reached'], 0])
+        await press('run') // the only way to have it
+    assert.deepEqual([items(ctx).length, ctx.scheduler.get(bank!.id)!.lastResult?.outcome], [0, 'quiet'])
+  })
+  await worn(t, ['Check mail', 'Brief'], async ({ ctx, rs: [mail, brief], run, press, start }) => {
+    await run(mail!, 'bad')
+    await run(brief!, 'bad')
+    await run(mail!, 'good')
+    await press('run')
+    assert.equal(items(ctx).length, 1, 'the older version could not close it')
+    assert.deepEqual(await start(), [[], 0], 'both are well')
+  })
+})
+
+test('update: a forgotten routine is found by the name as the card shows it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  // The last three: the title is cut right after, in and before the words that follow the name.
+  for (const name of ['Check  mail', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467} Family mail', `Check with ghp_${'a1'.repeat(18)}`, 'x'.repeat(106), 'x'.repeat(107), 'x'.repeat(130)]) {
+    await worn(t, [name, 'Brief'], async ({ ctx, rs: [odd, brief], run, start }) => {
+      await run(odd!, 'bad')
+      await run(brief!, 'bad')
+      assert.deepEqual(await start(), [['2 routines did not run: the model could not be reached'], 0], name)
+      await run(brief!, 'good')
+      assert.equal(items(ctx).length, 1, name)
+      await run(odd!, 'good')
+      assert.equal(items(ctx).length, 0, name)
+    })
+  }
+})
+
+test('update: an event that still waits stays on the shared card after a later good run, and is not told again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const brief = 'Brief did not run: the model could not be reached'
+  const cases: [string, (c: Worn, mail: Routine) => unknown, string[]][] = [
+    ['another event went well', (c, mail) => c.run(mail, 'good', 'b'), ['2 routines did not run: the model could not be reached']],
+    ['it went well; the one that waits now has a card of its own', async (c, mail) => { await c.run(mail, 'good', 'a'); await c.run(mail, new Error('nope'), 'b') }, ['Check mail did not run: it failed', brief]],
+    ['it went well; the one that waits now was cut off as the app closed', async (c, mail) => { await c.run(mail, 'good', 'a'); keepEvent(c.ctx, mail.id, mail.agentId, { label: 'webhook', text: 'b' }); putRun(c.ctx, mail.id, mail.agentId, { id: 'cut', startedAt: Date.now(), status: 'running' }) }, ['Check mail did not run: the app closed while it ran', brief]],
+  ]
+  for (const [name, since, titles] of cases) {
+    await worn(t, ['Check mail', 'Brief'], async (c) => {
+      const [mail, other] = c.rs as [Routine, Routine]
+      await c.run(mail, 'bad', 'a')
+      await c.run(other, 'bad')
+      await since(c, mail)
+      assert.equal(holdOf(c.ctx, mail.id)?.events.length, 1, name)
+      const [left, told] = await c.start()
+      assert.deepEqual([left.sort(), told], [titles.sort(), titles.some((x) => x.includes('closed')) ? 1 : 0], name)
+      assert.equal(holdOf(c.ctx, mail.id)?.events.length, 1, name)
+    })
+  }
+})
+
+test('update: of two routines with one name, the shared card names the one that is down', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  type Step = (c: Worn, a: Routine, b: Routine) => unknown
+  const other: Step = (c) => c.run(c.rs[2]!, 'bad')
+  const cases: [string, Step[], down: ('a' | 'b' | 'brief')[]][] = [
+    ['it failed last', [(c, a) => c.run(a, 'bad'), (c, _a, b) => c.run(b, 'bad'), (c, a) => c.run(a, 'good'), (c, _a, b) => c.run(b, 'bad')], ['b']],
+    ['another failed after it', [(c, a) => c.run(a, 'bad'), (c, _a, b) => c.run(b, 'bad'), (c, a) => c.run(a, 'good'), (c, _a, b) => c.run(b, 'bad'), (c, _a, b) => c.run(b, 'bad'), other], ['b', 'brief']],
+    ['more often than the record of runs is long', [(c, a) => c.run(a, 'bad'), other, (c, a) => c.run(a, 'good'), async (c, _a, b) => { for (let i = 0; i < 55; i++) await c.run(b, 'bad') }, other], ['b', 'brief']],
+    ['the owner dismissed the card of the other', [(c, a) => c.run(a, 'bad', 'a'), (c) => c.press('dismiss'), (c, _a, b) => c.run(b, 'bad'), other], ['b', 'brief']],
+    ['both are, since the same moment', [async (c, a, b) => { await c.run(a, 'bad'); await c.ctx.triggers.fireRoutine(b.id) }, other], ['a', 'b', 'brief']],
+  ]
+  for (const [name, steps, down] of cases) {
+    await worn(t, ['Check mail', 'Check mail', 'Brief'], async (c) => {
+      const [a, b, brief] = c.rs as [Routine, Routine, Routine]
+      for (const step of steps) await step(c, a, b)
+      await c.start()
+      assert.deepEqual(items(c.ctx).map((i) => i.title), [down.length > 1 ? `${down.length} routines did not run: the model could not be reached` : 'Check mail did not run: the model could not be reached'], name)
+      assert.deepEqual(Object.keys(JSON.parse(kvGet(c.ctx.db, 'routinefail:all:unreachable')!)).sort(), down.map((x) => ({ a, b, brief })[x].id).sort(), name)
+      for (const x of down) await c.run({ a, b, brief }[x], 'good')
+      assert.equal(items(c.ctx).length, 0, name)
+    })
+  }
+})
+
+test('update: a routine whose card the owner dismissed is not named again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  for (const times of [1, 2]) {
+    await worn(t, ['Check mail', 'Brief'], async ({ ctx, rs: [mail, brief], run, press, start }) => {
+      for (let i = 0; i < 2; i++) await run(mail!, 'bad')
+      for (let i = 0; i < times; i++) await run(brief!, 'bad', 'a')
+      await press('dismiss')
+      assert.deepEqual(await start(), [['Check mail did not run: the model could not be reached'], 0])
+      assert.equal(items(ctx)[0]!.summary, 'Still waiting: Check mail.')
+    })
+  }
 })
 
 test('restart: an event that waited behind a run gets its card, unless a card names its routine already', async () => {
