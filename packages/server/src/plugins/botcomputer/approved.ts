@@ -7,7 +7,7 @@ import { real } from '../claude-code/realpath.js'
 import { under } from '../claude-code/secretpaths.js'
 import { inTheWay, isWorkingPath } from './gitfiles.js'
 import { resolveIn } from './home.js'
-import { fold, inRepository, isGitName, paced, partsOf, repositorySearch, SEARCH, topOf } from './nested.js'
+import { andAsk, fold, inRepository, isGitName, MODULE, paced, partsOf, repositorySearch, SEARCH, topOf, Unreadable } from './nested.js'
 import { movesOf, plainSteps, tripsOf, type Move, type Trip } from './plaincommand.js'
 import { pathValues, segments } from './policy.js'
 
@@ -24,10 +24,13 @@ interface Setting { scope: string; key: string; value: string }
 const own = (s: Setting): boolean => s.scope === 'global' || s.scope === 'system'
 /** What the owner set for `key`, given to the setting `as`. */
 const ownersFor = (owner: Setting[], key: string, as = key): [string, string][] => owner.filter((s) => s.key === key).map((s) => [as, s.value])
-/** A folder that git keeps for a submodule in the repository around it, also after the submodule was removed. The first group is that repository. */
-const MODULE = /^(.+?)[\\/]\.git[\\/](?:.+[\\/])?modules[\\/]/i
-/** Git itself cannot read the settings, so it does nothing in that repository. */
-class Unreadable extends Error {}
+/** The error for `what` in the git folder `dir`, which a git command could not read. Unreadable when git itself says that it cannot (128), not when there was too much of it or it took too long. */
+function notRead(e: unknown, home: string, dir: string, what: string): Error {
+  const { code, stderr } = e as { code?: string | number; stderr?: string }, why = `${what} could not be read, so nothing was run.`
+  if (code !== 128) return new Error(why)
+  const lines = (stderr ?? '').split('\n'), says = (lines.find((l) => l.startsWith('fatal: ')) ?? lines[0]!).replace(/^\w+: /, '').replaceAll(`${home}${path.sep}`, '').slice(0, 300)
+  return new Unreadable(`${why} Git says: ${says}. ${andAsk(home, 'Repair that', dir)}`)
+}
 /**
  * Every git setting that counts in `cwd`, or in the repository whose git folder is `gitDir`. Undefined without git, or without the folder.
  * Git is told to work in `home`: it reads nothing when the working folder that the settings name is gone, as after a `git rm` of a submodule.
@@ -36,11 +39,8 @@ async function settingsAt(home: string, cwd: string, env: Env, gitDir?: string):
   const dir = gitDir ?? cwd, name = nameOf(dir)
   let f: string[]
   try { f = (await git([...(gitDir ? [`--git-dir=${gitDir}`] : []), `--work-tree=${home}`, 'config', '--show-scope', '--null', '--list'], cwd, { ...env, LC_ALL: 'C' })).split('\0') } catch (e) {
-    const { code, stderr } = e as { code?: string | number; stderr?: string }, why = `The git settings in ${name} could not be read, so nothing was run.`
-    if (code === 'ENOENT') return undefined
-    if (code !== 128) throw new Error(why)
-    const says = (stderr ?? '').split('\n')[0]!.replace(/^\w+: /, '').replaceAll(`${home}${path.sep}`, '').slice(0, 300)
-    throw new Unreadable(`${why} Git says: ${says}. Repair that${MODULE.test(dir) ? `, or remove the folder ${path.relative(home, dir)} when the submodule is gone,` : ''} and ask again.`)
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw notRead(e, home, dir, `The git settings in ${name}`)
   }
   const all = Array.from({ length: f.length >> 1 }, (_, i): Setting => { const s = f[2 * i + 1]!, n = s.indexOf('\n'); return { scope: f[2 * i]!, key: n < 0 ? s : s.slice(0, n), value: n < 0 ? '' : s.slice(n + 1) } })
   const bad = all.find((s) => !own(s) && refused(s))
@@ -150,7 +150,7 @@ async function checkIndex(home: string, dir: string, trees: string[], named: str
   if (!fs.existsSync(path.join(dir, 'index'))) return
   const list = await git([`--git-dir=${dir}`, `--work-tree=${home}`, 'ls-files', '-s', '-z'], home, { ...env, ...LOOK }, 256).catch((e: Error) => {
     if (NOT_ONE.test(e.message)) return ''
-    throw new Error(`The list of files in the repository ${nameOf(dir)} could not be read, so nothing was run.`)
+    throw notRead(e, home, dir, `The list of files in the repository ${nameOf(dir)}`)
   })
   const refuse = (p: string): never => { throw new Error(`The index of the repository ${nameOf(dir)} names ${p.slice(0, 150) || 'a file without a name'}, which is not in its working folder, so nothing was run. Take it out of the index and ask again.`) }
   const folders = new Set<string>()
@@ -259,16 +259,18 @@ async function checkMoves(home: string, moves: Move[] | undefined, folders: stri
 async function repositorySettings(home: string, at: string[], env: Env, sources: string[], may: { push: boolean; rebase: boolean; goesOn: boolean; roam: boolean; named: string[] | undefined; moves: Move[] | undefined }): Promise<Setting[][]> {
   const search = repositorySearch(home, may.roam, sources), all = new Map<string, Setting[]>(), from = at.map((d) => topOf(home, d)), pace = paced()
   const tops = new Map<string, string>() // tops: the working folder that a repository's own settings name
-  const unread = new Map<string, Unreadable>() // what git keeps for a submodule and cannot read
+  const { unread } = search
+  /** Goes on when git cannot read something in what it keeps for a submodule: only a command that comes to it stops. */
+  const without = (dir: string, e: unknown): void => { if (!(e instanceof Unreadable && MODULE.test(dir))) throw e; unread.set(dir, e) }
   const each = async (dirs: string[], f: (dir: string) => Promise<void>): Promise<void> => { for (let i = 0; i < dirs.length; i += 8) await Promise.all(dirs.slice(i, i + 8).map(f)) }
   const read = async (dir: string): Promise<void> => {
     let settings: Setting[]
-    try { settings = (await settingsAt(home, home, env, dir) ?? []).filter((s) => !own(s)) } catch (e) { if (!(e instanceof Unreadable && MODULE.test(dir))) throw e; unread.set(dir, e); return }
+    try { settings = (await settingsAt(home, home, env, dir) ?? []).filter((s) => !own(s)) } catch (e) { return without(dir, e) }
     const tree = settings.filter((s) => s.key === 'core.worktree').at(-1)?.value
     all.set(dir, settings)
-    const stop = inTheWay(dir, may)
+    const stop = inTheWay(dir, may, (file) => without(dir, new Unreadable(`${path.relative(home, file)} could not be read, so nothing was run. ${andAsk(home, 'Make it readable', dir)}`)))
     if (stop) throw new Error(`The repository ${nameOf(dir)} ${stop}, so nothing was run.`)
-    if (may.roam) await noOtherNames(dir, home, env)
+    if (may.roam) await noOtherNames(dir, home, env).catch((e) => without(dir, e))
     if (!tree) return
     const to = await fs.promises.realpath(path.isAbsolute(tree) ? tree : `${dir}/${tree}`).catch((e: NodeJS.ErrnoException) => {
       if (!['ENOENT', 'ENOTDIR'].includes(e.code ?? '')) throw new Error(`The folder that the repository ${nameOf(dir)} works in could not be checked, so nothing was run.`)
@@ -299,7 +301,8 @@ async function repositorySettings(home: string, at: string[], env: Env, sources:
     if (!crosses() || whole) break
     from.push(home)
   }
-  for (const [dir, e] of unread) if (used(dir) || (may.roam && at.some((d) => under(d, MODULE.exec(dir)![1]!)))) throw e // otherwise nothing leads git there, and it would stop there by itself
+  const stopAtUnread = (): void => { for (const [dir, e] of unread) if (used(dir) || (may.roam && at.some((d) => under(d, MODULE.exec(dir)![1]!)))) throw e } // otherwise nothing leads git there, and it would stop there by itself
+  stopAtUnread()
   const trees = [...new Set([...[...search.trees.values()].flatMap((t) => [...t]), ...tops.values()])], out = [...search.links].filter(([, to]) => !under(to, home)).map(([l]) => l)
   const above = new Set<string>(); if (!may.named) for (const l of out) for (let p = path.dirname(l); under(p, home) && !above.has(p); p = path.dirname(p)) above.add(p)
   const folders = [...new Set([...at, ...trees, ...may.named ?? above])] // where a name in a setting, a note or a `git mv` can start. When that can be any folder: those from which it can go over a link out of the home
@@ -309,7 +312,8 @@ async function repositorySettings(home: string, at: string[], env: Env, sources:
   await checkMoves(home, may.moves?.map((m) => ({ ...m, sure: m.sure && may.named?.length === 0 })), folders, worksIn, may.named && [...trees, ...may.named], search.links, pace)
   const byName = new Map<string, string[]>() // empty when no link leads out of the home: git cannot get out through one then
   if (out.length) for (const l of search.links.keys()) { const n = fold(path.basename(l)), same = byName.get(n); if (same) same.push(l); else byName.set(n, [l]) }
-  await each([...all.keys()], (dir) => checkIndex(home, dir, tops.has(dir) ? [tops.get(dir)!] : [...search.trees.get(dir) ?? []], may.named, byName, env, pace))
+  await each([...all.keys()], (dir) => checkIndex(home, dir, tops.has(dir) ? [tops.get(dir)!] : [...search.trees.get(dir) ?? []], may.named, byName, env, pace).catch((e) => without(dir, e)))
+  stopAtUnread()
   return [...all.values()]
 }
 
@@ -331,7 +335,7 @@ const standsFor = (repository: string, name: string, branch: string): Error => n
 async function noOtherNames(dir: string, home: string, env: Env): Promise<void> {
   const refs = await git([`--git-dir=${dir}`, `--work-tree=${home}`, 'for-each-ref', '--format=%(if)%(symref)%(then)%(refname) %(symref)%(end)'], home, { ...env, LC_ALL: 'C' }).catch((e: Error) => {
     if (NOT_ONE.test(e.message)) return ''
-    throw new Error(`The branches of the repository ${nameOf(dir)} could not be read, so nothing was run.`)
+    throw notRead(e, home, dir, `The branches of the repository ${nameOf(dir)}`)
   })
   for (const l of refs.split('\n')) { const [name, to] = l.split(' '); if (to?.startsWith('refs/heads/')) throw standsFor(dir, name!, to) }
 }

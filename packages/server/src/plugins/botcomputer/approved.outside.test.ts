@@ -79,7 +79,10 @@ test('a link out of the Bot\'s computer can itself be moved', async (t) => {
     'git mv data docs/ && git mv a.txt DOCS/Data/', // one name for some disks
     'git mv -f data near && git mv a.txt near/', 'git mv data docs/ && git mv -f docs/data near; git mv a.txt near/', 'cd in && git mv --force ../data ../near && cd .. && git mv near x && git mv a.txt x/', // a link that was replaced
     'git mv u n; git mv data n; git mv a.txt n/', 'git mv -k u n && git mv data n && git mv a.txt n/', 'git mv docs n && git mv n p && git mv data n/ && git mv a.txt n/', // a folder that is not there after all
+    'git mv data old && git mv docs data', 'git mv data old && git mv a.txt data', 'git mv -v data old && git add -A && git mv docs data', // a name that a link had, also when it is free by then for sure
   ]) { await stopped(s, c, s.mine, /moves a file to .*, which leads to a folder outside the Bot's computer, so/); untouched(d, c) }
+  for (const c of ['git mv data old', 'git mv docs data']) { const r = await s.approve(c, s.mine); assert.equal(r.status, 'done', `${c}: ${r.result}`) } // one at a time
+  assert.ok(fs.existsSync(at('data/a.md'))); untouched(d, 'one at a time'); git(s.mine, 'reset', '-q', '--hard')
   // what has a name now counts, not what gets it later, and a link to a file is replaced
   fs.symlinkSync(path.join(d, 'a.md'), at('one'))
   for (const c of ['git mv docs papers && git mv data docs && git mv a.txt papers/', 'git mv docs papers && git mv data papers/ && git status -s && git mv a.txt papers/', 'git mv data near/ && git mv a.txt near/', 'git mv data near; git mv a.txt near/', 'git mv -f a.txt one', 'git mv one two && git mv -f a.txt two', 'git rm -q in/up && git mv data docs/ && git mv a.txt docs/']) { git(s.mine, 'add', '-A'); const r = await s.approve(c, s.mine); assert.equal(r.status, 'done', `${c}: ${r.result}`); untouched(d, c); git(s.mine, 'reset', '-q', '--hard'); git(s.mine, 'clean', '-qfd'); fs.rmSync(at('one'), { force: true }); fs.symlinkSync(path.join(d, 'a.md'), at('one')) }

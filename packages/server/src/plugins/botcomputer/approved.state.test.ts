@@ -198,3 +198,27 @@ test('what is left of a submodule and cannot be read stops only what can come to
   // settings that git can read and the server cannot are no reason to go on
   fs.writeFileSync(config, `${was}[x]\n\ty = ${'z'.repeat(1000)}\n`.concat(`\ty = ${'z'.repeat(1000)}\n`.repeat(4500))); await stopped(s, 'npm --version', s.app, /The git settings in lib could not be read, so nothing was run/)
 })
+
+test('a damaged or closed file in what is left of a submodule stops only what can come to it, and the message names it', { skip: process.getuid?.() === 0 }, async (t) => {
+  const s = await clones(t), left = path.join(s.mine, '.git/modules/vendor/lib'), at = (p: string): string => path.join(left, p), remove = 'or remove the folder repos/mine/.git/modules/vendor/lib when the submodule is gone, and ask again.'
+  git(s.mine, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', repo(path.join(s.home, 'work/from')), 'vendor/lib'); git(s.mine, 'commit', '-qm', 'lib'); git(left, 'config', '--unset', 'core.worktree'); git(left, 'pack-refs', '--all'); git(left, 'config', 'core.worktree', '../../../../vendor/lib')
+  const says = (r: { result?: string | null }, c: string, ...parts: string[]): void => { for (const p of [...parts, 'so nothing was run', remove]) assert.ok(r.result?.includes(p), `${c}: ${r.result}`) }
+  const damage = (f: string, text: string) => (): (() => void) => { const was = fs.readFileSync(at(f)); fs.writeFileSync(at(f), text); return () => fs.writeFileSync(at(f), was) }
+  const shut = (f: string) => (): (() => void) => { const was = fs.statSync(at(f)).mode; fs.chmodSync(at(f), 0); return () => fs.chmodSync(at(f), was) }
+  // in use: every command that can go anywhere stops
+  let back = damage('packed-refs', 'not one\n')(); let r = await s.approve('npm --version', s.app); assert.equal(r.status, 'failed', r.result); says(r, 'in use', 'The branches of the repository lib could not be read', 'unexpected line in repos/mine/.git/modules/vendor/lib/packed-refs'); back()
+  back = shut('config')(); r = await s.approve('npm --version', s.app); assert.equal(r.status, 'failed', r.result); says(r, 'in use', 'repos/mine/.git/modules/vendor/lib/config'); back()
+  git(s.mine, 'rm', '-q', 'vendor/lib'); git(s.mine, 'commit', '-qm', 'no lib'); fs.mkdirSync(at('branches'), { recursive: true }); fs.writeFileSync(at('branches/x'), '')
+  for (const [make, file] of [[shut('config'), '/config'], [damage('packed-refs', 'not one\n'), '/packed-refs'], [shut('packed-refs'), '/packed-refs'], [damage('index', 'not one'), '/index'], [shut('index'), '/index'], [shut('refs/heads'), '/refs/heads'], [shut('branches/x'), '/branches/x'], [shut('.'), '']] as const) {
+    back = make()
+    for (const [c, cwd] of [['git status -s', s.mine], ['git push origin topic', s.mine], ['npm --version', s.app], ['ls "$HOME"', s.app], ['git status', s.app]] as const) { r = await s.approve(c, cwd); assert.equal(r.status, 'done', `${file}, ${c}: ${r.result}`) }
+    for (const [c, cwd] of [['npm --version', s.mine], ['cd ../mine && npm --version', s.app]] as const) { r = await s.approve(c, cwd); assert.equal(r.status, 'failed', `${file}, ${c}: ${r.result}`); says(r, `${file}, ${c}`, `repos/mine/.git/modules/vendor/lib${file}`) }
+    r = await s.approve(`git --git-dir=${left} log`, s.app); assert.equal(r.status, 'failed', `${file}: ${r.result}`); assert.match(r.result ?? '', /so nothing was run/); back()
+  }
+  r = await s.approve('npm --version', s.mine); assert.equal(r.status, 'done', r.result)
+  // what else is in there is still looked at, and a folder that git can go into although nobody can list it stops every command
+  fs.mkdirSync(at('modules/in'), { recursive: true }); git(at('modules/in'), 'init', '-q', '--bare'); git(at('modules/in'), 'config', 'include.path', 'x'); back = shut('config')(); await stopped(s, 'npm --version', s.app, /The repository in has the git setting include\.path/); back()
+  fs.chmodSync(at('modules/in'), 0o300); r = await s.approve('npm --version', s.app); fs.chmodSync(at('modules/in'), 0o700); assert.equal(r.status, 'failed', r.result); assert.match(r.result ?? '', /^.*repos\/mine\/\.git\/modules\/vendor\/lib\/modules\/in could not be checked for git repositories \(EACCES\), so nothing was run\. Make it readable, or remove the folder repos\/mine\/\.git\/modules\/vendor\/lib\/modules\/in when/)
+  // in the git folder of a repository, a branch in a folder named modules is no submodule
+  fs.rmSync(at('modules'), { recursive: true }); git(s.mine, 'branch', 'modules/x'); fs.chmodSync(path.join(s.mine, '.git/refs/heads/modules/x'), 0); await stopped(s, 'npm --version', s.app, /repos\/mine\/\.git\/refs\/heads\/modules\/x could not be checked for git repositories \(EACCES\), so nothing was run\. Make it readable and ask again\./)
+})
