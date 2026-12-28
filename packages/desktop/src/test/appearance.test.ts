@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ACCENTS, THEMES, contrast, themeById } from '@tabs/protocol'
-import { appearanceVars, blend, contrastVars, glassVars, scopedTheme, systemAccentOn, themeAttrs, themeVars } from '../renderer/src/lib/appearance'
+import { appearanceVars, blend, contrastVars, glassVars, prepaint, scopedTheme, systemAccentOn, themeAttrs, themeVars } from '../renderer/src/lib/appearance'
 import { TABS_BLUE } from '../shared/glassAccent'
 
 const dark = themeById('dark'), light = themeById('light')
@@ -171,4 +171,21 @@ test('scopedTheme: a subtree gets a theme\'s base, id and tokens; empty or a the
   assert.equal(scopedTheme('solarized-light', {})['data-theme'], 'light')
   for (const none of ['', undefined, 'custom-deleted', 'system']) assert.deepEqual(scopedTheme(none, {}), {})
   assert.notEqual(scopedTheme('nord', { contrast: 150 }).style!['--text-2'], p.style!['--text-2']) // the app's contrast setting applies inside too
+})
+
+test('prepaint: a first launch paints the default look and saves nothing; a remembered look is replayed as it was', () => {
+  const g = globalThis as { document?: unknown; localStorage?: unknown }
+  const was = { document: g.document, localStorage: g.localStorage }
+  const boot = (cached: string | null) => {
+    const style = new Map<string, string>(), dataset: Record<string, string> = {}, saves: string[] = []
+    g.document = { documentElement: { dataset, classList: { toggle() {} }, toggleAttribute() {}, style: { setProperty: (k: string, v: string) => void style.set(k, v), removeProperty: (k: string) => void style.delete(k) } } }
+    g.localStorage = { getItem: () => cached, setItem: (k: string) => void saves.push(k) }
+    prepaint()
+    return { id: dataset.themeId, base: dataset.theme, bg: style.get('--bg'), col: style.get('--col-w'), saves }
+  }
+  try {
+    const orchid = themeById('orchid-dark')
+    assert.deepEqual(boot(null), { id: 'orchid-dark', base: 'dark', bg: orchid.t.bg, col: '1200px', saves: [] })
+    assert.deepEqual(boot(JSON.stringify({ attrs: { theme: 'light', id: 'light' }, vars: { '--bg': light.t.bg } })), { id: 'light', base: 'light', bg: light.t.bg, col: undefined, saves: [] })
+  } finally { Object.assign(g, was) }
 })
