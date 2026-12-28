@@ -41,10 +41,13 @@ import { t } from '../../../shared/i18n'
 import { t as tr } from '../../../shared/i18n'
 
 const TAB_LABEL: Record<BotTab, string> = { general: 'General', proactivity: 'Proactivity', memory: 'Memory', routines: 'Routines', computer: 'Computer', context: 'Context' }
-const MOOD_LABEL: Record<Mood, string> = { idle: 'Idle', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Waiting', surprised: 'Surprised', sad: 'Sad', error: 'Error', sleepy: 'Sleepy', done: 'Done', love: 'Love', watching: 'Watching' }
+/** What the hover does (crewmate/noticed.ts) is no state of a Bot, so there is nothing to preview. */
+type PreviewMood = Exclude<Mood, 'notice'>
+const PREVIEW_MOODS = MOOD_IDS.filter((m): m is PreviewMood => m !== 'notice')
+const MOOD_LABEL: Record<PreviewMood, string> = { idle: 'Idle', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Waiting', surprised: 'Surprised', sad: 'Sad', error: 'Error', sleepy: 'Sleepy', done: 'Done', love: 'Love', watching: 'Watching' }
 /** The status word per mood; the preview card reads "Idle · Ready". */
-const MOOD_CALL: Record<Mood, string> = { idle: 'Ready', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Needs you', surprised: 'Surprised', sad: 'Sad', error: 'Something broke', sleepy: 'Paused', done: 'Finished', love: 'Love', watching: 'Watching a task' }
-const moodLine = (m: Mood) => (MOOD_LABEL[m] === MOOD_CALL[m] ? MOOD_CALL[m] : `${MOOD_LABEL[m]} · ${MOOD_CALL[m]}`)
+const MOOD_CALL: Record<PreviewMood, string> = { idle: 'Ready', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Needs you', surprised: 'Surprised', sad: 'Sad', error: 'Something broke', sleepy: 'Paused', done: 'Finished', love: 'Love', watching: 'Watching a task' }
+const moodLine = (m: PreviewMood) => (MOOD_LABEL[m] === MOOD_CALL[m] ? MOOD_CALL[m] : `${MOOD_LABEL[m]} · ${MOOD_CALL[m]}`)
 const MATE_COLOR_IDS = Object.keys(MATE_COLORS) as MateColor[]
 
 const INTERVALS = [30, 60, 120, 240, 480, 720, 1440]
@@ -238,7 +241,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
   const [avBase, setAvBase] = useState<AvatarSpec | null>(existing?.avatar ?? null)
   // A new Bot gets an explicit random Crewmate so the id it is given later cannot change how it looks.
   const [av, setAv] = useState<AvatarSpec | null>(() => existing?.avatar ?? cleanAvatar({ mate: { shape: MATE_SHAPES[Math.floor(Math.random() * MATE_SHAPES.length)], color: MATE_COLOR_IDS[Math.floor(Math.random() * MATE_COLOR_IDS.length)] } }))
-  const [previewMood, setPreviewMood] = useState<Mood>('idle')
+  const [previewMood, setPreviewMood] = useState<PreviewMood>('idle')
   const [badge, setBadge] = useState<BadgeId | 'none' | ''>(existing?.badge ?? '')
 
   if (!ed) return null
@@ -479,7 +482,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
               <div className="ed-group">
                 <div className="ed-label" id="crew-moods-h">{t('Preview a mood')}</div>
                 <div className="crew-row crew-moods" role="group" aria-labelledby="crew-moods-h">
-                  {MOOD_IDS.map((m) => (
+                  {PREVIEW_MOODS.map((m) => (
                     <Tip key={m} label={MOOD_CALL[m]}><button type="button" aria-pressed={previewMood === m} aria-label={MOOD_LABEL[m]} className={previewMood === m ? 'crew-mood on' : 'crew-mood'} onClick={() => setPreviewMood(m)}>
                       <span aria-hidden="true">{MOOD_LABEL[m]}</span>
                     </button></Tip>

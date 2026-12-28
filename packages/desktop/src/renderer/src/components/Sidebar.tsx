@@ -1,5 +1,5 @@
 import { isFileRef } from '../lib/htmlPage'
-import { Pleased, pleases } from './crewmate/pleased'
+import { Noticed, notices } from './crewmate/noticed'
 import { HostPressureNotice } from './HostPressure'
 import { CREW_COLORS, MATE_COLORS, mateFor, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@tabs/protocol'
 import { prefetchChat } from '../lib/chatCache'
@@ -73,12 +73,12 @@ const MAIN_DRAG: NonNullable<TileProps['drag']> = { start() {}, end() {}, over()
 /** Icon tile with a shared tooltip; optionally a drag source and drop target. */
 function Tile({ label, description, tip = label, active, className = '', style, id, list, main, shortcut, caption, onClick, onContextMenu, onHover, children, drag, onFiles }: TileProps) {
   const [fileOver, setFileOver] = useState(false)
-  const [pleased, setPleased] = useState(false)
+  const [noticed, setNoticed] = useState(false)
   const btn = (
       <button
         className={`rail-tile ${className}${caption ? ' captioned' : ''}${active ? ' active' : ''}`} aria-label={label} aria-description={description} aria-current={active ? 'page' : undefined} style={style}
         data-nav-item="" data-id={id} data-list={list} data-drop={drag?.mark} data-main={main ? '' : undefined} data-shortcut={shortcut}
-        onClick={onClick} onContextMenu={onContextMenu} onPointerEnter={(e) => setPleased(pleases(e.pointerType))} onPointerLeave={() => setPleased(false)} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
+        onClick={onClick} onContextMenu={onContextMenu} onPointerEnter={(e) => setNoticed(notices(e.pointerType))} onPointerLeave={() => setNoticed(false)} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
         data-filedrop={fileOver || undefined}
         draggable={!!drag} onDragStart={drag && ((e) => { startDrag(e, id ?? ''); drag.start() })}
         onDragEnd={drag?.end}
@@ -86,7 +86,7 @@ function Tile({ label, description, tip = label, active, className = '', style, 
         onDragLeave={onFiles ? (() => setFileOver(false)) : undefined}
         onDrop={(drag || onFiles) ? ((e) => { setFileOver(false); const fs = Array.from(e.dataTransfer.files); if (onFiles && hasFiles(e.dataTransfer) && fs.length && !hasFolder(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); onFiles(fs) } else drag?.drop(e, e.currentTarget) }) : undefined}
       >
-        <Pleased.Provider value={pleased}>{children}</Pleased.Provider>
+        <Noticed.Provider value={noticed}>{children}</Noticed.Provider>
         {caption && <span className="rail-label truncate" aria-hidden="true">{caption}</span>}
       </button>
   )
