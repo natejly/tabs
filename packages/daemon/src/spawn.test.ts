@@ -191,6 +191,17 @@ test('login shell name resolves on the daemon, never a path from the server', as
   assert.match((await resolveCommand('$SHELL'))!, /^\/.*sh$/)
 })
 
+test('a login shell stuck in its profile does not hold up the answer that a command is not installed', { skip: process.platform === 'win32', timeout: 20_000 }, async (t) => {
+  const { resolveCommand } = await import('./spawn.js'), was = process.env.SHELL, sh = join(cwd, 'stuck-shell'), note = join(cwd, 'stuck-pid')
+  writeFileSync(sh, `#!/bin/sh\ntrap '' TERM\necho $$ > '${note}'\nfor i in $(seq 150); do sleep 0.1; done\n`, { mode: 0o755 }) // as an interactive shell does
+  t.after(() => { if (was === undefined) delete process.env.SHELL; else process.env.SHELL = was })
+  process.env.SHELL = sh
+  const t0 = Date.now()
+  assert.equal(await resolveCommand('definitely-not-installed-xyz'), undefined)
+  assert.ok(Date.now() - t0 < 10_000, 'its limit is 3 s')
+  assert.throws(() => process.kill(Number(readFileSync(note, 'utf8')), 0)) // and it is gone
+})
+
 test('no pty possible: line mode with a visible note, \\r becomes a newline and is echoed', async () => {
   ptyModule.set(null); ptyModule.script = false
   try {
