@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, renameSync, rmSync, statSync, truncateSync } 
 import { StringDecoder } from 'node:string_decoder'
 import { Transform } from 'node:stream'
 import { redact } from '@tabs/protocol/redact'
+import type { Answerer } from '@tabs/protocol/serverproof'
 // Pure helpers (no electron imports) so they can be unit-tested.
 import { CODE_NOTE_KINDS, type CodeNote, type Entry } from '@tabs/protocol'
 import { shownError } from '../renderer/src/lib/visibility'
@@ -218,8 +219,13 @@ export function rotateLogInPlace(file: string, max = 5 * 1024 * 1024): void {
   } catch { /* rotation must not break the child */ }
 }
 
-/** Whether to adopt the server already answering on our port: it must serve the data root we expect. An old server (no id) is adopted with a warning. */
-export function attachDecision(expected: string, served: string | undefined): 'attach' | 'refuse' | 'attach-unverified' {
-  if (served === undefined) return 'attach-unverified'
-  return served === expected ? 'attach' : 'refuse'
+/** What has the app's port when it is not the app's own server. `silent`: it takes connections and answers no HTTP. */
+export type PortHolder = Exclude<Answerer, 'ours' | 'nobody'> | 'silent'
+/** What to tell the owner then. `by`: the program, when the system names it. */
+export function portTaken(port: number, who: PortHolder, by?: { pid: number; name: string }): string {
+  const pid = by ? ` (process ${by.pid})` : ''
+  if (who === 'other-folder') return `Port ${port} is held by another Tabs server using a different data folder. Quit it${pid}, or free the port, then try again.`
+  if (who === 'older') return `An older Tabs server${pid} is still running on port ${port}, and this version of the app does not connect to it. Quit it, or restart this computer, then try again.`
+  if (who === 'unproved') return `The Tabs server on port ${port}${pid} could not show that it belongs to this app, so the app did not connect to it. Quit it, or restart this computer, then try again.`
+  return `Another program${by ? ` (${by.name}, process ${by.pid})` : ''} is using port ${port}, which Tabs needs. Close it, then try again.`
 }

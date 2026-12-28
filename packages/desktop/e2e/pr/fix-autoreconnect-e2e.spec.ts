@@ -5,6 +5,8 @@ import { connect, createServer, type Server, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { dataRootId } from '@tabs/protocol/dataroot'
+import { healthProof, readCliToken } from '@tabs/protocol/serverproof'
 import { isMainUrl } from '../mainWindow'
 import { spawnServer } from '../serverProc'
 import { SHOWN_CHAT } from '../shownChat'
@@ -35,7 +37,7 @@ async function freePort(): Promise<number> {
 type Kind = 'main' | 'renderer' | 'tab' | 'other'
 interface Stream { kind: Kind; path: string; openedAt: number; firstByteAt?: number; closedAt?: number }
 type Mode = 'pass' | 'hold' | 'discard'
-interface Pair { c: Socket; u: Socket; held: { toServer: Buffer[]; toClient: Buffer[] }; stream?: Stream }
+interface Pair { c: Socket; u: Socket; held: { toServer: Buffer[]; toClient: Buffer[] }; stream?: Stream; /** A question to /health that is held. */ answer?: () => void }
 
 /** The fault injector: app -> proxy -> server. `hold` buffers both directions (what a dead path does to TCP: retransmits, nothing lost); `discard` drops bytes while the sockets stay open (a NAT that forgot the flow, after sleep). */
 class Proxy {
@@ -60,6 +62,16 @@ class Proxy {
     const toServer = (b: Buffer) => { if (upReady) u.write(b); else pending.push(b) }
     c.on('data', (b) => {
       const head = b.subarray(0, 300).toString('latin1')
+      // The app takes only a server that proves it is the one on the port asked, and the real one listens on another: the proxy stands in for it here, with the folder's own token.
+      const asked = /^GET \/health\?proof=(\w+) HTTP/.exec(head)
+      if (asked && this.mode !== 'discard') {
+        const answer = () => {
+          const data = join(root, 'data'), body = JSON.stringify({ ok: true, dataRootId: dataRootId(data), proof: healthProof(readCliToken(data)!, c.localPort!, asked[1]!) })
+          c.end(`HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: ${body.length}\r\nconnection: close\r\n\r\n${body}`)
+        }
+        if (this.mode === 'pass') answer(); else pair.answer = answer
+        return
+      }
       const m = /^GET (\S+) HTTP/.exec(head)
       if (m && (m[1]!.startsWith('/events') || m[1]!.includes('/events/stream'))) {
         const path = m[1]!
@@ -80,6 +92,8 @@ class Proxy {
   pass(): void {
     this.mode = 'pass'
     for (const p of this.pairs) {
+      p.answer?.()
+      p.answer = undefined
       for (const b of p.held.toServer.splice(0)) p.u.write(b)
       for (const b of p.held.toClient.splice(0)) { if (p.stream && !p.stream.firstByteAt) p.stream.firstByteAt = Date.now(); p.c.write(b) }
     }

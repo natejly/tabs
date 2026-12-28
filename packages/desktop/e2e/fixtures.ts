@@ -173,7 +173,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
   env: [async ({ size, theme, keys, loopback }, use) => {
     const root = mkdtempSync(join(tmpdir(), 'tabs-e2e-'))
     const port = await freePort()
-    const url = `http://localhost:${port}`
+    const url = `http://127.0.0.1:${port}`
     mkdirSync(root, { recursive: true })
     const fakeScript = join(root, 'fake-script.json')
     writeFakeScript(fakeScript) // the scripted model answers the genui golden prompts with ui_render; any other prompt gets the usual echo
