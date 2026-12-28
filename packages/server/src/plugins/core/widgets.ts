@@ -317,7 +317,7 @@ export async function runWidgetAction(ctx: Ctx, id: string, action: string, rawI
     return ctx.tx.update(id, { ...patch, ...(patch.note === undefined ? { note: undefined } : {}) })! as WidgetEntry
   } catch (err) {
     const note = errMsg(err).slice(0, 200)
-    ctx.tx.update(id, { note })
+    if (!ctx.boot.quiet) ctx.tx.update(id, { note }) // a stopping server's "try again in a minute" would still stand there after the restart
     throw err instanceof HttpError ? err : new HttpError(500, note)
   } finally {
     busy.delete(id)
