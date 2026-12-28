@@ -54,6 +54,12 @@ test('the box is empty for a new server and for one the owner said no to, and th
   }
 })
 
+test('a new server under a .ts.net name gets an empty box too: anyone can publish a host there', async () => {
+  const r = await join1([has(X)], ['https://box.tail1234.ts.net'])
+  assert.equal(r.q.checkboxChecked, false)
+  assert.deepEqual([r.serves, r.noServe], [[false], [true]])
+})
+
 test('a link with both: the empty box is about the new one, and says so', async () => {
   const r = await join1([has(X)], [X, Y])
   assert.equal(r.q.checkboxChecked, false)
