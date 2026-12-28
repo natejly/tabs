@@ -18,8 +18,9 @@ macOS has its own `/usr/bin/tabs` (tab stops). `tabs install` puts `~/.local/bin
 | `tabs .` / `tabs app [dir]` | Approve the folder, open an idle coding session in it, bring the app to it (starts the app on macOS). Uses the `boathouse://code/<bot>/<session>` link. |
 | `tabs serve [--port] [--tailscale] [--pair]` | Run the server here, without the app. Refuses a second server on the same data folder. |
 | `tabs up` | Start a background server if none runs, open it to your tailnet, print a pairing code. |
-| `tabs status` | Server, who can reach it, running work, daemon. |
+| `tabs status` | Server, who can reach it, whether your computers pair by themselves and which did, running work, daemon. |
 | `tabs pair [--owner]` | One-time code and join link for another computer. Needs approval in the app; `tabs pair approve\|deny <number>` does it from a terminal (owner token). |
+| `tabs pair auto [on\|off]` | Whether your other computers on this Tailscale account pair with this server by themselves (they can then run commands on it). It also lists the computers that did, by their Tailscale name. `tabs up` and `tabs serve --tailscale` say it when they open the server, and only then does it let them in. `on` and `off` need the owner token (`TABS_TOKEN`). A server that an older version or a script opened lets none in until you choose. |
 | `tabs thread start <dir> [prompt\|-]` | `--worktree`, `--title`, `--engine`, `--model`, `--effort`, `--mode`, `--option k=v`, `--bot`, `--machine`, `--wait`. |
 | `tabs thread send <id> <msg\|-> [--wait] [--fresh]` | `--fresh` starts a new agent conversation in the same session. A waiting question is answered instead of queuing a turn. Exit 0 ok, 1 failed or stopped, 2 waiting for you. |
 | `tabs thread show / list / configure / stop` | `show --json` also lists each sent message and who sent it. |

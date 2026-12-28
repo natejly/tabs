@@ -587,7 +587,9 @@ final class AppState {
         for n in nodes {
             do {
                 let r = try await TabsAPI.pairComplete(baseURL: n.url, code: n.code, label: UIDevice.current.name)
-                paired.append(Credentials(url: n.url, token: r.deviceToken, lastRefreshed: Date(), expiresAt: r.expiresAt.map { Date(timeIntervalSince1970: $0 / 1000) }))
+                var c = Credentials(url: n.url, token: r.deviceToken, lastRefreshed: Date(), expiresAt: r.expiresAt.map { Date(timeIntervalSince1970: $0 / 1000) })
+                if let prior = saved.servers.first(where: { $0.url == n.url }) { c.alias = prior.alias; c.instanceName = prior.instanceName; c.serverId = prior.serverId; c.alternates = prior.alternates; c.main = prior.main; c.meshOrigin = prior.meshOrigin } // scanned again: keep what the owner named it
+                paired.append(c)
                 outcomes.append(JoinOutcome(name: n.name, error: nil))
             } catch { outcomes.append(JoinOutcome(name: n.name, error: Visibility.errorText(error.localizedDescription))) }
         }

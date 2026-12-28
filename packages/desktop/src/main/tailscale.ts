@@ -2,6 +2,8 @@ import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { isTailnetBindHost, isTailnetIpv4, type TailnetComputer, type TailscaleStatus } from '@tabs/protocol'
+import { isTailnetName } from '@tabs/protocol/access'
+import { smallJson } from '@tabs/protocol/proof'
 
 export const TAILSCALE_APP = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
 const CLIS = ['/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale']
@@ -60,14 +62,16 @@ export function parseStatus(statusJson: unknown, serveJson: unknown, p = port())
   const selfDnsName = typeof dns === 'string' && dns ? dns.replace(/\.$/, '') : undefined
   const serve = rec(serveJson)
   const funnel = Object.values(rec(serve.AllowFunnel)).some((v) => v === true)
-  const proxied = Object.values(rec(serve.Web)).some((w) =>
-    Object.values(rec(rec(w).Handlers)).some((h) => {
-      const proxy = rec(h).Proxy
-      return typeof proxy === 'string' && new RegExp(`:${p}(/|$)`).test(proxy)
-    }))
+  // The https `host:port` whose whole site is this server: another app may be on 443 with this one beside it, or under this computer's new name, and a code must not go to that app.
+  const at = Object.entries(rec(serve.Web)).flatMap(([key, w]) => {
+    const [, host, on = '443'] = /^(.*?)(?::(\d+))?$/.exec(key)!
+    if (host!.toLowerCase() !== selfDnsName?.toLowerCase() || (serve.TCP ? rec(rec(serve.TCP)[on]).HTTPS !== true : on !== '443')) return []
+    const proxy = rec(rec(rec(w).Handlers)['/']).Proxy
+    return typeof proxy === 'string' && new RegExp(`^(https?(\\+insecure)?://)?(localhost|127\\.0\\.0\\.1|\\[::1\\]):${p}/?$`).test(proxy) ? [on] : []
+  }).sort((a, b) => Number(b === '443') - Number(a === '443'))[0]
   const out: TailscaleStatus = { installed: true, connected, funnel }
   if (selfDnsName) out.selfDnsName = selfDnsName
-  if (proxied && selfDnsName) out.serveUrl = `https://${selfDnsName}`
+  if (at && selfDnsName) out.serveUrl = `https://${selfDnsName}${at === '443' ? '' : `:${at}`}`
   return out
 }
 
@@ -85,40 +89,58 @@ export async function status(exec: Run = run, cli = findCli()): Promise<Tailscal
   return parseStatus(st, sv)
 }
 
-export interface Peer { name: string; os: string; online: boolean; ip: string; dns?: string }
+export interface Peer { name: string; os: string; online: boolean; ip: string; dns?: string; /** It, or this computer, has a tag instead of an owner: they pair with a code only. */ tagged?: true }
 const COMPUTER_OS = new Set(['macOS', 'linux', 'windows'])
 
 /** Pure: the owner's other computers in `status --json`. Phones, and machines other people shared in, are left out; a tagged machine (a server) has no user and stays. */
 export function parsePeers(statusJson: unknown): Peer[] {
   const s = rec(statusJson)
   if (s.BackendState !== 'Running') return []
-  const me = rec(s.Self).UserID
+  const { UserID: me, Tags: own } = rec(s.Self), hasTags = (t: unknown) => Array.isArray(t) && t.length > 0
   const out: Peer[] = []
   for (const v of Object.values(rec(s.Peer))) {
     const p = rec(v)
     const ip = (Array.isArray(p.TailscaleIPs) ? p.TailscaleIPs : []).find((x): x is string => typeof x === 'string' && isTailnetIpv4(x))
-    const tagged = Array.isArray(p.Tags) && p.Tags.length > 0
+    const tagged = hasTags(p.Tags)
     if (!ip || typeof p.OS !== 'string' || !COMPUTER_OS.has(p.OS) || p.ShareeNode === true || (!tagged && (me === undefined || p.UserID !== me))) continue
     const dns = typeof p.DNSName === 'string' && p.DNSName ? p.DNSName.replace(/\.$/, '') : undefined
-    out.push({ name: dns?.split('.')[0] || String(p.HostName || ip), os: p.OS, online: p.Online === true, ip, ...(dns ? { dns } : {}) })
+    out.push({ name: dns?.split('.')[0] || String(p.HostName || ip), os: p.OS, online: p.Online === true, ip, ...(dns ? { dns } : {}), ...(tagged || hasTags(own) ? { tagged: true as const } : {}) })
   }
   return out
+}
+
+/** Pure: the tailnet number `status --json` lists for a MagicDNS name. */
+export function parseIpOf(statusJson: unknown, name: string): string | undefined {
+  const s = rec(statusJson)
+  if (s.BackendState !== 'Running') return undefined
+  const hit = Object.values(rec(s.Peer)).map(rec).find((p) => typeof p.DNSName === 'string' && p.DNSName.replace(/\.$/, '').toLowerCase() === name.toLowerCase())
+  return (Array.isArray(hit?.TailscaleIPs) ? hit.TailscaleIPs : []).find((x): x is string => typeof x === 'string' && isTailnetIpv4(x))
+}
+/** The tailnet number of a MagicDNS name, from this computer's Tailscale (not DNS). */
+export async function ipOf(name: string, exec: Run = run, cli = findCli()): Promise<string | undefined> {
+  if (!cli) return undefined
+  try { return parseIpOf(JSON.parse(await exec(cli, ['status', '--json'])), name) } catch { return undefined }
 }
 
 const answers = async (url: string): Promise<boolean> => {
   try {
     const r = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2500), redirect: 'error' })
-    return r.ok && rec(await r.json()).ok === true
+    return r.ok && rec(await smallJson(r)).ok === true
   } catch { return false }
 }
 
-/** Does the server at this tailnet address pair the owner's computers without a code? */
-const pairsAlone = async (url: string): Promise<boolean> => {
-  try { return rec(await (await fetch(`${url}/pair/tailnet`, { signal: AbortSignal.timeout(2500), redirect: 'error' })).json()).on === true } catch { return false }
+/** Does the server at this tailnet address pair the owner's computers without a code, and which computer is it? */
+type Alone = { machineId?: string } | false
+const pairsAlone = async (url: string): Promise<Alone> => {
+  try {
+    const j = rec(await smallJson(await fetch(`${url}/pair/tailnet`, { signal: AbortSignal.timeout(2500), redirect: 'error' })))
+    return j.on === true && (typeof j.machineId === 'string' && /^\S{1,200}$/.test(j.machineId) && !isTailnetName(j.machineId) ? { machineId: j.machineId } : {})
+  } catch { return false }
 }
 
-/** The owner's other computers, ones with a Tabs that answers first. Only /health is asked, and no token is sent. `known`: the servers already in the list, with their addresses. */
-export async function computers(known: readonly { id: string; urls: readonly string[] }[] = [], d: { run?: Run; cli?: string; answers?: (url: string) => Promise<boolean>; auto?: (url: string) => Promise<boolean> } = {}): Promise<TailnetComputer[]> {
+const hostIn = (url: string): string => { try { return new URL(url).hostname.toLowerCase() } catch { return '' } }
+/** The owner's other computers, ones with a Tabs that answers first. No token is sent. `known`: the servers already in the list, with their addresses. `removed`: the ones that are not to be paired again by themselves, each by its names (backends.ts namesOf). `self`: this computer's machine id. */
+export async function computers(known: readonly { id: string; urls: readonly string[]; machineId?: string }[] = [], d: { run?: Run; cli?: string; answers?: (url: string) => Promise<boolean>; auto?: (url: string) => Promise<Alone>; removed?: readonly (readonly string[])[]; self?: string } = {}): Promise<TailnetComputer[]> {
   const cli = d.cli ?? findCli()
   if (!cli) return []
   let peers: Peer[]
@@ -128,10 +150,16 @@ export async function computers(known: readonly { id: string; urls: readonly str
     const urls = [...(p.dns ? [`https://${p.dns}`] : []), `http://${p.ip}:4000`] // `tailscale serve`, then the listener "Let other computers use this server" opens
     const ok = p.online ? await Promise.all(urls.map(ask)) : []
     const direct = urls.at(-1)!
-    const auto = !!ok.at(-1) && await (d.auto ?? pairsAlone)(direct) // only the direct address: behind `tailscale serve` the server cannot see whose computer asks
+    const auto = !!ok.at(-1) && !p.tagged && await (d.auto ?? pairsAlone)(direct), machineId = auto ? auto.machineId : undefined // only the direct address: behind `tailscale serve` the server cannot see whose computer asks
     const url = auto ? direct : urls.find((_, i) => ok[i])
-    const mine = known.find((k) => k.urls.some((u) => urls.includes(u)))
-    return { name: p.name, os: p.os, online: p.online, ...(url ? { url } : {}), ...(mine ? { paired: true, backendId: mine.id } : {}), ...(auto ? { auto } : {}) }
+    const its = urls.map((u) => u.toLowerCase()), is = (u: string) => its.includes(u.replace(/\/+$/, '').toLowerCase())
+    const other = (k: (typeof known)[number]) => !!machineId && !!k.machineId && k.machineId !== machineId // an address moves to another computer: one that an entry only had besides its own says nothing about who has it now
+    const here = known.find((k) => k.urls.some((u, i) => is(u) && (i === 0 || !other(k))))
+    // A machine id moves with the data folder, so a copy has it too. A server in the list that has another of these computers' addresses is on that one, also while it is off or restarting: this one only has its id.
+    const holder = (k: (typeof known)[number]) => peers.find((o) => o !== p && k.urls.some((u) => [o.ip, o.dns?.toLowerCase()].includes(hostIn(u))))
+    const same = known.filter((k) => machineId && k.machineId === machineId), mine = here ?? same.find((k) => !holder(k)), twin = here || !machineId ? undefined : machineId === d.self ? '' : mine ? undefined : same.map(holder)[0]?.name
+    const names = [p.ip, p.dns?.toLowerCase(), machineId].filter((n): n is string => !!n), removed = !mine && d.removed?.some((r) => names.some((n) => r.includes(n)))
+    return { name: p.name, os: p.os, online: p.online, names, ...(url ? { url } : {}), ...(mine ? { paired: true, backendId: mine.id, ...(here ? {} : { moved: true }) } : {}), ...(auto ? { auto: true, ...auto } : {}), ...(removed ? { removed } : {}), ...(twin === undefined ? {} : { twin }) }
   }))
   const rank = (c: TailnetComputer) => (c.url ? 0 : c.online ? 1 : 2)
   return list.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
@@ -159,12 +187,14 @@ function runServe(cli: string, args: string[], d: ServeDeps): Promise<{ code: nu
   })
 }
 
-/** `tailscale serve --https=443 off`: for a computer that turned phone access on before Tabs listened on the tailnet itself. */
+/** `tailscale serve --https=<port> --set-path=/ off`: for a computer that turned phone access on before Tabs listened on the tailnet itself. The port this server is on, as another app may have 443, and only its path: without one every app on that port goes. */
 export async function unserve(p = port(), d: ServeDeps = {}): Promise<TailscaleStatus> {
   const cli = d.cli ?? findCli()
   if (!cli) throw new Error('Tailscale is not installed')
-  const r = await runServe(cli, ['serve', '--https=443', 'off'], d)
+  const before = await status(d.run, cli)
+  if (!before.serveUrl) return before
+  const r = await runServe(cli, ['serve', `--https=${new URL(before.serveUrl).port || '443'}`, '--set-path=/', 'off'], d)
   const st = await status(d.run, cli)
-  if (r.code !== 0 && st.serveUrl) throw new Error(clean(r.out) || `tailscale serve exited with code ${r.code}`)
+  if (st.serveUrl) throw new Error(clean(r.out) || `tailscale serve exited with code ${r.code}`)
   return st
 }

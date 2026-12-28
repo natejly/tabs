@@ -1401,21 +1401,21 @@ export type PairGrant = 'device' | 'owner'
 /** One server in a join link: where it is and its one-time pairing code. */
 export interface JoinNode { name: string; url: string; code: string }
 /** "Add a phone" on the desktop: the link for the QR, and which nodes made it in (or why not). */
-export interface JoinBundle { link: string; expiresAt: number; included: Array<{ name: string; url: string }>; skipped: Array<{ name: string; reason: string }> }
+export interface JoinBundle { link: string; expiresAt: number; included: Array<{ name: string; url: string }>; skipped: Array<{ name: string; reason: string }>; /** Every included server can be asked whether a phone paired. False: say nothing about whether one did. */ watched?: boolean }
 /** Result of redeeming a join link here, one row per node. */
-/** The local server as other computers see it. `on`: listening on the tailnet at `address`. */
-export interface LocalServing { state: 'no-tailscale' | 'no-address' | 'server-down' | 'off' | 'restart' | 'on'; ip?: string; address?: string; reachable?: boolean; /** The owner's computers on the same Tailscale account pair without a code. Absent: a server without the switch. */ autoPair?: boolean }
+/** The local server as other computers see it. `on`: listening on the tailnet at `address`. `taken`: another program on this computer has that address. */
+export interface LocalServing { state: 'no-tailscale' | 'no-address' | 'server-down' | 'off' | 'restart' | 'taken' | 'on'; ip?: string; address?: string; reachable?: boolean; /** The owner's computers on the same Tailscale account pair without a code. Absent: a server without the switch. */ autoPair?: boolean }
 /** A one-time code for another computer's daemon (`tabs-daemon join`); `command` is ready to paste. */
 export interface ComputerCode { address: string; code: string; expiresAt: number; command: string; /** boathouse://join link for the Tabs app on the other computer (click it, or paste it in Settings > Serving > Pair another computer). */ link: string }
 /** A computer paired with the local server, as the Add a computer dialog watches for it to appear and connect. */
 export interface LocalComputer { id: string; label: string; online: boolean }
-export interface JoinResult { name: string; url: string; ok: boolean; error?: string }
+export interface JoinResult { name: string; url: string; ok: boolean; /** With `ok`: they were paired already with no code, stay so, and this is why the code changed nothing. */ error?: string; /** Joined: its id in this computer's server list. */ backendId?: string; /** Joined: whether the owner let it run commands and use files on this computer. */ serves?: boolean }
 /** `grant` defaults to `device`; `secrets` (default false) also lets the paired computer receive saved secrets. */
 /** What a paired device's token may reach: `code` = coding sessions, their approvals and folder pickers only (plugins declare the paths). `runner` = an account that only runs coding sessions for this server: its daemon can connect, and the token opens nothing else. */
 export type PairScope = 'code' | 'mesh' | 'chat' | 'files' | 'settings' | 'runner'
 /** What each pairing scope reaches, as Settings > Serving words it. */
 export const PAIR_SCOPE_LABELS: Record<PairScope, string> = { code: 'Coding sessions', mesh: 'Server link', chat: 'Bot chats', files: 'Files and library', settings: 'Settings', runner: 'Nothing, it only runs coding sessions' }
-export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Limits the redeemed token to one area of the server. Absent = everything its grant allows. */ scope?: PairScope; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string; /** The code may pair an iPhone. Only a code minted so can: the redeemer's own `platform` claim never grants phone powers. */ phone?: boolean }
+export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Limits the redeemed token to one area of the server. Absent = everything its grant allows. */ scope?: PairScope; /** Names of the computer the app hands this code to by itself: it ends with that one's access. */ to?: string[]; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string; /** The code may pair an iPhone. Only a code minted so can: the redeemer's own `platform` claim never grants phone powers. */ phone?: boolean }
 export interface PairStartResponse { code: string; url: string; expiresAt: number; grant: PairGrant; secrets: boolean; /** Set when the code was minted from the `tabs` command line: it works only after the owner approves it in the app. */ pendingApproval?: boolean; /** Names that approval request (never the code). */ requestId?: string; /** Three digits shown in the app's approval dialog too; they are not part of the code. */ tag?: string }
 /** The `via` of the principal behind the `tabs` command's own token: an owner who cannot approve cards, change trust settings, or mint a working pairing code. */
 export const CLI_VIA = 'cli'
@@ -1437,12 +1437,12 @@ export interface MeshJoinResponse { serverId: string; servers: MeshJoinResult[] 
 export interface DeviceRefreshResponse { deviceId: string; deviceToken: string; expiresAt: number }
 export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean }
 /** Another of the owner's computers on the tailnet. `url`: where its Tabs answered; without one it is offline, or its Tabs is not open to other computers. */
-export interface TailnetComputer { name: string; os: string; online: boolean; url?: string; /** Its address is already in this computer's server list. */ paired?: boolean; /** It pairs the owner's own computers without a code (its Serving switch is on). */ auto?: boolean; /** The paired server's id in this computer's list. */ backendId?: string; /** It is paired with this computer's server too, so each can use the other. */ both?: boolean }
+export interface TailnetComputer { name: string; os: string; online: boolean; url?: string; /** Its address is already in this computer's server list. */ paired?: boolean; /** It pairs the owner's own computers without a code (its Serving switch is on). */ auto?: boolean; /** Which computer that one says it is. */ machineId?: string; /** The owner removed it here, or it removed this one: only a code pairs them again. */ removed?: boolean; /** Pairing by itself: `soon` (for a paired one: the other direction), or `closed` while this computer's own server is not open to it, `down` while that one does not answer, so nobody can say whether a paired one uses it. */ alone?: 'soon' | 'closed' | 'down'; /** Why it said no when this computer last asked by itself. */ said?: string; /** The paired server's id in this computer's list. */ backendId?: string; /** It is paired with this computer's server too, so each can use the other. */ both?: boolean; /** Not in this computer's list, but it can still use this one's server: its device id there. */ inside?: string; /** Every name that tells which computer it is: Tailscale address, DNS name, machine id. */ names?: string[]; /** In the list by its id, at another address than this one. */ moved?: boolean; /** Not in the list, but it has the same machine id as this other computer, which is, or as this computer itself (''): its Tabs data is a copy, or it claims to be that one. Only a press pairs it. */ twin?: string }
 /** A paired computer offering its own server, so the pairing works both ways. `ask`: the owner answers in the app first. */
 export interface PairBackOffer { id: string; url: string; code: string; name: string; machineId: string; ask: boolean }
-/** What came of setting up the other direction. `asked`: a question waits on that computer. `waiting`: its app has not answered. `off`: this computer's server is not open to others. `old`: that Tabs is too old. `limited`: paired without full control. */
-export type PairBack = 'both' | 'asked' | 'waiting' | 'off' | 'old' | 'limited' | 'failed'
-/** `GET`/`PUT /api/bind`. `hosts` is what is actually listening; `tailnetIp` is the saved or live tailnet address. */
+/** What came of setting up the other direction. `asked`: a question waits on that computer. `waiting`: its app has not answered. `off`: this computer's server is not open to others. `old`: that Tabs is too old. `limited`: paired without full control. `same`: another computer with the same machine id uses this one already, and a server takes one per id. `ended`: it does not take this computer's sign-in any more. */
+export type PairBack = 'both' | 'asked' | 'waiting' | 'off' | 'old' | 'limited' | 'same' | 'ended' | 'failed'
+/** `GET`/`PUT /api/bind`. `hosts` is what is actually listening; `tailnetIp` is the saved or live tailnet address. `taken`: another program on this computer holds that address. `autoPair`: whether the owner's other computers pair with this server by themselves (`wait`: not until the owner was told). `cameIn`: those that did, by Tailscale's name (`gone`: its access has ended). `PUT` takes `{ host, told? }`; `told: true` only from a caller that just told the owner what opening it lets in. */
 /** What Settings > About shows about the `tabs` launcher. */
 export type UpdateChannel = 'stable' | 'nightly'
 export const UPDATE_CHANNELS: readonly UpdateChannel[] = ['stable', 'nightly']
@@ -1469,7 +1469,7 @@ export interface DesktopUpdateStatus {
   how?: string
 }
 export interface CliCommandStatus { /** This build has the command inside it. */ available: boolean; /** The launcher runs on the system's Node, and none is on PATH. */ needsNode: boolean; installed: boolean; current: boolean; path: string; onPath: boolean; shadowedBy?: string; foreign?: boolean }
-export interface BindStatus { hosts: string[]; tailnetIp?: string; restartRequired?: boolean }
+export interface BindStatus { hosts: string[]; tailnetIp?: string; restartRequired?: boolean; taken?: boolean; autoPair?: 'on' | 'off' | 'wait'; cameIn?: { name: string; gone?: true }[] }
 
 /** IPv4 inside 100.64.0.0/10. A leading `::ffff:` (the socket form of a mapped address) counts. */
 export function isTailnetIpv4(addr: string): boolean {
@@ -2292,6 +2292,10 @@ export interface LocalSettings {
   remoteServer?: ServerConnection | null
   /** Desktop only: every server this computer is paired to, the Mac's own local server first. Tokens live here and never reach the renderer. */
   backends?: Backend[]
+  /** Desktop only: computers the owner took off `backends`, or that removed this one, each by every name it had (machine id, hosts). Nothing pairs with them by itself; pairing by hand clears it. */
+  removedComputers?: string[][]
+  /** Servers taken off the list whose computer's access here is still to end: this computer's own server did not answer then. */
+  endLater?: { url: string; routes?: string[]; machineId?: string; name?: string; /** It matched none of the sign-ins there were then (device ids), and the owner was told. One made since is not its old access. */ among?: string[] }[]
   /** Desktop only: the backend the next launch uses. */
   activeBackendId?: string
   /** Desktop only: the quick-entry global shortcut (absent = default). */
@@ -2442,12 +2446,12 @@ export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'writ
 /** `standalone`: a headless daemon (no desktop app supervising it) that reads daemon-servers.json. The desktop never runs a second daemon beside a live one. */
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number; standalone?: boolean }
 export interface LocalExecSupervisorState { pid: number; at: number }
-/** One server a daemon serves, with the credential minted for it (never the device token behind it). */
-export interface DaemonServer { url: string; credential: string }
-/** Desktop -> supervised daemon at start. `servers` (the whole mesh) wins over `credential` (the single active server) when present. */
-export interface CredentialIpcMessage { type: 'boathouse-local-exec-credential'; credential: string; machineId: string; servers?: DaemonServer[] }
-/** Desktop -> daemon later: the full list changed (a server added, removed, or a credential re-minted). */
-export interface DaemonServersIpcMessage { type: 'boathouse-daemon-servers'; servers: DaemonServer[] }
+/** One server a daemon serves, with the credential minted for it (never the device token behind it). `also`: its other addresses, `was`: those the owner took off it (never connected to): coding sessions may be filed under one; `own`: this computer's own server; `id`: the app's own entry for it (settings.json), which says which server it is and whether it may run things here. An older daemon ignores all four. */
+export interface DaemonServer { url: string; credential: string; id?: string; also?: string[]; was?: string[]; own?: true }
+/** Desktop -> supervised daemon at start. `servers` (the whole mesh, empty when only servers joined in the terminal may be served) wins over `credential` (the single active server) when present. `refused`: ids of servers whose owner removed this computer there: what runs here for them ends (one merely left out of `servers` may only be out of reach). */
+export interface CredentialIpcMessage { type: 'boathouse-local-exec-credential'; credential: string; machineId: string; servers?: DaemonServer[]; refused?: string[] }
+/** Desktop -> daemon later: the full list changed (a server added, removed, or a credential re-minted), or what a listed one may do here. */
+export interface DaemonServersIpcMessage { type: 'boathouse-daemon-servers'; servers: DaemonServer[]; refused?: string[] }
 /** Desktop -> daemon: the network may have changed (wake from sleep, Wi-Fi back); reconnect now instead of waiting out the backoff. */
 export interface DaemonNudgeMessage { type: 'boathouse-daemon-nudge' }
 /** Daemon -> desktop: this server rejected the credential (401); mint a fresh one and send the list again. */
@@ -2456,7 +2460,7 @@ export interface DaemonNeedCredentialMessage { type: 'boathouse-daemon-need-cred
 // ---- Desktop preload API (section 5) ----
 export interface ServerConnection { url: string; token: string }
 /** One server this computer can use. `local` is this Mac's own server (token read from server.json, so `token` is empty). */
-export interface Backend { id: string; name: string; url: string; token: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; secrets?: boolean; /** Joined by link and not opted in: this computer's daemon does not serve it. */ noServe?: boolean; /** Other addresses of the same server, after `url` in preference order; the fastest one answering is used on connect. */ routes?: string[]; /** Listed first in Environments. */ pinned?: boolean; /** That computer's own id, once known: tells whether it is paired with this one too. */ machineId?: string }
+export interface Backend { id: string; name: string; url: string; token: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; secrets?: boolean; /** Joined by link and not opted in: this computer's daemon does not serve it. */ noServe?: boolean; /** Other addresses of the same server, after `url` in preference order; the fastest one answering is used on connect. */ routes?: string[]; /** Addresses the owner took off the list: coding sessions running here may still be filed under them. Never connected to. */ was?: string[]; /** Listed first in Environments. */ pinned?: boolean; /** That computer's own id, once known: tells whether it is paired with this one too. */ machineId?: string }
 /** What the renderer gets: never the token. */
 export interface BackendView { id: string; name: string; url: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; /** The backend the next launch uses. */ active: boolean; /** The backend this run is connected to (differs from `active` in the local fallback). */ running: boolean; removable: boolean; routes: string[]; pinned: boolean; /** The outside-agent MCP endpoint of this machine. */ mcpUrl: string }
 export type BackendStatus = Record<string, 'online' | 'offline'>
@@ -2465,7 +2469,7 @@ export interface DiagStage { id: 'tailnet' | 'health' | 'token' | 'daemon'; labe
 /** What Check connection returns; `text` is the copyable report (never holds a token). */
 export interface DiagReport { traceId: string; at: number; target: string; ok: boolean; stages: DiagStage[]; text: string }
 /** One address of a machine, probed on /health. */
-export interface RouteProbe { url: string; ok: boolean; rttMs: number; reason?: ProbeReason }
+export interface RouteProbe { url: string; ok: boolean; rttMs: number; reason?: ProbeReason; /** Something answers there, but it did not prove it is this server. */ stranger?: boolean }
 /** Which server this run uses. `fallback`: the local workspace, chosen because the configured home server was unreachable. `homeUrl`: the configured home server, when there is one. */
 export interface WorkspaceInfo { mode: 'remote' | 'local'; fallback: boolean; homeUrl?: string }
 export type PermKind = 'mic' | 'notifications' | 'files'
@@ -2529,16 +2533,19 @@ export interface DesktopApi {
   tailscaleReachable?(ip: string): Promise<boolean>
   /** The owner's other computers on Tailscale, each asked whether its Tabs answers. Empty when Tailscale is missing or not connected. */
   tailnetComputers?(): Promise<TailnetComputer[]>
-  /** Turns pairing without a code on or off for the local server. */
+  /** Turns pairing without a code, and by itself, on or off for the local server. */
   localAutoPair?(on: boolean): Promise<LocalServing>
   /** Pair this computer with a server using a code from its QR. Adds it to the backends list (re-pairing the same address updates its token). */
   pairWithHome?(s: { url: string; /** Absent: ask a server on the owner's tailnet that pairs without one. */ code?: string }): Promise<{ ok: boolean; error?: string; /** What the server's code granted this computer (chosen on the server by whoever made the code). */ grant?: PairGrant; secrets?: boolean; backendId?: string; name?: string; back?: PairBack }>
   /** Lets a paired computer use this one as well: offers it this computer's server, and waits a little for its app to take it. */
-  pairBack?(backendId: string): Promise<PairBack>
+  pairBack?(backendId: string): Promise<PairBack | 'cancelled'>
   /** After a 401: rotate this computer's device token on the paired server (main stores it). `remote: false` = the local server, nothing to rotate. */
   refreshAuth?(): Promise<{ ok: boolean; remote: boolean; status?: number }>
   /** The backends list for the switcher (no tokens). */
-  mintJoinBundle?(): Promise<JoinBundle>
+  /** `first`: a phone is being added from now, so those already there are not news. */
+  mintJoinBundle?(first?: boolean): Promise<JoinBundle>
+  /** The phone that paired since `first`, on any server a code was made on, or null. */
+  phonePaired?(): Promise<string | null>
   /** The local server's tailnet listener (always the local server, whichever backend is active). */
   localServing?(): Promise<LocalServing>
   localServe?(): Promise<LocalServing>
@@ -2546,6 +2553,8 @@ export interface DesktopApi {
   /** The computers paired with the local server (not phones, not this one), to show a new one pairing and connecting. */
   localComputers?(): Promise<LocalComputer[]>
   joinNodes?(link: string): Promise<{ ok: boolean; error?: string; results?: JoinResult[] }>
+  /** The address (never the code) of a boathouse://pair link the owner just opened, once: the pair form starts from it. */
+  takePairAddress?(): Promise<string | null>
   listBackends?(): Promise<BackendView[]>
   /** Health of every backend, probed in main with a short timeout. */
   backendStatus?(): Promise<BackendStatus>
@@ -2559,8 +2568,12 @@ export interface DesktopApi {
   /** Replaces the extra addresses of a remote backend (validated; the first address stays `url`). */
   setBackendRoutes?(id: string, routes: string[]): Promise<{ ok: boolean; error?: string }>
   pinBackend?(id: string, pinned: boolean): Promise<{ ok: boolean }>
-  /** Removes a backend (never the local one). Removing the active one switches to local, relaunching. */
-  removeBackend?(id: string): Promise<{ ok: boolean; error?: string }>
+  /** Removes a backend (never the local one). Removing the active one switches to local, relaunching. `end`: its computer loses its access to this one too. */
+  removeBackend?(id: string, end?: boolean): Promise<{ ok: boolean; error?: string }>
+  /** Whether the computer a backend is on can use this one's own server. `unknown`: that server does not answer now, as while Tabs uses another one. */
+  canUseThis?(id: string): Promise<boolean | 'unknown'>
+  /** Ends a computer's access to this one's own server, by its device id there. */
+  endAccess?(deviceId: string): Promise<{ ok: boolean; error?: string }>
   /** This computer's stable machine id (the daemon's). */
   machineId?(): Promise<string>
   getLocalToolPermission(): Promise<PermissionLevel>
@@ -2896,7 +2909,7 @@ export interface DesktopApi {
   oauthResult(url: string): Promise<{ code: string; state: string; iss?: string; error?: string }>
   stopAll?(): Promise<void>
   resume?(): Promise<void>
-  onNavigate?(cb: (view: string) => void): void
+  onNavigate?(cb: (view: string) => void): () => void
   /** The owner's bookmarks and whether the bar is always shown, for the menu bar's Bookmarks menu (main rebuilds it). */
   bookmarksMenu?(items: Bookmark[], bar: boolean): void
   /** Focus moved into or out of an <iframe> of this window (canvas, html preview): main then forwards the app's shortcuts a frame would swallow (main/appKeys.ts). */

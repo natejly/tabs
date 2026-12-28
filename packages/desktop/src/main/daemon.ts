@@ -9,9 +9,10 @@ import { bestEffort, daemonBackoffMs } from './logic'
 import { app, powerMonitor } from 'electron'
 import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
 import { getBackendState } from './local-settings'
-import { buildServers, sameServers, touchRemotes } from './mesh'
-import { desktopEntries, standaloneOwner, writeHandoff } from './handoff'
-import { localToken, serverUrl } from './server'
+import { buildServers, sameServers, standing, startCredential, touchRemotes } from './mesh'
+import { desktopEntries, refreshHandoff, standaloneOwner, writeHandoff } from './handoff'
+import { LOCAL_URL } from './remote'
+import { localToken, runningBackendId, serverUrl } from './server'
 import { lifecycle } from './state'
 
 export function machineId(): string {
@@ -34,24 +35,33 @@ const writeSupervisor = bestEffort(
 
 type Live = { pid?: number; kill(): unknown; post(m: DaemonServersIpcMessage): void }
 let current: Live | null = null
-let sent: DaemonServer[] = [] // what the running daemon was last told
+let sent: DaemonServer[] = [], told = '' // what the running daemon was last told
+const refused = new Set<string>() // servers whose owner removed this computer there
 const minted = new Map<string, string>() // credentials by backend; a mint replaces the server's copy, so each is made once
-const mintDeps = (stale?: ReadonlySet<string>) => ({ backends: getBackendState().backends, localToken, machineId: machineId(), label: hostname(), fetch, cache: minted, ...(stale ? { stale } : {}), log: (m: string) => console.warn('[desktop]', m) })
+let saidBefore = new Set<string>(), said = new Set<string>() // this runs every 30 s: a server that stays away is logged once
+const mintDeps = (stale?: ReadonlySet<string>) => { saidBefore = said; said = new Set(); return { backends: getBackendState().backends, latest: () => getBackendState().backends, localToken, machineId: machineId(), label: hostname(), fetch, cache: minted, refused, via: { id: runningBackendId(), url: serverUrl() }, ...(stale ? { stale } : {}), log: (m: string) => { said.add(m); if (!saidBefore.has(m)) console.warn('[desktop]', m) } } }
 
 /** The daemon serves every server in the list. Call after a server is added or removed (and with `stale` when one rejected its credential): it mints what is missing and tells the daemon, which connects or drops without a restart. */
 export async function syncDaemonServers(stale?: ReadonlySet<string>): Promise<void> {
   if (lifecycle.isQuitting) return
   if (handedTo) { handOff(); return }
+  handOff(refreshHandoff)
   if (!current) return
   const servers = await buildServers(mintDeps(stale))
-  if (!current || (!stale?.size && sameServers(servers, sent))) return
-  sent = servers
-  current.post({ type: 'boathouse-daemon-servers', servers })
+  const now = standing(getBackendState().backends, refused)
+  if (!current || (!stale?.size && sameServers(servers, sent) && now === told)) return
+  sent = servers; told = now
+  current.post({ type: 'boathouse-daemon-servers', servers, refused: [...refused] })
 }
 /** A standalone daemon (the headless service) owns this computer: this app runs none and hands it its remote backends. */
 let handedTo: number | null = null
-function handOff(): void {
-  try { writeHandoff(dataRoot(), desktopEntries(getBackendState().backends)) } catch (e) { console.error('[desktop] handoff:', redact(String(e))) }
+let handoffError = '' // this runs every 30 s: a file that stays unreadable is logged once
+function handOff(write: typeof writeHandoff = writeHandoff): void {
+  try { write(dataRoot(), desktopEntries(getBackendState().backends)); handoffError = '' } catch (e) {
+    const m = redact(String(e))
+    if (m !== handoffError) console.error('[desktop] handoff:', m)
+    handoffError = m
+  }
 }
 const onDaemonMessage = (m: unknown) => {
   const n = m as DaemonNeedCredentialMessage
@@ -66,14 +76,16 @@ const onDaemonMessage = (m: unknown) => {
 async function spawnOnce(): Promise<{ once(ev: 'exit', cb: (code: number | null) => void): unknown }> {
   const id = machineId()
   const servers = await buildServers(mintDeps())
-  const here = serverUrl().replace(/\/+$/, '')
-  const credential = servers.find((x) => x.url.replace(/\/+$/, '') === here)?.credential // the active server must answer: a daemon for nowhere is the old failure too
-  if (!credential) throw new Error(`could not get a credential from ${here}`)
-  sent = servers
+  const active = getBackendState().backends.find((b) => b.id === runningBackendId()) // the one this run uses, by id: it may be reached at another of its addresses
+  const start = startCredential(servers, { urls: [...(active ? [active.url] : []), serverUrl()], noServe: active?.noServe || (!!active && refused.has(active.id)) })
+  if ('error' in start) throw new Error(start.error)
+  const { credential } = start
+  sent = servers; told = standing(getBackendState().backends, refused)
   if (lifecycle.isQuitting) throw new Error('quitting') // a workspace switch relaunches while this was minting: no daemon for the old server
   writeSupervisor()
-  const msg: CredentialIpcMessage = { type: 'boathouse-local-exec-credential', credential, machineId: id, servers }
-  const env = { ...scrubEnv(process.env), TABS_SERVER_URL: serverUrl(), TABS_HOST_APP: 'Tabs', TABS_DATA_ROOT: dataRoot() }
+  const msg: CredentialIpcMessage = { type: 'boathouse-local-exec-credential', credential, machineId: id, servers, refused: [...refused] }
+  // This computer's own server, never the active one: the daemon sends it the owner token in server.json (link codes). Which servers to serve is in the message.
+  const env = { ...scrubEnv(process.env), TABS_SERVER_URL: LOCAL_URL, TABS_HOST_APP: 'Tabs', TABS_DATA_ROOT: dataRoot() }
   if (app.isPackaged) {
     const child = forkPackaged('daemon', ['--supervised'], env)
     current = { pid: child.pid, kill: () => child.kill(), post: (m) => child.postMessage(m) }
@@ -130,6 +142,7 @@ export function startDaemon(): void {
     }
   }
   void run(0)
+  void syncDaemonServers().catch(() => {})
   // Servers that were offline when the daemon started get another try; device tokens of idle remotes are kept alive.
   setInterval(() => void syncDaemonServers().catch(() => {}), 30_000).unref()
   // The service may be stopped or started later: re-decide (cheap), so the app takes over again when it is gone and steps aside when it is back.

@@ -202,6 +202,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/devices/pair/start': 'owner',
   'GET /api/devices/pair/tailnet': 'owner',
   'PUT /api/devices/pair/tailnet': 'owner',
+  'POST /api/devices/pair/vouch': 'owner', // a one-use nonce for asking another server; handler refuses every token but the app's own (devices/vouch.ts)
   'GET /api/devices/pair/back': 'owner', // a paired full-control computer asks which computer this is
   'POST /api/devices/pair/back': 'owner', // that computer offers its own server; handler: a paired computer only, and only its own address
   'GET /api/devices/pair/back/waiting': 'owner',
@@ -343,6 +344,7 @@ const CLASS: Record<string, Class> = {
   'PUT /api/crews/layout': 'device',
   'DELETE /api/devices/me': 'device',
   'POST /api/mesh/join': 'device', // the phone asks its origin server to vouch for it on the linked servers
+  'POST /api/devices/me/leave': 'device', // ends the caller's own sign-in only
   'POST /api/devices/me/refresh': 'device',
   'DELETE /api/documents/:id': 'device',
   'POST /api/entries/:entryId/feedback': 'device',
@@ -449,8 +451,9 @@ const CLASS: Record<string, Class> = {
   'DELETE /mcp': 'public',
   'POST /mcp/pair': 'public', // an outside agent trades a one-time code for its token: loopback only, rate limited (claude-code/outside.ts)
   'POST /pair/complete': 'public',
-  'GET /pair/tailnet': 'public', // says only whether pairing without a code is on, and only to a tailnet address
-  'POST /pair/tailnet': 'public', // off until the owner opts in; the caller must be the owner's own computer per tailscaled (devices/tailnetid.ts)
+  'GET /pair/tailnet': 'public', // says to a tailnet address whether pairing without a code is on, and to the owner's own computers which one this is
+  'POST /pair/tailnet': 'public', // tailnet callers only; the caller must be the owner's own computer per tailscaled (devices/tailnetid.ts), and the Tabs there must say it asked (devices/vouch.ts)
+  'POST /pair/vouch': 'public', // tailnet callers only; answers once per nonce, to the address the app here made it for
   'POST /uc/hello': 'public',
   'POST /uc/poll': 'public',
   'POST /uc/submit': 'public',

@@ -19,7 +19,7 @@ import { showInline } from '../../../lib/inlineAsks'
 import { isTypingTarget } from '../../../lib/keynav'
 import { itemFor, openItem, replaceItem, shownIds, stageDispatch, stageGet, useStage } from '../../../lib/stage'
 import type { TabViewProps } from '../../../lib/tabKinds'
-import { Banner, Button, EmptyState, modalOpen, Skeleton, Spinner } from '../../../ui'
+import { Banner, Button, modalOpen, Skeleton, Spinner } from '../../../ui'
 import { useCodeConfig, usePanelOpen, usePoll } from '../../coding/hooks'
 import { codexApi } from '../../codex-cli/api'
 import { codeStreaming, shownPartial } from './streamBlocks'
@@ -61,6 +61,7 @@ import { StatusLine } from './CcParts'
 import { viewAllowed } from './claude'
 import { forkAndOpen, HandoffLinks } from './Handoff'
 import { RenameTitle } from './RenameTitle'
+import { SessionGone } from './SessionGone'
 import { SessionSwitcher } from './SessionSwitcher'
 import { codeviewSession } from '../../../lib/codeNote'
 import { DetailsPanel, detailsOpen, setDetailsOpen } from './Details'
@@ -371,7 +372,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   useEffect(() => on('code-send-queued', () => sendQueuedAct.current()), [])
   useEffect(() => on('code-resume', (d) => { if ((d as { sessionId?: string })?.sessionId === id) resumeAct.current() }), [id])
   useEffect(() => on('code:open-view', (d) => { const e = d as { sessionId?: string; view?: string } | undefined; if (e?.sessionId === id && (e.view === 'terminal' || e.view === 'diff' || e.view === 'files')) keyAct.current(e.view) }), [id]) // a card in the transcript opens one of this session's views // above the early returns: a hook after them throws React error 310 on the render that finds the session
-  if (gone) return <div className="ct"><div className="ct-body"><EmptyState title={t('This session no longer exists')} /></div></div>
+  if (gone) return <div className="ct"><div className="ct-body"><SessionGone onRetry={() => setGone(false)} /></div></div>
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
   const project = config.value?.repos.find((r) => r.id === s.repoId)
   const todos = todosOf(events)

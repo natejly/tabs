@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { TAILSCALE_DOWNLOAD } from './cards'
 import { Button } from '../../ui'
+import { pairsAlone } from '../../plugins/devices/devices'
 import { t } from '../../../../shared/i18n'
 
 const link = (
@@ -66,7 +67,7 @@ export function PhoneAccess({ kind, onSkip, onNext, setting }: { kind: 'step' | 
     if (!ip) return
     setBusy(true); setErr(null)
     try {
-      const r = await api.setBind(ip)
+      const r = await api.setBind(ip, true) // the line at the button says it
       setBind(r)
       if (r.restartRequired || (r.tailnetIp && !r.hosts.includes(r.tailnetIp))) {
         setRestart(true); setReachable(null)
@@ -82,7 +83,7 @@ export function PhoneAccess({ kind, onSkip, onNext, setting }: { kind: 'step' | 
   const line = !ready ? 'Checking…'
     : !installed ? <>{t('Tailscale is not installed.')} {link}</>
     : !ip && !addr ? 'No tailnet address.'
-    : showResult && restart ? `${addr} · restart required`
+    : showResult && restart ? `${addr} · ${t('Turned on, but not open yet. Tabs tries again every minute.')}`
     : showResult && reachable !== null ? `${addr} · reachable ${reachable ? 'yes' : 'no'}`
     : addr
   const canListen = ready && !!ip && (kind === 'row' || !showResult)
@@ -93,6 +94,7 @@ export function PhoneAccess({ kind, onSkip, onNext, setting }: { kind: 'step' | 
     : canSkip ? <Button disabled={busy} onClick={() => void leave(onSkip)}>{t('Skip')}</Button>
     : canLeave ? <Button disabled={busy} onClick={() => void leave(onNext ?? onSkip)}>{t('Next')}</Button>
     : null
+  const pairs = canListen && bind.autoPair !== 'off' && <span className="hint">{pairsAlone()}</span>
   if (kind === 'row') {
     return (
       <div className="field" data-setting={setting}>
@@ -100,6 +102,7 @@ export function PhoneAccess({ kind, onSkip, onNext, setting }: { kind: 'step' | 
           <div className="grow stack">
             <span className="item-title">{t('Phone access (Tailscale)')}</span>
             <span className="hint">{line}</span>
+            {pairs}
             {err && <div className="error-text" role="alert">{err}</div>}
           </div>
           {button}
@@ -110,6 +113,7 @@ export function PhoneAccess({ kind, onSkip, onNext, setting }: { kind: 'step' | 
   return (
     <div className="stack gap">
       <p className="hint">{line}</p>
+      {pairs}
       {err && <div className="error-text" role="alert">{err}</div>}
       {button}
     </div>

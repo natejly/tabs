@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
 import { basename, join, resolve, sep } from 'node:path'
 
@@ -37,10 +37,13 @@ const migrated = (home: string) => existsSync(join(home, DATA_DIR, MIGRATED_MARK
  * A legacy ~/.grokbot-clone with a DB wins until ~/.boathouse has the migration marker, whatever else ~/.boathouse holds
  * (a stray boot without TABS_DATA_ROOT creates files there and must not hide the owner's chats). Nothing is moved here.
  * With its DB gone, what is left there (a damaged file, copies) wins only if ~/.boathouse has held no database since: after a move by hand it is a leftover.
+ * A unit test that names no folder gets one of its own process: never the owner's data. The app is Electron and starts its server and daemon with an explicit root, so it cannot end up there.
  */
-export function resolveDataRoot(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
+export function resolveDataRoot(env: NodeJS.ProcessEnv = process.env, home?: string): string {
   const explicit = env.TABS_DATA_ROOT || env.BOATHOUSE_DATA_ROOT || env.GROKBOT_DATA_ROOT
   if (explicit) return explicit
+  if (env === process.env && home === undefined && env.NODE_TEST_CONTEXT && !process.versions.electron) return join(tmpdir(), `boathouse-test-${process.pid}-${Math.round(performance.timeOrigin)}`)
+  home ??= homedir()
   const next = join(home, DATA_DIR), prev = join(home, LEGACY_DATA_DIR)
   if (migrated(home)) return next
   if (hasDb(prev)) return prev

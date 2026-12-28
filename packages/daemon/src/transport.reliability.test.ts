@@ -142,3 +142,30 @@ test('a permanent 4xx on submit fails the request visibly instead of silently dr
     assert.ok(d.logs.some((l) => /SUBMIT REJECTED/.test(l)), 'loud log')
   } finally { await d.stop(); await s.stop() }
 })
+
+test('move: a result on its way to the old address arrives once at the new one, in the same stream; a request answered there is not run again', async () => {
+  const seen: { at: string; auth: string; stream: string; seq: number; frames: ResponseFrame[] }[] = [], ran: string[] = []
+  const one = async (at: string, hang: boolean) => {
+    const srv = createServer(async (req, res) => {
+      const b = await body(req)
+      if (req.url === '/uc/watch') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write('event: connected\ndata: {}\n\n'); return }
+      if (req.url === '/uc/submit') { seen.push({ at, auth: String(req.headers.authorization), ...b }); if (hang) return } // it has it; the answer never comes
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(req.url === '/uc/poll' && !b.ackIds.includes('q1') ? { requests: [{ id: 'q1', enqueuedAtMs: 0, frame: { type: 'cancel', requestId: 'r1' } }] } : { requests: [] }))
+    })
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+    return { url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, close: () => { srv.closeAllConnections(); srv.close() } }
+  }
+  const a = await one('a', true), b = await one('b', false), ac = new AbortController()
+  const t = createTransport({ serverUrl: a.url, credential: 'ca', machineId: 'm1', signal: ac.signal, minBackoffMs: 5000, maxBackoffMs: 5000, safetyPollMs: 60_000, hello: () => ({}) as never })
+  const running = t.run(async (f) => { ran.push(f.requestId); t.send({ type: 'refused', requestId: f.requestId, reason: 'x' }) })
+  try {
+    await until(() => seen.length === 1)
+    t.move(b.url, 'cb')
+    await until(() => seen.some((s) => s.at === 'b'), 3000) // at once, not after the 5 s backoff
+    const [first, again] = [seen[0]!, seen.find((s) => s.at === 'b')!]
+    assert.deepEqual([again.stream, again.seq, again.frames, again.auth], [first.stream, first.seq, first.frames, 'Bearer cb'])
+    await sleep(300)
+    assert.deepEqual(ran, ['r1'])
+    assert.equal(seen.filter((s) => s.at === 'b').length, 1)
+  } finally { ac.abort(); await running; a.close(); b.close() }
+})

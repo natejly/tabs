@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3'
 import fs from 'node:fs'
 import path from 'node:path'
-import { LOCK_FILE, LOCK_NOTE, lockHolder, type LockHolder } from '@tabs/protocol/datalock'
+import { LOCK_FILE, LOCK_NOTE, lockHolder, writeLockNote, type LockHolder } from '@tabs/protocol/datalock'
 import { log } from './log.js'
 import { errMsg } from './util.js'
 
@@ -42,7 +42,7 @@ export async function lockDataRoot(dataRoot: string, port: number, waitMs = WAIT
     }
   }
   held = db
-  try { fs.writeFileSync(note, JSON.stringify({ pid: process.pid, port } satisfies LockHolder), { mode: 0o600 }) } catch { /* only for messages */ }
+  try { writeLockNote(dataRoot, port) } catch { /* only for messages, and a hint for where to find this server */ }
   return {
     release: () => {
       if (held !== db) return

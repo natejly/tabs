@@ -3,11 +3,11 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { linkMachine } from './autolink.js'
 import { isServerMachine, machineLabel } from './machines.js'
-import { peerForMachine, relayJson, type PeerRow } from './peers.js'
+import { ownedHere, peerForMachine, relayJson, type PeerRow } from './peers.js'
 import { addRepo } from './repos.js'
 import { create, dropJobFiles, stopConfirmed } from './runner.js'
 import { dropAll } from './attach.js'
-import { events, sessions, type Rec } from './store.js'
+import { events, forgetDeleted, sessions, type Rec } from './store.js'
 import { keepStarting } from './unsent.js'
 
 /**
@@ -76,6 +76,7 @@ export async function acceptSession(ctx: Ctx, h: Handover): Promise<{ id: string
     const untouched = had.sdkSessionId === h.sdkSessionId && had.state === 'idle' && !had.live && events(ctx, h.id, 0, h.events.length + 1).every((e) => sent.get(e.seq) === JSON.stringify(e))
     if (!untouched) throw new HttpError(409, 'This server already has that session')
     writeEvents(ctx, h.id, h.events)
+    ownedHere(ctx, h.id)
     return { id: h.id }
   }
   const { repo } = await addRepo(ctx, h.path)
@@ -87,6 +88,8 @@ export async function acceptSession(ctx: Ctx, h: Handover): Promise<{ id: string
   rec.state = 'idle'; rec.live = false
   sessions(ctx).put(rec)
   writeEvents(ctx, rec.id, h.events)
+  forgetDeleted(ctx, rec.id)
+  ownedHere(ctx, rec.id)
   return { id: rec.id }
 }
 

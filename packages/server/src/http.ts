@@ -13,7 +13,7 @@ import { actorOf } from './scheduler.js'
 import { actAs } from './actor.js'
 import { ensureCliToken } from './config.js'
 import { ownerSeen } from './ownerseen.js'
-import { appOwner, relayedAsPhone, browserGuard, cliMayCall, isCli, denyCli, denyNonApp, denyNonOwner, isLoopback, localPort, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
+import { appOwner, relayedAsPhone, browserGuard, clientKey, cliMayCall, isCli, denyCli, denyNonApp, denyNonOwner, isLoopback, localPort, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@tabs/protocol/dataroot'
 import { healthProof } from '@tabs/protocol/serverproof'
 import { buildInfo } from './buildInfo.js'
@@ -207,7 +207,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403)
   }
   app.use('/api/*', async (c, next) => {
-    const p = relayedAsPhone(authenticate(bearer(c)), c)
+    const p = relayedAsPhone(authenticate(bearer(c), clientKey(c)), c)
     if (!p) return deny(c)
     const no = outOfScope(c, p); if (no) return no
     // an unnormalized path (dot segments, encoded slashes) is refused for the command token: the list judges exactly what the router will route
@@ -236,7 +236,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.use('/events', async (c, next) => {
     const presented = eventsToken(c)
     pc(c).set('eventsToken', presented)
-    const p = relayedAsPhone(authenticate(presented), c)
+    const p = relayedAsPhone(authenticate(presented, clientKey(c)), c)
     if (!p) return deny(c)
     const no = outOfScope(c, p); if (no) return no
     if (isCli(p)) return cliRefused(c) // the stream carries every Bot's chat; the command never reads it
@@ -550,7 +550,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   }
   for (const path of new Set(sub.routes.map((r) => r.path))) {
     app.use(path, async (c, next) => {
-      const p = relayedAsPhone(authenticate(bearer(c)), c)
+      const p = relayedAsPhone(authenticate(bearer(c), clientKey(c)), c)
       if (!p) return deny(c)
       const no = outOfScope(c, p); if (no) return no // for the ones outside /api
       if (isCli(p) && !path.startsWith('/api/')) return cliRefused(c) // plugin routes outside /api are not on the command's list: fail closed

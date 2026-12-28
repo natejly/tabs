@@ -1,4 +1,7 @@
 import type { Backend, PairBack, PairBackOffer } from '@tabs/protocol'
+import { smallJson } from '@tabs/protocol/proof'
+import { isTailnetName } from '@tabs/protocol/access'
+import { namesOf } from './backends'
 import { localComputers, mintComputerCode, servingStatus, type ServingDeps } from './localserving'
 // Pairing is one direction: this computer can use that server, and that server can run things here. This is the other direction: a code for this computer's own server goes to the paired one,
 // whose app redeems it. Pure (fetch, tailscale and the clock injected) so it can be unit-tested; pairing.ts adds the dialogs.
@@ -8,7 +11,7 @@ export interface PairBackDeps extends ServingDeps { machineId: string; name: str
 const WAIT_MS = 20_000, STEP_MS = 1000
 
 /** Offers this computer's server to the paired one and waits a little for its app to take it. `machineId` is that computer's own id, once it said it. */
-export async function pairBack(d: PairBackDeps, b: Pick<Backend, 'url' | 'token' | 'grant'>): Promise<{ back: PairBack; machineId?: string }> {
+export async function pairBack(d: PairBackDeps, b: Pick<Backend, 'url' | 'token' | 'grant' | 'routes'>): Promise<{ back: PairBack; machineId?: string }> {
   if (b.grant !== 'owner' || !b.token) return { back: 'limited' }
   const there = async (method: string, body?: unknown) => d.fetch(`${b.url.replace(/\/+$/, '')}/api/devices/pair/back`, { method, redirect: 'error', headers: { authorization: `Bearer ${b.token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(10_000) })
   let machineId: string | undefined
@@ -16,16 +19,17 @@ export async function pairBack(d: PairBackDeps, b: Pick<Backend, 'url' | 'token'
   try {
     const who = await there('GET')
     if (who.status === 404) return { back: 'old' }
+    if (who.status === 401) return { back: 'ended' }
     if (!who.ok) return { back: 'failed' }
-    const id = ((await who.json().catch(() => null)) as { machineId?: unknown } | null)?.machineId
-    if (typeof id === 'string' && id) machineId = id
+    const id = ((await smallJson(who)) as { machineId?: unknown } | null)?.machineId
+    if (typeof id === 'string' && id && !isTailnetName(id)) machineId = id
     const say = (back: PairBack) => ({ back, ...(machineId ? { machineId } : {}) })
     if (await here()) return say('both')
     if ((await servingStatus(d)).state !== 'on') return say('off')
-    const c = await mintComputerCode(d)
-    const r = await there('POST', { url: c.address, code: c.code, name: d.name, machineId: d.machineId })
+    const c = await mintComputerCode(d, namesOf({ url: b.url, ...(b.routes ? { routes: b.routes } : {}), ...(machineId ? { machineId } : {}) }))
+    const r = await there('POST', { url: c.address, code: c.code, name: d.name.slice(0, 60), machineId: d.machineId }) // the most a server takes
     if (!r.ok) return say('failed')
-    if (((await r.json().catch(() => null)) as { ask?: unknown } | null)?.ask === true) return say('asked') // someone has to answer there: do not hold this app up
+    if (((await smallJson(r)) as { ask?: unknown } | null)?.ask === true) return say('asked') // someone has to answer there: do not hold this app up
     for (let t = 0; t < WAIT_MS; t += STEP_MS) {
       await d.sleep(STEP_MS)
       if (await here()) return say('both')

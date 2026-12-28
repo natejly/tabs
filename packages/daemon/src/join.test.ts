@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { createHash, createHmac } from 'node:crypto'
 import { encodeJoin } from '@tabs/protocol/joinlink'
 import { describeError, explain } from './errors.js'
 import { enroll, parseTargets, verifyConnected } from './join.js'
 import { machineId } from './machine-id.js'
-import { describeCheck, loadServers, removeServer, saveServer, serversFile } from './servers.js'
+import { describeCheck, loadServers, removeServer, saveServer, serveRules, serversFile, type ServerEntry } from './servers.js'
 import { claimDaemonState } from './state.js'
 import { createStatusWriter, readStatus, serverStatus } from './status.js'
 
@@ -18,14 +19,18 @@ const body = (req: IncomingMessage) => new Promise<any>((res) => { let s = ''; r
 
 /** A stand-in Tabs server: /health, /pair/complete (codes in `codes`), /api/devices/me (tokens in `tokens`, `online` per token). */
 async function fakeServer() {
-  const st = { codes: new Map<string, number>(), tokens: new Set<string>(), online: new Set<string>(), pairs: [] as any[], meCalls: 0 }
+  const st = { machine: undefined as string | undefined, alone: new Set<string>(), codes: new Map<string, number>(), tokens: new Set<string>(), online: new Set<string>(), pairs: [] as any[], meCalls: 0 }
   const srv = createServer(async (req, res: ServerResponse) => {
     const json = (code: number, j: unknown) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(j))
     if (req.url === '/health') return json(200, { ok: true })
+    if (req.url?.startsWith('/device-proof')) {
+      const q = new URL(req.url, 'http://x').searchParams, key = [...st.tokens].map((t) => createHash('sha256').update(t).digest('hex')).find((k) => k.startsWith(q.get('k')!))
+      return key ? json(200, { proof: createHmac('sha256', key).update(q.get('nonce')!).digest('hex') }) : json(404, {})
+    }
     if (req.url === '/api/devices/me') {
       st.meCalls++
       const t = req.headers.authorization?.replace(/^Bearer /, '') ?? ''
-      return st.tokens.has(t) ? json(200, { label: 'x', expiresAt: 1, online: st.online.has(t) }) : json(401, { error: 'unauthorized' })
+      return st.tokens.has(t) ? json(200, { label: 'x', expiresAt: 1, online: st.online.has(t), server: st.machine, ...(st.alone.has(t) ? { alone: true } : {}) }) : json(401, { error: 'unauthorized' })
     }
     if (req.url === '/pair/complete') {
       const b = await body(req)
@@ -67,7 +72,8 @@ test('enroll: redeems as this computer and writes daemon-servers.json (0600); on
     assert.match((res[2] as { hint: string }).hint, /Nothing is listening/)
     const p = s.st.pairs.at(-1)
     assert.deepEqual([p.machineId, p.label, p.platform], [machineId(root), 'sliger', process.platform]) // the same id the daemon says hello with
-    assert.deepEqual(loadServers(root), [{ url: s.url, deviceToken: 'tok-12345678', label: 'Mac' }])
+    const [{ joinedAt, ...kept }] = loadServers(root) as [ServerEntry]
+    assert.deepEqual([kept, Date.now() - joinedAt! < 10_000], [{ url: s.url, deviceToken: 'tok-12345678', label: 'Mac' }, true])
     assert.equal(statSync(serversFile(root)).mode & 0o777, 0o600)
     assert.ok(!readFileSync(join(root, 'machine-id'), 'utf8').includes('tok-'))
   } finally { s.close() }
@@ -77,11 +83,12 @@ test('enroll: already joined with a working token spends no code; a dead token r
   const s = await fakeServer()
   const root = tmp()
   try {
-    saveServer(root, { url: s.url, deviceToken: 'tok-live' })
+    saveServer(root, { url: s.url, deviceToken: 'tok-live', joinedAt: 1 })
     s.st.tokens.add('tok-live')
     const again = await enroll({ dataRoot: root, label: 'x', targets: [{ url: `${s.url}/`, code: '111111' }] })
     assert.deepEqual(again, [{ url: s.url, ok: true, already: true }])
     assert.equal(s.st.pairs.length, 0, 'the code was not redeemed')
+    assert.ok(loadServers(root)[0]!.joinedAt! > 1) // the owner says yes to it again: an earlier Revoke here is over
 
     s.st.tokens.delete('tok-live') // removed on the server
     s.st.codes.set('222222', 200)
@@ -92,6 +99,73 @@ test('enroll: already joined with a working token spends no code; a dead token r
     s.st.tokens.clear(); s.st.codes.set('333333', 409)
     const paired = await enroll({ dataRoot: root, label: 'x', targets: [{ url: s.url, code: '333333' }] })
     assert.match((paired[0] as { hint: string }).hint, /Settings > Serving > Paired devices/)
+  } finally { s.close() }
+})
+
+test('enroll: a server that moved proves at the new address that it gave the stored token: that pairing is used there, and the code is not', async () => {
+  const s = await fakeServer(), stranger = await fakeServer(), old = await deadUrl(), root = tmp()
+  try {
+    saveServer(root, { url: old, deviceToken: 'tok-live', label: 'Box' })
+    s.st.tokens.add('tok-live')
+    s.st.codes.set('555555', 409); stranger.st.codes.set('555555', 409)
+    assert.deepEqual(await enroll({ dataRoot: root, label: 'x', targets: [{ url: s.url, code: '555555' }] }), [{ url: s.url, ok: true, already: true, moved: true }])
+    assert.equal(s.st.pairs.length, 0)
+    const now = loadServers(root)
+    assert.ok(now.every((e) => e.joinedAt! > 0)) // both: it is one pairing
+    assert.deepEqual(now.map(({ joinedAt: _, ...e }) => e), [{ url: old, deviceToken: 'tok-live', label: 'Box' }, { url: s.url, deviceToken: 'tok-live', label: 'Box' }]) // what runs here is filed under the old address
+    const no = await enroll({ dataRoot: root, label: 'x', targets: [{ url: stranger.url, code: '555555' }] })
+    assert.deepEqual([no[0]!.ok, stranger.st.meCalls], [false, 0], 'an address that proves nothing is not shown a token')
+    assert.match((no[0] as { hint: string }).hint, /no token stored here works at this address/)
+  } finally { s.close(); stranger.close() }
+})
+
+test('enroll: the computer a server is on is kept with the join, and its first answer stays', async () => {
+  const s = await fakeServer(), root = tmp(), ids = () => loadServers(root).map((e) => e.machineId), join1 = (code: string) => enroll({ dataRoot: root, label: 'x', targets: [{ url: s.url, code }] })
+  try {
+    s.st.codes.set('111111', 200)
+    await join1('111111')
+    assert.deepEqual(ids(), [undefined]) // an older server does not say it
+    s.st.machine = 'box'
+    await join1('222222') // already joined: learned now
+    assert.deepEqual(ids(), ['box'])
+    s.st.machine = 'other'
+    await join1('222222')
+    assert.deepEqual(ids(), ['box'])
+    s.st.tokens.clear(); s.st.codes.set('333333', 200)
+    await join1('333333') // the owner joins what is there now
+    assert.deepEqual(ids(), ['other'])
+  } finally { s.close() }
+})
+
+test('enroll: a pairing that was made without a code takes the code, at every address it is joined at; one the server does not take leaves it as it is, with the reason', async () => {
+  const s = await fakeServer(), old = await deadUrl(), root = tmp(), join1 = (code: string) => enroll({ dataRoot: root, label: 'x', targets: [{ url: s.url, code }] })
+  try {
+    saveServer(root, { url: old, deviceToken: 'tok-alone', joinedAt: 1 })
+    s.st.tokens.add('tok-alone'); s.st.alone.add('tok-alone'); s.st.codes.set('555555', 409)
+    assert.deepEqual(await join1('555555'), [{ url: s.url, ok: true, already: true, moved: true, refused: 'That computer is already paired.' }])
+    assert.match((await join1('000000') as { refused?: string }[])[0]!.refused!, /wrong/)
+    assert.deepEqual(loadServers(root).map((e) => e.deviceToken), ['tok-alone', 'tok-alone'])
+    s.st.codes.set('666666', 200)
+    assert.deepEqual(await join1('666666'), [{ url: s.url, ok: true, already: false, grant: 'owner' }])
+    assert.deepEqual(loadServers(root).map((e) => [e.url, e.deviceToken]), [[old, 'tok-666666'], [s.url, 'tok-666666']])
+    const n = s.st.pairs.length
+    assert.deepEqual(await join1('777777'), [{ url: s.url, ok: true, already: true }])
+    assert.equal(s.st.pairs.length, n, 'this one has a yes: no code is used')
+  } finally { s.close() }
+})
+
+test('enroll: a list that cannot be read is left alone, and no code is used up', async () => {
+  const s = await fakeServer(), root = tmp()
+  try {
+    s.st.codes.set('444444', 200)
+    const text = '[{"url":"http://100.64.0.5:4000","deviceToken":"HAND"},]'
+    writeFileSync(serversFile(root), text)
+    const r = await enroll({ dataRoot: root, label: 'x', targets: [{ url: s.url, code: '444444' }] })
+    assert.equal(r[0]!.ok, false)
+    assert.match((r[0] as { error: string }).error, /cannot be read/)
+    assert.equal(s.st.pairs.length, 0)
+    assert.throws(() => saveServer(root, { url: s.url, deviceToken: 'new' }), /cannot be read/)
+    assert.equal(readFileSync(serversFile(root), 'utf8'), text)
   } finally { s.close() }
 })
 
@@ -116,6 +190,17 @@ test('servers: remove by any spelling of the address; others stay', () => {
   assert.equal(removeServer(root, 'HTTP://100.64.0.1:4000/')?.deviceToken, 'a2')
   assert.equal(removeServer(root, 'http://nope'), undefined)
   assert.deepEqual(loadServers(root).map((e) => e.url), ['https://box.ts.net'])
+})
+
+test('servers: removing the old address of a server that moved leaves it joined at the new one, and what runs here for it goes on', () => {
+  const root = tmp(), A = 'http://100.64.0.1:4000', B = 'http://100.64.0.2:4000'
+  for (const url of [A, B]) saveServer(root, { url, deviceToken: 't' })
+  removeServer(root, A)
+  assert.deepEqual(loadServers(root), [{ url: B, deviceToken: 't', was: [A] }])
+  const may = serveRules(root)
+  assert.deepEqual([may({ url: A }), may({ url: B, own: true }), may({ url: A, own: true })], [true, true, false], 'the old address is only where its sessions are filed, not a server')
+  removeServer(root, B)
+  assert.deepEqual([loadServers(root), serveRules(root)({ url: A })], [[], false])
 })
 
 test('verifyConnected: connected per the daemon, online per the server, no daemon, token rejected, and a timeout that says why', async () => {

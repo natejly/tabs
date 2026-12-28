@@ -105,7 +105,7 @@ test('phone pairing: Turn on access reports progress and a plain error; no devic
   })
   let bind: object = { hosts: ['127.0.0.1'] }, opened: object = bind // the listener "opens" but no address appears: the plain error path
   await page.route(/\/api\/bind$/, async (r) => {
-    if (r.request().method() === 'PUT') { expect(r.request().postDataJSON()).toEqual({ host: '100.64.0.9' }); await new Promise((ok) => setTimeout(ok, 400)); bind = opened }
+    if (r.request().method() === 'PUT') { expect(r.request().postDataJSON()).toEqual({ host: '100.64.0.9', told: true }); await new Promise((ok) => setTimeout(ok, 400)); bind = opened }
     await r.fulfill({ json: bind })
   })
   await api(env, 'PUT', '/api/apps/notify', {}) // makes a local topic; nothing is sent
@@ -116,6 +116,7 @@ test('phone pairing: Turn on access reports progress and a plain error; no devic
     await expect(page.getByText('No devices yet')).toBeVisible()
     await page.getByRole('button', { name: 'Add a phone' }).click()
     await expect(page.getByText(/Nothing is opened to the public internet/)).toBeVisible()
+    await expect(page.getByText(/Your own computers can then pair with this one by themselves, and run Bots and commands on it\./)).toBeVisible() // the button marks the owner as told
     await page.keyboard.press('Escape')
     await openSettingsPage(page, 'Notifications') // phone alerts
     await expect(page.getByText(/real notification through/)).toBeVisible()

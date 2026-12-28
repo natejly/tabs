@@ -61,10 +61,15 @@ export interface ReqEnv {
   onAuthOk?: () => void
 }
 
+/** `error` is either the sentence itself or a one-word code (`peer_offline`) with the sentence in `message`: the owner gets the sentence, `body` keeps the code. */
 export function errorFrom(status: number, text: string, statusText: string): ApiError {
   let msg: unknown = text || statusText
   let body: unknown
-  try { body = JSON.parse(text); msg = (body as { error?: unknown }).error ?? msg } catch { /* plain text */ }
+  try {
+    body = JSON.parse(text)
+    const { error, message } = body as { error?: unknown; message?: unknown }
+    msg = typeof message === 'string' && message && (typeof error !== 'string' || /^[a-z][a-z_]*$/.test(error)) ? message : error ?? msg
+  } catch { /* plain text */ }
   return new ApiError(status, typeof msg === 'string' ? msg : JSON.stringify(msg), body)
 }
 

@@ -5,10 +5,12 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, test } from 'node:test'
 import { allowedRoutes, askProof } from '../../linkproof.js'
+import { createApp } from '../../http.js'
 import { seal } from '../../secrets.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { acceptSession } from './move.js'
-import { events } from './store.js'
+import { couldNotAsk } from './routes.peers.js'
+import { events, noteDeleted, sessions, wasDeleted } from './store.js'
 import { forgetPeerList, pairPeer, peerById, peerSessions, peerView, relayJson, retryPeer, unlinkPeer, type PeerRow } from './peers.js'
 
 // Real sockets on loopback: which address gets a link's token, and what a computer that is gone or asleep costs the others.
@@ -206,4 +208,117 @@ test('a move whose answer got lost can be done again, unless the session was use
     await assert.rejects(acceptSession(ctx, { ...h, sdkSessionId: 'another' }), /already has that session/)
     fs.rmSync(h.path, { recursive: true, force: true })
   } finally { cleanup() }
+})
+
+test('a link to a session on a computer that is off says so instead of calling it deleted, and opens once that computer is back', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const app = createApp(ctx, 'tok'), owner = { authorization: 'Bearer tok' }
+    const get = async (id: string, h: Record<string, string> = owner) => { const r = await app.request(`/api/claude-code/sessions/${id}`, { headers: h }); return { status: r.status, body: (await r.json()) as { error?: string; message?: string } } }
+    assert.equal((await get('s1')).status, 404) // nothing is linked: it is simply not here
+
+    const at = await listen(box('link-token').h), row = link(ctx, at.url)
+    await stop(at.srv) // linked, and off since this server started: nothing here knows whose session s1 is
+    const off = await get('s1')
+    assert.deepEqual([off.status, off.body.error], [502, 'peer_offline'])
+    assert.equal(off.body.message, 'This session is not on this server. Could not ask Box, so it may be there.')
+    assert.match((off.body as { detail?: string }).detail!, /Box is not reachable/)
+
+    // A paired computer that may not use sessions is told nothing about the linked ones.
+    const json = { 'content-type': 'application/json' }
+    const { code } = (await (await app.request('/api/devices/pair/start', { method: 'POST', headers: { ...json, ...owner }, body: JSON.stringify({ url: 'https://x.ts.net' }) })).json()) as { code: string }
+    const { deviceToken } = (await (await app.request('/pair/complete', { method: 'POST', headers: { ...json, host: 'localhost' }, body: JSON.stringify({ code, label: 'Box', platform: 'linux' }) }, { incoming: { socket: { remoteAddress: '127.0.0.1' } } })).json()) as { deviceToken: string }
+    const stranger = await get('s1', { authorization: `Bearer ${deviceToken}` })
+    assert.ok(stranger.status === 403 || stranger.status === 404, String(stranger.status))
+    assert.doesNotMatch(JSON.stringify(stranger.body), /Box|linked computer/)
+
+    await listen(box('link-token').h, at.port)
+    await retryPeer(ctx, row.id)
+    assert.equal((await get('s1')).status, 200)
+    assert.equal((await get('never-was')).status, 404) // every linked computer answered and none has it
+  } finally { cleanup() }
+})
+
+test('with a linked computer off: reordering the list still works, and a session deleted here is gone, not "maybe there"', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const app = createApp(ctx, 'tok'), h = { authorization: 'Bearer tok', 'content-type': 'application/json' }
+    const at = await listen(box('link-token').h)
+    link(ctx, at.url)
+    await stop(at.srv)
+    for (const r of ['pin-order', 'manual-order']) assert.equal((await app.request(`/api/claude-code/sessions/${r}`, { method: 'POST', headers: h, body: JSON.stringify({ ids: [] }) })).status, 200, r)
+
+    sessions(ctx).put({ id: 'mine', agentId: ctx.agents.ensureMain().id, title: 'Mine', state: 'idle', createdAt: 1, updatedAt: 1 } as never)
+    assert.equal((await app.request('/api/claude-code/sessions/mine', { method: 'DELETE', headers: h })).status, 200)
+    assert.equal((await app.request('/api/claude-code/sessions/mine', { headers: h })).status, 404)
+    assert.equal((await app.request('/api/claude-code/sessions/never-heard-of', { headers: h })).status, 502)
+  } finally { cleanup() }
+})
+
+test('a session deleted on a linked computer from here, or handed over by it and deleted here, is gone once that computer is off', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const app = createApp(ctx, 'tok'), h = { authorization: 'Bearer tok' }
+    const list = ['theirs', 'moved']
+    const at = await listen(box('link-token', 'tabs', { sessions: list }).h), row = link(ctx, at.url)
+    await retryPeer(ctx, row.id)
+    assert.equal((await app.request('/api/claude-code/sessions/theirs', { method: 'DELETE', headers: h })).status, 200)
+    noteDeleted(ctx, 'moved') // it came over here and was deleted
+    list.length = 0
+    await retryPeer(ctx, row.id)
+    await stop(at.srv)
+    for (const id of ['theirs', 'moved']) assert.equal((await app.request(`/api/claude-code/sessions/${id}`, { headers: h })).status, 404, id)
+  } finally { cleanup() }
+})
+
+test('a session handed over to this server and deleted here is gone, whether or not its old computer was asked in between', async () => {
+  for (const askedAgain of [false, true]) {
+    const { ctx, root, cleanup } = makeCtx(new FakeClaude([])), dir = `${root}-moved`
+    try {
+      const app = createApp(ctx, 'tok'), h = { authorization: 'Bearer tok' }
+      fs.mkdirSync(dir)
+      const list = ['moved']
+      const at = await listen(box('link-token', 'tabs', { sessions: list }).h), row = link(ctx, at.url)
+      await retryPeer(ctx, row.id)
+      await acceptSession(ctx, { id: 'moved', path: dir, sdkSessionId: 's', rec: {}, events: [], wasRunning: false })
+      if (askedAgain) {
+        await retryPeer(ctx, row.id) // it had not let go yet
+        list.length = 0
+        await retryPeer(ctx, row.id)
+      }
+      await stop(at.srv)
+      assert.equal((await app.request('/api/claude-code/sessions/moved', { method: 'DELETE', headers: h })).status, 200)
+      assert.equal((await app.request('/api/claude-code/sessions/moved', { headers: h })).status, 404, `asked again: ${askedAgain}`)
+    } finally { cleanup(); fs.rmSync(dir, { recursive: true, force: true }) }
+  }
+})
+
+test('a leftover copy deleted here does not make a session that lives on a linked computer "gone"', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const app = createApp(ctx, 'tok'), h = { authorization: 'Bearer tok' }
+    const at = await listen(box('link-token', 'tabs', { sessions: ['lives-there'] }).h), row = link(ctx, at.url)
+    noteDeleted(ctx, 'lives-there', Date.now() + 60_000) // deleted after that computer was asked: its list is older news
+    await retryPeer(ctx, row.id)
+    assert.equal(wasDeleted(ctx, 'lives-there'), true)
+    noteDeleted(ctx, 'lives-there', Date.now() - 1)
+    await retryPeer(ctx, row.id)
+    await stop(at.srv)
+    assert.equal(wasDeleted(ctx, 'lives-there'), false)
+    assert.equal((await app.request('/api/claude-code/sessions/lives-there', { headers: h })).status, 502)
+  } finally { cleanup() }
+})
+
+test('deleted ids: the newest 1000 are kept', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    for (let i = 0; i < 1003; i++) noteDeleted(ctx, `s${i}`, i)
+    assert.deepEqual(['s0', 's2', 's3', 's1002'].map((x) => wasDeleted(ctx, x)), [false, false, true, true])
+  } finally { cleanup() }
+})
+
+test('the "could not ask" sentence stays short enough to be shown, whatever the computers are called', () => {
+  assert.equal(couldNotAsk(["Kitchen MacBook Pro", 'Linux workstation']), "This session is not on this server. Could not ask Kitchen MacBook Pro or Linux workstation, so it may be there.")
+  assert.match(couldNotAsk(['a', 'b', 'c', 'd']), /Could not ask a, b and 2 more, so/)
+  assert.ok(couldNotAsk(Array.from({ length: 40 }, () => 'x'.repeat(200))).length <= 160)
 })

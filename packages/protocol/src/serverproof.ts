@@ -2,6 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { dataRootId } from './dataroot.js'
+import { serverAt } from './datalock.js'
 
 // Is the program on a local port the server of this data folder? Asked before any token goes there (the desktop app, the `tabs` command). The question itself carries no token.
 
@@ -38,7 +39,7 @@ export async function whoAnswers(url: string, dataRoot: string, o: { timeoutMs?:
   const said = ((): { ok?: unknown; dataRootId?: unknown; proof?: unknown } | null => { try { return JSON.parse(text) } catch { return null } })()
   if (!ok || said?.ok !== true) return 'stranger'
   if (typeof said.dataRootId !== 'string') return 'bare'
-  if (said.dataRootId !== dataRootId(dataRoot)) return 'other-folder'
+  if (said.dataRootId !== dataRootId(dataRoot) && said.dataRootId !== serverAt(dataRoot)?.id) return 'other-folder' // the server of this very folder may name it by another path (a symlink); it wrote down how
   if (said.proof === undefined) return 'older'
   const token = readCliToken(dataRoot)
   if (!token || typeof said.proof !== 'string' || !/^[0-9a-f]{64}$/.test(said.proof)) return 'unproved'

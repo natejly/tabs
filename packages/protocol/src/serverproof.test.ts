@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { createServer, type RequestListener } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { writeLockNote } from './datalock.js'
 import { dataRootId } from './dataroot.js'
 import { healthProof, whoAnswers } from './serverproof.js'
 
@@ -52,4 +53,19 @@ test('only the server of this data folder is ours; everything else is told apart
     rmSync(root, { recursive: true, force: true })
   }
   assert.equal(await who(), 'nobody', 'nothing listens')
+})
+
+test('the server of this very folder may know it by another path, as it wrote down; a copy of the folder brings that note along and is not its folder', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'proof-path-')), link = `${root}-link`, copy = mkdtempSync(join(tmpdir(), 'proof-copy-')), token = 't'.repeat(64)
+  const fetcher = (async (u: string) => Response.json({ ok: true, dataRootId: dataRootId(link), proof: healthProof(token, 4000, new URL(u).searchParams.get('proof')!) })) as unknown as typeof fetch
+  const who = (dir: string) => whoAnswers('http://127.0.0.1:4000', dir, { fetcher })
+  try {
+    writeFileSync(join(root, 'cli.json'), JSON.stringify({ token }))
+    symlinkSync(root, link)
+    assert.equal(await who(root), 'other-folder', 'the right key, but it names another folder')
+    writeLockNote(link, 4000)
+    assert.equal(await who(root), 'ours')
+    cpSync(root, copy, { recursive: true })
+    assert.equal(await who(copy), 'other-folder')
+  } finally { rmSync(link, { force: true }); for (const d of [root, copy]) rmSync(d, { recursive: true, force: true }) }
 })
