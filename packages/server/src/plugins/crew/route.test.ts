@@ -38,6 +38,7 @@ test('router: a confident pick delegates through message_bot (card, exchange, au
   s.cast.pick = { id: s.budget.id, confidence: 0.9 }
   s.cast.say(s.budget.id, { text: 'You spent 312 on groceries.' })
   const n = await s.note('how much did I spend on groceries?')
+  assert.equal(n!.tell, true)
   assert.match(n!.text, /<routed>/)
   assert.match(n!.text, /Asked Budget:/)
   assert.match(n!.text, /312 on groceries/)

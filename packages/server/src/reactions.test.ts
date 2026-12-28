@@ -94,7 +94,7 @@ test('react tool: a bot reaction lands on the answered message and the turn post
     // a message of another chat or kind is refused
     const other = s.ctx.tx.add(s.main.id, s.main.currentSessionId, { kind: 'assistant_text', text: 'x', streaming: false }).entryId
     const react = s.ctx.plugins.get('core')!.tools.find((t) => t.name === 'react')!
-    const c = { ctx: s.ctx, t: { agent: s.main, tAgentId: s.main.id, tSessionId: s.main.currentSessionId, mSessionId: s.main.currentSessionId }, turn: { messageId: 'm1', soFar: 'nothing' } } as never
+    const c = { ctx: s.ctx, t: { agent: s.main, tAgentId: s.main.id, tSessionId: s.main.currentSessionId, mSessionId: s.main.currentSessionId }, turn: { source: 'user', messageId: 'm1', soFar: 'nothing' } } as never
     await assert.rejects(react.run({ emoji: '👍', message_id: other }, c), /No such owner message/)
     await assert.rejects(react.run({ emoji: '🍕' }, c), /emoji/)
   } finally { s.cleanup() }
@@ -311,7 +311,7 @@ test('an emoji beside the call or after it never shows; without a reaction it is
 })
 
 test('the silent word in odd case, with a dot or an emoji, or beside the call never shows either', async () => {
-  const odd = [' No_Reply. ', '👍 NO_REPLY', '👍\n\nNO_REPLY', '🙂 NO_REPLY.', 'NO_REPLY 👍']
+  const odd = [' No_Reply. ', '👍 NO_REPLY', '👍\n\nNO_REPLY', '🙂 NO_REPLY.', 'NO_REPLY 👍', '_NO_REPLY_', '__NO_REPLY__.']
   for (const script of [...odd.map((t) => [[THUMB()], [text(t)]]), ...['NO_REPLY', ...odd].map((t) => [[text(t), THUMB()], SILENT()])]) await run(script, async (c) => {
     await c.say('m1', 'thanks')
     assert.deepEqual([c.ever, c.reacted('m1'), c.bodies().some((b) => b.kind === 'assistant_text')], [[], ['👍'], false])
@@ -377,9 +377,9 @@ test('the quick "Got it" from before the Bot read a message goes when its reacti
   await c.send('m1', 'build it')
   await waitFor(() => c.claude.calls.length === 1)
   await c.send('q1', 'thanks', { queue: true })
-  c.ctx.tx.add(c.main.id, c.main.currentSessionId, { kind: 'assistant_text', text: 'Got it.', streaming: false, replyTo: 'q1', ack: true })
+  for (const [t, replyTo] of [['Got it.', 'q1'], ['On it.', 'q2']]) c.ctx.tx.add(c.main.id, c.main.currentSessionId, { kind: 'assistant_text', text: t!, streaming: false, replyTo, ack: true })
   await c.idle()
-  assert.deepEqual([c.texts(), c.reacted('q1')], [['Built.'], ['👍']])
+  assert.deepEqual([c.texts().sort(), c.reacted('q1')], [['Built.', 'On it.'], ['👍']]) // the one to another message stays
 }))
 
 test('an older message can still get a reaction when the owner asks for one', () => run([[text("Nine o'clock.")], [THUMB('r1', { message_id: 'm1', emoji: '❤️' })], SILENT()], async (c) => {
@@ -400,7 +400,7 @@ test('only the owner\'s own words in this chat can get a reaction: not a plugin\
   for (const by of [{ scripted: true }, { from }, { from, initiator: 'agent' }]) await run([[THUMB()], SILENT(), [text('Step 1 is done.')]], async (c) => {
     await c.send('m1', 'Step 1 of the mission', by)
     await c.idle()
-    assert.match(c.told('react'), 'initiator' in by ? OWED : /No such owner message/)
+    assert.match(c.told('react'), 'initiator' in by ? /answers no owner message/ : /No such owner message/)
     assert.equal(c.pills(), 0)
     if (!('initiator' in by)) assert.deepEqual(c.texts(), ['Step 1 is done.'])
   })
@@ -417,25 +417,47 @@ test('only the owner\'s own words in this chat can get a reaction: not a plugin\
   })
 })
 
-test('a voice call: no react tool; one that opened after the tool list was built is refused, and silence is asked again', async () => {
-  await run([[THUMB()], [text("You're welcome.")]], async (c) => {
-    setVoiceLive(c.main.id, true)
-    try {
-      await c.say('m1', 'thanks')
-      assert.ok(!c.claude.calls[0].tools.some((t) => 'name' in t && t.name === 'react'))
-      assert.match(c.told('react'), /the owner is on a voice call with this Bot/)
-    } finally { setVoiceLive(c.main.id, false) }
+test('a voice call: react is refused and silence is asked again; the tool list stays as it was, for a model process is started anew when it changes', () => run([[text('Hi.')], [THUMB()], SILENT(), [text("You're welcome.")]], async (c) => {
+  await c.say('m1', 'hello')
+  setVoiceLive(c.main.id, true)
+  try {
+    await c.say('m2', 'thanks')
+    assert.match(c.told('react'), /voice call/)
+    assert.deepEqual([c.pills(), c.texts()], [0, ['Hi.', "You're welcome."]])
+    assert.deepEqual(c.claude.calls[1]!.tools, c.claude.calls[0]!.tools)
+  } finally { setVoiceLive(c.main.id, false) }
+}))
+
+test('something done for the message before the turn began (a plugin note with `tell`) is told in words; any other note leaves the reaction right', async () => {
+  const noted = (c: Chat, tell?: true) => { c.ctx.plugins.get('acme')!.notes = async () => ({ text: '<notice>Bob was asked.</notice>', ...(tell ? { tell } : {}) }) }
+  await run([[THUMB()], SILENT(), [text('Bob says yes.')]], async (c) => {
+    noted(c, true)
+    await c.say('m1', 'ask Bob, thanks')
+    assert.match(c.told('react'), OWED)
+    assert.deepEqual([c.pills(), c.texts()], [0, ['Bob says yes.']])
   })
-  await run([() => { setVoiceLive(c0!.main.id, true); return [THUMB()] }, SILENT(), [text("You're welcome.")]], async (c) => {
-    c0 = c
-    try {
-      await c.say('m1', 'thanks')
-      assert.match(c.told('react'), /voice call/)
-      assert.deepEqual([c.pills(), c.texts()], [0, ["You're welcome."]])
-    } finally { setVoiceLive(c.main.id, false) }
+  await run([], async (c) => { // a routine made from the owner's words, and the second time, when it is there already
+    const made = () => c.ctx.plugins.get('routines')!.notes!(c.ctx, c.main, { text: 'every weekday morning, check the inbox' }, () => true)
+    for (const what of [/Created routine/, /already exists/]) { const n = await made(); assert.match(n!.text, what); assert.equal(n!.tell, true) }
+  })
+  await run([[THUMB()], SILENT()], async (c) => { noted(c); await c.say('m1', 'thanks'); assert.deepEqual([c.reacted('m1'), c.ever], [['👍'], []]) })
+})
+
+test('a reaction to an older message is no answer to a script\'s step or another Bot, nor is one that is already there', async () => {
+  for (const by of [{ scripted: true }, { from: { agentId: 'other', name: 'Ann', hop: 1, exchangeId: 'x1' } }]) await run([[THUMB('r1', { message_id: 'm0' })], SILENT(), [text('Step 1 is done.')]], async (c) => {
+    c.owner('m0', 'good work')
+    await c.send('m1', 'Step 1 of the mission', by)
+    await c.idle()
+    assert.match(c.told('react'), OWED)
+    assert.deepEqual([c.pills(), c.texts()], [0, ['Step 1 is done.']])
+  })
+  await run([[THUMB()], SILENT(), [THUMB('r2', { message_id: 'm1' })], SILENT(), [text('It has one already.')]], async (c) => {
+    await c.say('m1', 'thanks')
+    await c.say('m2', 'react to my first message')
+    assert.match(c.told('react'), OWED)
+    assert.deepEqual([c.reacted('m1'), c.texts()], [['👍'], ['It has one already.']])
   })
 })
-let c0: Chat | undefined
 
 test('a request of its own ("send as new request"): only a reaction, or words and then silence; the main history tells which', async () => {
   const side = async (mine: Block[][], fn: (c: Chat, history: string) => void) => {
@@ -466,6 +488,10 @@ test('a "thanks" that got a reaction is not kept as open work for the next sessi
   await run([[THUMB()], SILENT()], async (c) => {
     await c.say('m1', 'thanks')
     assert.ok(!(loadMemo(c.ctx.db, c.main.currentSessionId)?.summary ?? '').includes('thanks'))
+  })
+  await run([SILENT()], async (c) => { // silence with no reaction answered nothing: that stays open
+    await c.say('m1', 'keep an eye on the build')
+    assert.match(loadMemo(c.ctx.db, c.main.currentSessionId)?.summary ?? '', /Open: keep an eye on the build/)
   })
 })
 

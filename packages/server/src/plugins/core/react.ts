@@ -16,6 +16,8 @@ const target = (i: Record<string, unknown>, ctx: Ctx, agentId: string, messageId
   return b?.kind === 'user_message' && e!.agentId === agentId && b.initiator === 'user' && !b.from && !b.scripted ? { id: e!.entryId, seq: e!.seq, body: b } : undefined
 }
 
+const has = (m: NonNullable<ReturnType<typeof target>>, emoji: unknown): boolean => !!m.body.reactions?.some((r) => r.emoji === emoji && r.by === 'bot')
+
 /** Bookkeeping tools for owner chats: no surface, never counted against the inline budget (core is an INLINE_PLUGIN). */
 export const reactTools: ToolDef[] = [
   {
@@ -24,21 +26,24 @@ export const reactTools: ToolDef[] = [
     properties: { emoji: { type: 'string', enum: [...REACTION_EMOJI], description: 'The reaction' }, message_id: S('An earlier owner message, by the id in its <msg> tag (default: the one this turn answers)') },
     required: ['emoji'],
     parentOnly: true,
-    when: (_c, a) => a.kind === 'bot' && !voiceCallLive(a.id),
-    whenNot: 'the owner is on a voice call with this Bot: answer in words',
+    when: (_c, a) => a.kind === 'bot',
     summary: (i) => `React ${i.emoji}`,
     quietAfter: (out) => out.startsWith(NOTED) || out.startsWith(WORDS), // the loop may add a note behind it
     async run(i, { ctx, t, turn }) {
       if (!REACTION_EMOJI.includes(str(i.emoji, 'emoji') as ReactionEmoji)) throw new Error(`"emoji" must be one of ${REACTION_EMOJI.join(' ')}`)
+      if (turn.source !== 'user' && turn.source !== 'task') throw new Error('This turn answers no owner message, so there is nothing to react to') // it may end in silence as it is; an owner's turn picked up again is a task
       if (voiceCallLive(t.agent.id)) return ON_CALL
       if (!turn.soFar) return OWED
-      if (!target(i, ctx, t.agent.id, turn.messageId)) throw new Error('No such owner message in this chat')
+      const m = target(i, ctx, t.agent.id, turn.messageId)
+      if (!m) throw new Error('No such owner message in this chat')
+      // A reaction elsewhere leaves a script's step without its answer, and one that is there already shows the owner nothing.
+      if (!target({}, ctx, t.agent.id, turn.messageId) || has(m, i.emoji)) return OWED
       return turn.soFar === 'words' ? WORDS : NOTED
     },
     quietEnd(i, { ctx, t, turn }) {
-      const m = target(i, ctx, t.agent.id, turn.messageId), emoji = i.emoji as ReactionEmoji, cur = m?.body.reactions ?? []
+      const m = target(i, ctx, t.agent.id, turn.messageId)
       if (!m) return
-      if (!cur.some((r) => r.emoji === emoji && r.by === 'bot')) ctx.tx.update(m.id, { reactions: [...cur, { emoji, by: 'bot', at: Date.now() }] })
+      if (!has(m, i.emoji)) ctx.tx.update(m.id, { reactions: [...(m.body.reactions ?? []), { emoji: i.emoji as ReactionEmoji, by: 'bot', at: Date.now() }] })
       // The quick "Got it" from before the Bot read the message is one reply too many now. A blank finished bubble renders nothing.
       for (const { entryId, body: b } of ctx.tx.after(t.agent.id, m.seq)) if (b.kind === 'assistant_text' && b.ack && b.text && b.replyTo === m.id) ctx.tx.update(entryId, { text: '' })
     },

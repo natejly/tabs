@@ -1,4 +1,4 @@
-import { noReplyHoldback, SETTINGS_PATHS } from '@tabs/protocol'
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
@@ -12,7 +12,7 @@ import { log } from '../../log.js'
 import { ProviderError, safeJson, StreamStall } from '../../providers/wire.js'
 import type { Tokens } from '../../usage.js'
 import { NATIVE_PDF_BYTES } from '../../uploads/limits.js'
-import { PAGE_KEEP } from '../../transcript.js'
+import { legible, PAGE_KEEP } from '../../transcript.js'
 import { PlanStop } from '../chatgpt/pay.js'
 import { assertSafeArgs } from '../claude-code/interactive.js'
 import { childEnv } from '../claude-code/term.js'
@@ -146,8 +146,8 @@ export function fp(msgs: Msg[]): string {
 
 /** The context tree tags every message it shows the model with `<m id="mN"/>`; that tag is not part of what was said. */
 export const isMark = (b: any): boolean => b.type === 'text' && /^<m id="[^"]*"\/>$/.test(b.text)
-/** A reply left silent on purpose: the CLI's own copy of it may be empty or half the word, the history has the whole word. */
-const isBlank = (b: any): boolean => b.type === 'text' && !noReplyHoldback(b.text)
+/** A reply left silent on purpose: the CLI's own copy of it may be empty, half the word or an emoji, the history has the whole word. */
+const isBlank = (b: any): boolean => b.type === 'text' && !legible(b.text)
 /** The ctxtree fold reminder (see ctxtree NUDGE_TAG); not part of what was said. */
 export const isNudge = (b: any): boolean => b.type === 'text' && typeof b.text === 'string' && b.text.startsWith('<ctx-nudge/>')
 export const resultText = (b: any): string => (typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((x: any) => (x.type === 'text' ? x.text : x.type === 'image' ? '[image]' : '')).join('\n') : '')

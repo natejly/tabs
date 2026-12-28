@@ -369,7 +369,7 @@ test('9. tool continuation keeps one process even when earlier result content wa
 
 test('9. a turn that ended without words on purpose does not restart the process for the next message', async () => {
   const react = { blocks: [U('r1', 'react', { emoji: '👍' })] }
-  for (const silent of [T('NO_REPLY'), T('No_reply.'), { blocks: [] }]) {
+  for (const silent of [T('NO_REPLY'), T('No_reply.'), T('👍'), T('👍 NO_REPLY'), { blocks: [] }]) {
     const script = [[T('The plan is X.')], [react, silent], [T('Next is Y.')]]
     const r = loopRig({ turns: script }, {})
     const ask = async (t: string) => { await r.ask(t); await r.ctx.loop.idle(r.main.id) }

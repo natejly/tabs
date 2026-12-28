@@ -152,9 +152,9 @@ export interface ToolDef {
   endsTurn?: boolean
   /** This call's output means the next move is the owner's (a question card is up), so an empty reply right after it is correct, not a missed reply. */
   awaitsOwner?: (output: string) => boolean
-  /** After this output the model may stay silent (NO_REPLY or an empty reply): the turn then ends as it would without the call. */
+  /** After this output the model may stay silent (NO_REPLY or an empty reply): the turn then ends as it would without the call. Counts only while `TurnState.soFar` is set: once the turn did anything else, words are owed whatever this says. */
   quietAfter?: (output: string) => boolean
-  /** The turn ended so, and the owner got nothing else from it. Not called after words, a Stop or an error. */
+  /** The turn ended so, and the owner got nothing else from it. Not called after words, a Stop or an error. A message that came in meanwhile is answered after it, by the same turn. */
   quietEnd?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; turn: TurnState }): void
   /** The result is a text that code may change and write back (a file, a canvas). When it is too long to give to a script whole, the call fails and says this (how to read less) instead of leaving out the middle. */
   noCut?: string

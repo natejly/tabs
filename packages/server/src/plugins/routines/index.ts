@@ -52,12 +52,12 @@ const routines: PluginManifest = {
   notes: async (ctx, agent, m) => {
     const intent = routineIntent(m.text, Date.now(), ctx.settings.timezone())
     if (intent?.action !== 'create') return undefined // an offer or a statement creates nothing
-    if (ctx.scheduler.list(agent.id).some((r) => r.name === intent.name && r.state === 'active')) return { text: `<notice>Routine "${intent.name}" already exists. Do not create another.</notice>` }
+    if (ctx.scheduler.list(agent.id).some((r) => r.name === intent.name && r.state === 'active')) return { text: `<notice>Routine "${intent.name}" already exists. Do not create another.</notice>`, tell: true }
     try {
       const trigger = intent.onceAt ? { kind: 'once' as const, at: intent.onceAt } : { kind: 'cron' as const, cron: intent.cron }
       const r = ctx.scheduler.create(agent.id, { name: intent.name, prompt: intent.reminder ? 'Reminder' : intent.prompt, ...(intent.reminder ? { reminder: intent.reminder } : {}), trigger, until: intent.until })
-      return { text: `<notice>Created routine "${r.name}" (${intent.onceAt ? 'once' : intent.cron}). Tell the owner in one sentence that you made it (they can delete it). Do not create another and do not ask them to confirm it.</notice>` }
-    } catch (e) { return { text: `<notice>Could not create the routine: ${errMsg(e)}. Tell the owner.</notice>` } }
+      return { text: `<notice>Created routine "${r.name}" (${intent.onceAt ? 'once' : intent.cron}). Tell the owner in one sentence that you made it (they can delete it). Do not create another and do not ask them to confirm it.</notice>`, tell: true }
+    } catch (e) { return { text: `<notice>Could not create the routine: ${errMsg(e)}. Tell the owner.</notice>`, tell: true } }
   },
   context: (ctx, agent) => outcomeContext(ctx, agent.id),
   onAgentDelete: (ctx, id) => { ctx.store('outcomes').delByAgent(id); ctx.store('pagewatch').delByAgent(id); ctx.store('routineruns').delByAgent(id); ctx.store('routinehooks').delByAgent(id); ctx.store('routinehold').delByAgent(id) },

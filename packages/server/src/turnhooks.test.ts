@@ -34,7 +34,7 @@ async function run(script: Script, tools: ToolDef[], fn: (c: C) => Promise<void>
 const quiet = (ends: unknown[] = [], extra: Partial<ToolDef> = {}) => tool('acme_quiet', { quietAfter: (o) => o.startsWith('done'), quietEnd: (i) => { ends.push(i.n) }, ...extra })
 const Q = (id = 'q1', n = 1) => toolUse(id, 'acme_quiet', { n })
 const W = (id = 'w1') => toolUse(id, 'acme_work', {})
-const silence: [string, Block[]][] = [['NO_REPLY', [text('NO_REPLY')]], ['odd case', [text(' No_reply. ')]], ['empty text', [text('')]], ['nothing', []], ['an emoji', [text('👍')]]]
+const silence: [string, Block[]][] = [['NO_REPLY', [text('NO_REPLY')]], ['odd case', [text(' No_reply. ')]], ['empty text', [text('')]], ['nothing', []], ['an emoji', [text('👍')]], ['underscores', [text('_NO_REPLY_')]]]
 
 test('quietAfter: silence right after it ends the turn, without a nudge, a notice or a bubble, and quietEnd runs once per call', async () => {
   for (const [what, reply] of silence) {
@@ -92,6 +92,24 @@ test('a search the provider ran itself is work, also with words beside it', asyn
   })
   const ends: unknown[] = []
   await run([[Q()], [...server, text('NO_REPLY')], [text('Told.')]], [quiet(ends)], async (c) => { await c.go(); assert.deepEqual([c.nudges(), ends], [['empty'], []]) }) // searched in the silent step itself
+})
+
+test('a step the provider paused was work too: silence behind it is asked again', () => {
+  const ends: unknown[] = []
+  return run([[Q()], [text('')], [text('NO_REPLY')], [text('Told.')]], [quiet(ends)], async (c) => {
+    const orig = c.claude.stream.bind(c.claude)
+    c.claude.stream = async (req, h) => { const m = await orig(req, h); return c.claude.calls.length === 2 ? { ...m, content: [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: {} }], stop_reason: 'pause_turn' } as never : m }
+    await c.go()
+    assert.deepEqual([c.nudges(), c.texts(), ends], [['empty'], ['Told.'], []])
+  })
+})
+
+test('words, then work, then a quiet call: the words were from before the work, so its result is still owed', () => {
+  const ends: unknown[] = []
+  return run([[text('Two are open.'), Q()], [W()], [Q('q2', 2)], [text('NO_REPLY')], [text('It went to Bob.')]], [quiet(ends), work], async (c) => {
+    await c.go()
+    assert.deepEqual([c.nudges(), c.texts().at(-1), ends], [['empty'], 'It went to Bob.', []])
+  })
 })
 
 test('words after it: they are the reply, and quietEnd does not run', async () => {
@@ -200,6 +218,33 @@ test('a message sent during the silent step is answered by the same turn, after 
     c.claude.stream = async (req, h) => { const m = await orig(req, h); if (c.claude.calls.length === 2) await c.ctx.loop.sendPrompt({ agentId: c.id, messageId: 's1', text: 'and the weather?' }); if (c.claude.calls.length === 3) assert.deepEqual(ends, [1]); return m }
     await c.go()
     assert.deepEqual([c.texts(), ends, c.nudges(), c.heard], [['Sunny.'], [1], [], ['Sunny.']])
+  })
+})
+
+test('that late message is owed words: silence for it is asked again', () => {
+  const ends: unknown[] = []
+  return run([[Q()], [text('NO_REPLY')], [text('NO_REPLY')], [text('Sunny.')]], [quiet(ends)], async (c) => {
+    const orig = c.claude.stream.bind(c.claude)
+    c.claude.stream = async (req, h) => { const m = await orig(req, h); if (c.claude.calls.length === 2) await c.ctx.loop.sendPrompt({ agentId: c.id, messageId: 's1', text: 'and the weather?' }); return m }
+    await c.go()
+    assert.deepEqual([c.nudges(), c.texts(), ends], [['empty'], ['Sunny.'], [1]])
+  })
+})
+
+test('a send-now read just as a step with calls ends is owed words too', () => {
+  const ends: unknown[] = []
+  return run([[Q()], [Q('q2', 2)], [text('NO_REPLY')], [text('A reply.')]], [quiet(ends)], async (c) => {
+    const orig = c.claude.stream.bind(c.claude), client: ClaudeClient = c.claude
+    c.claude.stream = async (req, h) => {
+      const m = await orig(req, h)
+      if (c.claude.calls.length !== 2) return m
+      client.interrupt = () => true // the step is as good as over: it ends by itself, with its call
+      await c.ctx.loop.sendPrompt({ agentId: c.id, messageId: 's1', text: 'and B?', now: true })
+      client.interrupt = () => false
+      return m
+    }
+    await c.go()
+    assert.deepEqual([c.nudges(), c.texts(), ends], [['empty'], ['A reply.'], []])
   })
 })
 
