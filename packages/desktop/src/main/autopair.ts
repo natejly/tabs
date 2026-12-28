@@ -111,7 +111,7 @@ export class AutoPair {
       const ended = !!own?.revoked.some((g) => meet(g, names)) // the owner took its access here away: it stays out until a code
       if (sign === 'expired' && on && c.auto && b?.grant === 'owner' && !b.noServe && !ended) return this.asking(not)
       if (sign === 'expired' || sign === 'stranger' || c.moved) return { ...over, said: OVER }
-      if (b?.noServe) return { ...c, ...this.oneWay(b.ended ? here : whole, !!b.ended) }
+      if (b?.noServe) return { ...c, ...this.oneWay(here, !!b.ended, !!whole) }
       if (!own) return { ...c, alone: 'down' }
       if (whole) return { ...c, both: true }
       return on && !ended && c.auto && b && !b.oneWay && this.d.now() - b.pairedAt < SOON ? { ...c, alone: 'soon' } : c
@@ -124,10 +124,11 @@ export class AutoPair {
     return this.asking(c)
   }
   /** What a paired one whose server may run nothing here can still do. */
-  private oneWay(here: string[] | undefined, ended: boolean): { said: string; inside?: string } {
-    if (ended) return here ? { inside: here[0]!, said: t('This computer can use it. Its access here was ended and it can run no commands here, but it still has a sign-in for part of this computer, such as coding sessions.') }
-      : { said: t('This computer can use it. Its access here was ended, so it can neither use this computer nor run anything here.') }
-    return { said: here ? t('Each can use the other\'s server, but it may not run commands directly here, as you chose.') : t('This computer can use it. It may not run anything here, as you chose.') }
+  private oneWay(here: string[] | undefined, ended: boolean, whole: boolean): { said: string; inside?: string } {
+    if (whole && !ended) return { said: t('Each can use the other\'s server, but it may not run commands directly here, as you chose.') }
+    if (here) return { inside: here[0]!, said: ended ? t('This computer can use it. Its access here was ended and it can run no commands here, but it still has a sign-in for part of this computer, such as coding sessions.')
+      : t('This computer can use it. It may not run commands directly here, as you chose, but it has a sign-in for part of this computer, such as coding sessions.') }
+    return { said: ended ? t('This computer can use it. Its access here was ended, so it can neither use this computer nor run anything here.') : t('This computer can use it. It may not run anything here, as you chose.') }
   }
   private asking(c: TailnetComputer): TailnetComputer {
     const no = this.no.get(c.url!)

@@ -203,7 +203,7 @@ test('a sign-in for a part of this server is not the other direction, and one th
   r.s.own = { ...r.s.own, inside: [link, ['m-a', '100.64.0.2']] }
   assert.deepEqual(await row(r), { ...none, paired: true, both: true })
   r.s.own = { ...r.s.own, inside: [link] }; r.s.backends = [listed(A, { noServe: true })]
-  assert.deepEqual(await row(r), { ...none, paired: true, said: 'This computer can use it. It may not run anything here, as you chose.' })
+  assert.deepEqual(await row(r), { ...none, paired: true, inside: 'link', said: 'This computer can use it. It may not run commands directly here, as you chose, but it has a sign-in for part of this computer, such as coding sessions.' })
 })
 
 test('a sign-in that ran out at a computer that is kept out here waits for a press, and the row does not say that it comes by itself', async () => {

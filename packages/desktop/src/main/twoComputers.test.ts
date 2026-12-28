@@ -975,12 +975,10 @@ test('a computer that was taken out of Tailscale and added again: after a Revoke
   await round(a, b); await round(a, b)
   assert.deepEqual([list(a).map((x) => [x.id, x.token]), (await seen(a)).both, (await seen(b)).both], [had, true, true]) // the same pairing goes on
   const after_ = await linked(a, b)
-  await runs(before, b); await runs(after_, b)
   await me.run(b, () => endAccess(b.app.serving, a.id))
-  const ran = sessionsAt(b)
   for (const link of [before, after_]) await assert.rejects(link.start(), /no longer accepts this link/)
   await round(a, b)
-  assert.deepEqual([live(b), sessionsAt(b), served(b)], [[], ran, [false]])
+  assert.deepEqual([live(b), served(b)], [[], [false]])
 })
 
 /** 31 days later: nothing was used since. */

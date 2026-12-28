@@ -4677,6 +4677,7 @@
   "This commit changed no files.": "This commit changed no files.",
   "This computer": "This computer",
   "This computer can use it. It may not run anything here, as you chose.": "This computer can use it. It may not run anything here, as you chose.",
+  "This computer can use it. It may not run commands directly here, as you chose, but it has a sign-in for part of this computer, such as coding sessions.": "This computer can use it. It may not run commands directly here, as you chose, but it has a sign-in for part of this computer, such as coding sessions.",
   "This computer can use it. Its access here was ended and it can run no commands here, but it still has a sign-in for part of this computer, such as coding sessions.": "This computer can use it. Its access here was ended and it can run no commands here, but it still has a sign-in for part of this computer, such as coding sessions.",
   "This computer can use it. Its access here was ended, so it can neither use this computer nor run anything here.": "This computer can use it. Its access here was ended, so it can neither use this computer nor run anything here.",
   "This computer has a new Tailscale address. Tabs moves its server there by itself, usually within a minute.": "This computer has a new Tailscale address. Tabs moves its server there by itself, usually within a minute.",

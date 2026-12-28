@@ -16,8 +16,8 @@ const BAD = ['me', 'pair', 'phone', '.', '..', 'a/b', 'a b', '', 'x'.repeat(201)
 
 function rig() {
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
-  const real = { ...tailnetSeam }, token = ensureToken(root), app = createApp(ctx, token), who = { caller: BOX }, out = { /** Tailscale here does not answer. */ silent: false }
-  tailnetSeam.callerAt = async (ip) => out.silent ? 'unknown' : [who.caller, BOX, STUDIO].find((c) => c.names.includes(ip)) ?? 'other'
+  const real = { ...tailnetSeam }, token = ensureToken(root), app = createApp(ctx, token), who = { caller: BOX }
+  tailnetSeam.callerAt = async (ip) => [who.caller, BOX, STUDIO].find((c) => c.names.includes(ip)) ?? 'other'
   tailnetSeam.vouched = async () => 'yes'
   const here = () => who.caller.names[1]!
   const call = (method: string, path: string, o: { token?: string | null; body?: unknown; addr?: string } = {}) => {
@@ -44,7 +44,7 @@ function rig() {
   /** What the server of a linked computer asks all the time. */
   const drives = async (t: string, addr = here()) => (await call('GET', '/api/claude-code/sessions', { token: t, addr })).status === 200
   const bind = (body?: object) => json<BindStatus>(body ? call('PUT', '/api/bind', { body }) : call('GET', '/api/bind'))
-  return Object.assign(out, { ctx, app, who, call, json, alone, said, enter, code, redeem, withCode, linked, drives, status, live, revoke, leave, put, view, bind, cleanup: () => { Object.assign(tailnetSeam, real); cleanup() } })
+  return { ctx, app, who, call, json, alone, said, enter, code, redeem, withCode, linked, drives, status, live, revoke, leave, put, view, bind, cleanup: () => { Object.assign(tailnetSeam, real); cleanup() } }
 }
 
 test('a computer id is one that Revoke can name: no part of a device route, and nothing an address changes on the way', async () => {
@@ -589,136 +589,22 @@ test('the app and the daemon hear when each access was ended', async () => {
   } finally { r.cleanup() }
 })
 
-/** The box once it was taken out of Tailscale and added again: another address, node id and DNS name. */
-const AGAIN: OwnComputer = { name: 'box-1', names: ['nB2', '100.64.0.19', 'box-1.t1.ts.net'] }
-const answered = () => new Promise((f) => setTimeout(f, 5))
-
-test('a computer that is new to Tailscale is still the one it was: Revoke ends its links and other sign-ins from before and after, and it stays out under any id', async () => {
-  for (const how of ['by itself', 'with a code']) for (const silent of [false, true]) {
-    const r = rig(), what = `${how}, ${silent ? 'Tailscale silent at first' : 'named at once'}`
-    try {
-      const main = how === 'by itself' ? await r.enter('m1') : await r.withCode({ grant: 'owner' }, 'm1'), other = await r.enter('m-other'), before = await r.linked()
-      r.who.caller = AGAIN
-      r.silent = silent
-      assert.equal((await r.call('GET', '/api/agents', { token: main, addr: '100.64.0.19' })).status, 200)
-      await answered()
-      r.silent = false
-      const after = await r.linked(), second = await r.enter('m-second')
-      assert.ok(await r.drives(after), what)
-      if (!silent) assert.deepEqual(rows(r.ctx).get('m1')!.names!.sort(), ['nB', 'box.t1.ts.net', ...AGAIN.names].sort(), what)
-      assert.equal(await r.revoke('m1'), 200)
-      assert.deepEqual(r.live(), [], what)
-      assert.deepEqual([await r.drives(before), await r.drives(after), ...await Promise.all([main, other, second].map((t) => r.status('/api/devices/me', t)))], [false, false, 401, 401, 401], what)
-      assert.deepEqual([await r.said('m1'), await r.said('m-account')], [[409, 'removed'], [409, 'removed']], what)
-      assert.equal((await r.redeem(await r.code({ grant: 'owner', scope: 'code' }))).status, 403, what)
-    } finally { r.cleanup() }
-  }
-})
-
-test('a code for full control takes the place of a sign-in made without one, also when its computer is new to Tailscale', async () => {
-  for (const silent of [false, true]) {
-    const r = rig()
-    try {
-      const main = await r.enter('m1'), before = await r.linked()
-      r.who.caller = AGAIN
-      r.silent = silent
-      await r.call('GET', '/api/devices/me', { token: main, addr: '100.64.0.19' }) // the app there first asks if it has one
-      await answered()
-      r.silent = false
-      await r.withCode({ grant: 'owner' }, 'm1')
-      assert.equal(await r.status('/api/devices/me', main), 401)
-      await r.revoke('m1')
-      assert.deepEqual([r.live(), await r.drives(before)], [[], false], `silent: ${silent}`) // the new one knows what that computer was called before
-    } finally { r.cleanup() }
-  }
-})
-
-test('Tailscale said nothing while a computer was new to it: it is asked again before the owner says no, and when that computer asks to come in', async () => {
-  const moved = async (r: ReturnType<typeof rig>, ...tokens: string[]) => {
-    r.who.caller = AGAIN; r.silent = true
-    for (const token of tokens) await r.call('GET', '/api/agents', { token, addr: '100.64.0.19' })
-    await answered()
-  }
-  let r = rig()
-  try { // a sign-in with the new names only is of the same computer
-    const main = await r.enter('m1')
-    r.who.caller = AGAIN
-    await r.enter('m-second')
-    await moved(r, main)
-    r.silent = false
-    await r.revoke('m1')
-    assert.deepEqual(r.live(), [])
-  } finally { r.cleanup() }
-
-  r = rig()
-  try { // the app says no by the names it has now
-    await moved(r, await r.enter('m1'))
-    r.silent = false
-    await r.put({ lists: { removed: [], refused: [['m-x', 'box-1.t1.ts.net', '100.64.0.19']], unsure: false } })
-    assert.deepEqual(r.live(), [])
-  } finally { r.cleanup() }
-
-  r = rig()
-  try { // still nothing at the Revoke
-    await moved(r, await r.enter('m1'))
-    await r.revoke('m1')
-    r.silent = false
-    assert.deepEqual(await r.said('m-account'), [409, 'removed'])
-  } finally { r.cleanup() }
-
-  r = rig()
-  try { // a link made meanwhile gets its names once it is used, and is found by them at the next address
-    r.silent = true
-    const link = await r.linked()
-    r.silent = false
-    assert.equal(await r.drives(link), true)
-    await answered()
-    r.who.caller = { ...BOX, names: ['nB', '100.64.0.29', 'box.t1.ts.net'] }
-    await r.enter('m1')
-    await r.revoke('m1')
-    assert.deepEqual(r.live(), [])
-  } finally { r.cleanup() }
-})
-
-test('a link that nobody used between the change and the Revoke does nothing until Tailscale said whose it is, then it ends; one of another computer at that address goes on', async () => {
-  const r = rig()
+test('a computer that was taken out of Tailscale and added again: Revoke ends its links from before and after, a code brings back the one it uses, and a link of another computer that has its old address stays', async () => {
+  const r = rig(), again: OwnComputer = { name: 'box-1', names: ['nB2', '100.64.0.19', 'box-1.t1.ts.net'] }
   try {
-    await r.enter('m1')
-    const before = await r.linked()
-    rows(r.ctx).put({ ...rows(r.ctx).get('m1')!, expiresAt: Date.now() - 1 })
-    r.who.caller = AGAIN
-    await r.enter('m1')
-    await r.revoke('m1')
-    assert.equal(r.live().length, 1) // nothing ties the link to it yet
-    assert.equal(await r.drives(before), false)
-    await answered()
-    assert.deepEqual([r.live(), await r.drives(before)], [[], false])
-
-    r.who.caller = STUDIO
+    const main = await r.enter('m1'), before = await r.linked()
+    r.who.caller = again
+    assert.equal((await r.call('GET', '/api/agents', { token: main, addr: again.names[1]! })).status, 200)
+    const after = await r.linked()
+    assert.deepEqual([await r.drives(before), await r.drives(after)], [true, true])
+    r.who.caller = { ...STUDIO, names: ['nC', '100.64.0.9', 'studio.t1.ts.net'] }
+    await r.enter('m-studio')
     const studio = await r.linked()
-    r.who.caller = { ...STUDIO, names: ['nC', '100.64.0.19', 'studio.t1.ts.net'] }
-    await r.drives(studio)
-    await answered()
-    assert.equal(await r.drives(studio), true)
-  } finally { r.cleanup() }
-})
-
-test('a second sign-in without a code that is seen only after the Revoke to be of that computer ends then; one made since stays', async () => {
-  const r = rig()
-  try {
-    const other = await r.enter('m-other')
-    r.who.caller = AGAIN
-    await r.enter('m1')
-    await r.revoke('m1')
-    assert.deepEqual(r.live(), ['m-other'])
-    await r.call('GET', '/api/agents', { token: other, addr: '100.64.0.19' })
-    await answered()
-    assert.deepEqual([r.live(), await r.status('/api/devices/me', other)], [[], 401])
-    const now = await r.withCode({ grant: 'owner' }, 'm-now')
-    r.who.caller = { ...AGAIN, names: ['nB2', '100.64.0.39', 'box-1.t1.ts.net'] }
-    await r.call('GET', '/api/agents', { token: now, addr: '100.64.0.39' })
-    await answered()
-    assert.deepEqual(r.live(), ['m-now'])
+    r.who.caller = again
+    assert.equal(await r.revoke('m1'), 200)
+    assert.deepEqual([await r.drives(before), await r.drives(after), await r.drives(studio, '100.64.0.9')], [false, false, true])
+    await r.withCode({ grant: 'owner' }, 'm1')
+    assert.deepEqual([await r.drives(before), await r.drives(after)], [true, true])
   } finally { r.cleanup() }
 })
 

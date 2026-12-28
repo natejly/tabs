@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -65,16 +65,6 @@ export function removeServer(root: string, url: string): ServerEntry | undefined
 /** The owner joined with this pairing again, at whichever address: what was ended here before that is over (ended.ts). */
 export function joinedNow(root: string, token: string): void {
   writePrivateText(serversFile(root), JSON.stringify(readList(root).map((x) => (isEntry(x) && x.deviceToken === token ? { ...x, joinedAt: Date.now() } : x)), null, 2))
-}
-
-/** The servers, each one joined in the terminal with when that was. A version from before that was kept wrote the file at each join, so an end from before that is not about it. */
-export function datedServers(root: string): ServerEntry[] {
-  const l = readList(root), undated = (x: unknown): x is ServerEntry => isEntry(x) && x.source !== 'desktop' && typeof x.joinedAt !== 'number'
-  if (l.some(undated)) {
-    const joinedAt = Math.ceil(statSync(serversFile(root)).mtimeMs) + 20 // the clock of files is a little behind
-    writePrivateText(serversFile(root), JSON.stringify(l.map((x) => (undated(x) ? { ...x, joinedAt } : x)), null, 2))
-  }
-  return loadServers(root)
 }
 
 /** Keeps which computer the server of this pairing is on, asked while it is joined or connected at `at`. The first answer stays: once the owner has ended that computer's access here, its server is not the one to say who it is. */
