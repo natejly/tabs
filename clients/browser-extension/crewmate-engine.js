@@ -2,7 +2,7 @@
 // `pnpm --filter @tabs/desktop exec tsx scripts/crewmate-web.ts`. crewmateWeb.test.ts fails when this file is stale.
 // packages/desktop/src/renderer/src/components/crewmate/geometry.ts
 var MATE_SHAPE_IDS = ["squircle", "circle", "pebble", "triangle", "drop", "flower", "hex", "blob"];
-var MOOD_IDS = ["idle", "happy", "thinking", "working", "waiting", "surprised", "sad", "error", "sleepy", "done", "love", "watching"];
+var MOOD_IDS = ["idle", "happy", "thinking", "working", "waiting", "surprised", "sad", "error", "sleepy", "done", "love", "watching", "notice"];
 var APP_MOOD = {
   idle: "idle",
   listening: "thinking",
@@ -226,8 +226,10 @@ var MOODS = {
   sleepy: mk({ w: 24, h: 5, y: 7, sq: 0.05, by: 7, rot: 2.5, sac: 0, trk: 0.3, br: 2.2, brf: 0.1, wob: 0.5, zz: 1, bl: 0 }),
   done: mk({ w: 30, h: 9, gap: 48, y: -2, ar: 1, spark: 1, wob: 1.5, sac: 0.2, trk: 1 }),
   love: mk({ w: 36, h: 33, gap: 52, he: 1, sac: 0.2, trk: 1, wob: 1.2 }),
-  watching: mk({ w: 18, h: 30, y: -1, sac: 1.3, trk: 0.25, wob: 0.8, bl: 0.8 })
+  watching: mk({ w: 18, h: 30, y: -1, sac: 1.3, trk: 0.25, wob: 0.8, bl: 0.8 }),
   // eyes sweep side to side (gaze below); the body stays calm
+  notice: mk({ w: 19, h: 39, gap: 46, sac: 0, bl: 0.9 })
+  // the mouse is on it: eyes open wider and stay on the pointer
 };
 var lodFor = (size) => size <= 24 ? 0 : size <= 64 ? 1 : 2;
 var LOD_N = [28, 40, 72];
@@ -446,6 +448,14 @@ function step(S, I, dt) {
     case "watching":
       rot += 1 * Math.sin(TAU * 0.09 * tl + ph);
       break;
+    case "notice":
+      u = S.moodT / 0.5;
+      if (u < 1) {
+        q2 = Math.sin(Math.PI * u);
+        sqp -= 0.075 * q2;
+        dy -= 3 * q2;
+      }
+      break;
     case "waiting":
       break;
     // calm: the nudge below is its only motion
@@ -507,8 +517,9 @@ function step(S, I, dt) {
     dy -= 1.6 * talkB;
     sqp += 0.012 * talkB;
   } else S.talkT = 0;
-  rot += lean;
-  dx += lean * 0.4;
+  q2 = mood === "notice" ? 1.6 : 1;
+  rot += lean * q2;
+  dx += lean * 0.4 * q2;
   dx *= M;
   dy *= M;
   rot *= M;

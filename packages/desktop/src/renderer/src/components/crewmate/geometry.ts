@@ -5,7 +5,7 @@
 
 export const MATE_SHAPE_IDS = ['squircle', 'circle', 'pebble', 'triangle', 'drop', 'flower', 'hex', 'blob'] as const
 export type Shape = (typeof MATE_SHAPE_IDS)[number]
-export const MOOD_IDS = ['idle', 'happy', 'thinking', 'working', 'waiting', 'surprised', 'sad', 'error', 'sleepy', 'done', 'love', 'watching'] as const
+export const MOOD_IDS = ['idle', 'happy', 'thinking', 'working', 'waiting', 'surprised', 'sad', 'error', 'sleepy', 'done', 'love', 'watching', 'notice'] as const
 export type Mood = (typeof MOOD_IDS)[number]
 
 /** The app's AvatarMood (plugins/avatar/mood.ts) to the engine mood. `speaking` is idle plus a gentle talk bob (see TALK_MOODS). */
@@ -174,6 +174,7 @@ export const MOODS: Record<Mood, MoodDef> = {
   done: mk({ w: 30, h: 9, gap: 48, y: -2, ar: 1, spark: 1, wob: 1.5, sac: 0.2, trk: 1 }),
   love: mk({ w: 36, h: 33, gap: 52, he: 1, sac: 0.2, trk: 1, wob: 1.2 }),
   watching: mk({ w: 18, h: 30, y: -1, sac: 1.3, trk: 0.25, wob: 0.8, bl: 0.8 }), // eyes sweep side to side (gaze below); the body stays calm
+  notice: mk({ w: 19, h: 39, gap: 46, sac: 0, bl: 0.9 }), // the mouse is on it: eyes open wider and stay on the pointer
 }
 
 // ---- level of detail --------------------------------------------------------------
@@ -371,6 +372,10 @@ export function step(S: Sim, I: StepIn, dt: number): Frame {
     case 'watching':
       rot += 1 * Math.sin(TAU * 0.09 * tl + ph)
       break
+    case 'notice': // once, on arriving: a small stretch up; after that only the eyes and the lean below
+      u = S.moodT / 0.5
+      if (u < 1) { q = Math.sin(Math.PI * u); sqp -= 0.075 * q; dy -= 3 * q }
+      break
     case 'waiting':
       break // calm: the nudge below is its only motion
     case 'surprised':
@@ -411,7 +416,8 @@ export function step(S: Sim, I: StepIn, dt: number): Frame {
   // talking: a small rhythmic bob on top of idle (the eyes bounce with it below)
   let talkB = 0
   if (I.talk) { S.talkT += dt; talkB = Math.sin(TAU * 3.1 * S.talkT) * 0.5 + 0.5 * Math.sin(TAU * 4.7 * S.talkT + 1); dy -= 1.6 * talkB; sqp += 0.012 * talkB } else S.talkT = 0
-  rot += lean; dx += lean * 0.4
+  q = mood === 'notice' ? 1.6 : 1
+  rot += lean * q; dx += lean * 0.4 * q
   dx *= M; dy *= M; rot *= M; sqp *= M; uni = (1 + (uni - 1) * M) * pulse
   sqp = sp(S, SI.sqp, sqp, 34, 0.7, dt)
   const sqT = clamp(sqb + sqp, -0.3, 0.35)
