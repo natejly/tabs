@@ -237,7 +237,8 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     if (who === 'unknown') return refuse('tailscale did not answer', 'That computer could not ask Tailscale who is calling. Open Tailscale there and try again, or use a code.', 503)
     if (who !== 'own') return refuse('not an own computer', no.error, 403)
     if (!autoPairOn(ctx)) return c.json(no, 403) // turned off while Tailscale was asked
-    const taken = rows(ctx).get(b.machineId)?.revokedAt ? 'That computer was removed from this server. Pair it with a code.' : refusePaired(ctx, b)
+    const row = rows(ctx).get(b.machineId), gone = row ? row.revokedAt : removedBefore(ctx).some((x) => !x.computer && x.id === b.machineId)
+    const taken = gone ? 'That computer was removed from this server. Pair it with a code.' : refusePaired(ctx, b)
     if (taken) return refuse('already known or removed', taken, 409)
     return c.json(enroll(ctx, b, { grant: 'owner', secrets: false }, undefined, 'tailnet')) // the same power as an Add a computer code
   })
@@ -270,24 +271,30 @@ export function revokeTree(ctx: Ctx, id: string, by: string, machineOnly = false
 
 /** `computer`: only its connection was taken away (a computer with no device of its own here, or a stale one). */
 const Removed = z.array(z.object({ id: z.string(), at: z.number(), computer: z.literal(true).optional() }))
-/** Every device and computer that was removed here and is not back. */
-function removed(ctx: Ctx): z.infer<typeof Removed> | undefined {
-  const out: z.infer<typeof Removed> = rows(ctx).list().flatMap((d) => (d.revokedAt ? [{ id: d.id, at: d.revokedAt }] : []))
+type Removed = z.infer<typeof Removed>
+/** What was removed in data used before this. Kept although this data may know nothing of it: the data opened after this one may be a copy from when it was still paired. */
+const removedBefore = (ctx: Ctx): Removed => ctx.store<{ id: string; list?: Removed }>('device_settings').get('removed-before')?.list ?? []
+/** Every device and computer that was removed, here or in data used before this, and is not back. */
+function removed(ctx: Ctx): Removed | undefined {
+  const out: Removed = rows(ctx).list().flatMap((d) => (d.revokedAt ? [{ id: d.id, at: d.revokedAt }] : []))
+  const add = (x: Removed[number]) => { if (!out.some((o) => o.id === x.id)) out.push(x) }
   for (const e of ctx.audit.list({ kinds: ['device_revoked', 'machine_removed'], limit: 1000 })) { // a computer leaves no row behind
     const id = e.kind === 'machine_removed' ? e.data.machineId : e.data.machineOnly ? e.data.deviceId : undefined
-    if (typeof id === 'string' && ctx.bridge.credentialSince(id) === undefined && !out.some((x) => x.id === id)) out.push({ id, at: e.ts, computer: true })
+    if (typeof id === 'string' && ctx.bridge.credentialSince(id) === undefined) add({ id, at: e.ts, computer: true })
   }
+  for (const x of removedBefore(ctx)) if (ctx.bridge.credentialSince(x.id) === undefined && (x.computer || !rows(ctx).get(x.id))) add(x)
   return out.length ? out : undefined
 }
 /** Another data folder of this computer was opened: what the owner removed in the last one stays removed, unless it was paired after that. */
 function removeAgain(ctx: Ctx, told: unknown): void {
-  const revoked: DeviceRow[] = []
-  for (const { id, at, computer } of Removed.parse(told)) {
+  const revoked: DeviceRow[] = [], list = Removed.parse(told)
+  for (const { id, at, computer } of list) {
     const d = rows(ctx).get(id)
     if (ctx.bridge.isHome(id)) continue
-    if (computer) { if ((ctx.bridge.credentialSince(id) ?? Infinity) <= at) ctx.bridge.removeMachine(id) }
-    else if (d && !d.revokedAt && d.createdAt <= at) revoked.push(...revokeTree(ctx, id, 'owner').revoked)
+    if (!computer && d && !d.revokedAt && d.createdAt <= at) revoked.push(...revokeTree(ctx, id, 'owner').revoked)
+    else if ((ctx.bridge.credentialSince(id) ?? Infinity) <= at) ctx.bridge.removeMachine(id) // also a device that was only a connection when this data was last used
   }
+  ctx.store<{ id: string; list?: Removed }>('device_settings').put({ id: 'removed-before', list: [...list, ...removedBefore(ctx).filter((x) => !list.some((y) => y.id === x.id))] })
   notifyRevoked(ctx, revoked)
 }
 

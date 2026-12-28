@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { tailnetSeam } from './index.js'
+import devices, { tailnetSeam } from './index.js'
 import { callerAt, type Caller } from './tailnetid.js'
 
 const IP = '100.64.0.9'
@@ -72,6 +72,8 @@ test('POST /pair/tailnet: off by default, direct tailnet callers only, owner gra
     assert.equal((await set(false, j.deviceToken)).status, 403) // a paired computer cannot change the switch
     assert.equal((await app.request('/api/devices/m1', { method: 'DELETE', headers: { authorization: `Bearer ${token}` } }, from('127.0.0.1'))).status, 200)
     assert.equal((await pair()).status, 409) // removed by the owner: only a code brings it back
+    devices.takeOver!(ctx, [{ id: 'm2', at: Date.now() }]) // removed in the data used before this, which never had it
+    assert.equal((await pair({ body: { machineId: 'm2' } })).status, 409)
     assert.equal((await set(false)).status, 200)
     assert.equal((await pair({ body: { machineId: 'm2' } })).status, 403)
   } finally { tailnetSeam.callerAt = real; cleanup() }

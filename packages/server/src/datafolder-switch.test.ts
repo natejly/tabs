@@ -123,6 +123,27 @@ test('a device that was removed stays removed on the other data, whichever of th
   } finally { await s.cleanup() }
 })
 
+test('a phone that was removed stays removed on a second backup, also when the first one is from before it was paired', { skip, timeout: 240_000 }, async () => {
+  const s = new Server(fs.realpathSync(folder()))
+  try {
+    const { dest: monday } = await s.story(), wednesday = path.join(s.home, 'Wednesday')
+    const phone = await s.pair('phone')
+    assert.equal((await s.api('POST', '/api/apps/backup/run', {})).body.lastRuns.local.status, 'ok')
+    await s.unpair('phone')
+    await s.use(monday)
+    await s.restart('SIGTERM')
+    assert.deepEqual([await s.used(), await s.gets(phone)], [dataRootId(monday), 401])
+
+    const snaps = (await s.api<{ id: string; repo: string; at: number }[]>('GET', '/api/apps/backup/snapshots?target=local')).body.sort((a, b) => b.at - a.at)
+    const r = await s.api('POST', '/api/apps/backup/restore', { target: 'local', snapshot: snaps[0]!.id, repo: snaps[0]!.repo, dest: wednesday, passphrase: 'a long passphrase' })
+    assert.equal(r.status, 200, JSON.stringify(r.body))
+    await s.use(wednesday)
+    await s.restart('SIGTERM')
+    assert.deepEqual([await s.used(), await s.gets(phone)], [dataRootId(wednesday), 401])
+    assert.ok((await s.api<{ kind: string }[]>('GET', '/api/devices')).body.every((d) => !JSON.stringify(d).includes('m-phone')), 'it was known there, and is not any more')
+  } finally { await s.cleanup() }
+})
+
 test('a data folder set in a .env file is used as it is, whatever folder was chosen in the app', { timeout: 120_000 }, async () => {
   const home = fs.realpathSync(folder()), dev = path.join(home, 'dev'), other = path.join(home, 'Restored'), cwd = path.join(home, 'checkout'), own = path.join(home, '.boathouse')
   for (const d of [own, other, cwd]) fs.mkdirSync(d)
