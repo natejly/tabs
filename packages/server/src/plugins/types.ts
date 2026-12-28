@@ -200,7 +200,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * Per-turn routing for an owner (`initiator: 'user'`) message. First defined `turnModel` / `preface` / `note` across plugins wins.
    * Asked of every registered plugin, enabled or not (as the voice routing always was). `busy` = a turn is live or the message is being steered into one.
    * `turnModel` runs this turn on another model; `preface` and `note` are extra text blocks (preface, then the note) in the turn's user message.
-   * `tell` (any plugin's): something was done or refused for this message that the owner must hear about, so the turn may not end in silence.
+   * `tell` (any plugin's): something was done or refused for this message that the owner must hear about, so a reaction (any call with `quietAfter`) may not stand in for the reply.
    * A `turnModel` turn that calls a non-`endsTurn` tool is handed back to the Bot's model and audited as `<pluginId>.escalated`.
    * `from`, `scripted` and `wrapAs` say the text is not the owner's own typing: a hook that reads it as a command must check them.
    */
@@ -256,7 +256,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   viewing?(ctx: Ctx, agent: Agent, ref: ViewingRef): string | undefined
   /** Validates and returns the plugin's own fields of an incoming `viewing` ref (http parses only kind/id/version/url/title itself; `raw` carries the rest, untrusted). Throw `HttpError(400)` on bad input; return undefined for a ref that is not yours. Merged into the ref the loop sees. */
   parseViewing?(raw: Record<string, unknown>): Partial<ViewingRef> | undefined
-  /** Extra blocks for the owner's message head (beside <viewing> and <notice>), for owner-started turns (never agent, routine, task or heartbeat ones). `t`/`signal` are the turn's target and abort signal; a note may wait on work (the signal ends it). `tell`: the note reports something done for this message that the owner must hear about, so the turn may not end in silence. Errors are logged. */
+  /** Extra blocks for the owner's message head (beside <viewing> and <notice>), for owner-started turns (never agent, routine, task or heartbeat ones). `t`/`signal` are the turn's target and abort signal; a note may wait on work (the signal ends it). `tell`: the note reports something done for this message that the owner must hear about, so a reaction (any call with `quietAfter`) may not stand in for the reply. Errors are logged. */
   notes?(ctx: Ctx, agent: Agent, m: { text: string; t?: Target; signal?: AbortSignal; voice?: boolean; files?: boolean; /** The text was typed by the owner: not a Bot message or wrapped payload. */ owner?: boolean; /** The owner's message entry id. */ messageId?: string }, has: (tool: string) => boolean): Promise<{ text: string; items?: ManifestItem[]; tell?: boolean } | undefined>
   /** `notes` for a turn that starts because background work ended or stalled (a job, a worker, a coding session: sent with `reportsWork`), whose text is `m.text`. Not for other task turns (the owner's Retry of a job, an app notice). Asked as that turn begins: the result may have waited behind a long turn, so what is true now belongs here, not in the message. Sync; errors are logged. */
   wakeNotes?(ctx: Ctx, agent: Agent, m: { text: string; t: Target }): { text: string; items?: ManifestItem[] } | undefined

@@ -322,7 +322,7 @@ export interface ConversationOpts {
   messageId?: string
   /** The owner message tagged other Bots: they answer, so this Bot's announcement is not a stall. */
   mentions?: unknown[]
-  /** Something done for this message before the turn began is still to be told (a plugin's `notes` or `turnRoute` with `tell`): silence is no whole reply. */
+  /** Something done for this message before the turn began is still to be told (a plugin's `notes` or `turnRoute` with `tell`): a call like a reaction (`ToolDef.quietAfter`) is no whole reply. */
   owes?: boolean
 }
 
@@ -1893,7 +1893,7 @@ export class Loop {
       }
 
       // L2: an owner/task turn that ends on nothing after tool calls; an owner turn with no tools too if the owner's message is in the chat (a hidden reaction turn may end empty), unless the model said NO_REPLY on purpose. Else NO_REPLY is silent only for proactive turns, which `pro` marks, and behind a quiet call.
-      const empty = !silent && !uses.length && (guard.toolCalls > 0 || lost || o.owes || (source === 'user' && !isNoReply(finalText) && !!answers && !!ctx.tx.get(answers))) && !pro && !o.hold && !quiet && !o.child && (source === 'user' || source === 'task') && !stripNoReply(finalText).trim() && !signal.aborted && msg.stop_reason !== 'pause_turn'
+      const empty = !silent && !uses.length && (guard.toolCalls > 0 || lost || (source === 'user' && !isNoReply(finalText) && !!answers && !!ctx.tx.get(answers))) && !pro && !o.hold && !quiet && !o.child && (source === 'user' || source === 'task') && !stripNoReply(finalText).trim() && !signal.aborted && msg.stop_reason !== 'pause_turn'
       if (!replayed) { // a replayed message is already in the history, and its cards are already shown
         this.put(signal, t.mSessionId, { role: 'assistant', content: silent || empty ? [{ type: 'text', text: silent ? QUIET_REPLY : EMPTY_REPLY }] : msg.content }) // an empty assistant message is invalid history
         this.serverToolEntries(t, msg.content, snap, turn)

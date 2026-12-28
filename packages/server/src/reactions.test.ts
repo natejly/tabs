@@ -451,7 +451,7 @@ test('something done for the message before the turn began (`tell` of a plugin\'
     assert.match(c.told('react'), OWED)
     assert.deepEqual([c.pills(), c.texts()], [0, ['Bob says yes.']])
   })
-  for (const script of [[[THUMB()], SILENT()], [SILENT()]]) await run([...script, [text('Stopped it.')]], async (c) => { // the word alone does not end it either
+  await run([[THUMB()], SILENT(), [text('Stopped it.')]], async (c) => {
     c.ctx.plugins.get('acme')!.turnRoute = () => ({ preface: '<notice>One worker was stopped.</notice>', tell: true })
     await c.say('m1', 'stop all')
     assert.deepEqual([c.pills(), c.texts()], [0, ['Stopped it.']])

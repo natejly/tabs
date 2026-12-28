@@ -84,11 +84,11 @@ test('router: an @Bot override routes with no model call, even when concierge is
   assert.equal(s.ctx.tx.page(s.main.id).some((e) => e.body.kind === 'approval'), false)
 }))
 
-test('router: "@Bot thanks" to a Bot that has nothing to add needs no words from the main Bot either', run(async (s) => {
+test('router: a Bot that failed or said nothing: the owner is owed that, whatever the main Bot answers', run(async (s) => {
   s.cast.say(s.budget.id, { text: 'NO_REPLY' })
-  const n = await s.note('@Budget thanks!')
-  assert.match(n!.text, /Budget, who read it and had nothing to add/)
-  assert.equal(n!.tell, undefined)
+  const n = await s.note('@Budget log 40 for lunch')
+  assert.match(n!.text, /did not answer/)
+  assert.equal(n!.tell, true)
 }))
 
 test('router: concierge off without an @mention never routes', run(async (s) => {
