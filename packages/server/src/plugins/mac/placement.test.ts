@@ -129,13 +129,14 @@ test('context and per-message note: every computer listed with the right cloud a
     s.hello('sliger', 'sliger-ubuntu', 'linux', { home: true, app: true })
     s.ctx.bridge.noteClient(s.agent.id, 'sliger')
     assert.match(computersNow(s.ctx, s.agent)!, /sliger-ubuntu online \(cloud\) \(local, where the owner is using Tabs now\)/)
-    // an iOS client has no computer: the app machine seen last is local
+    // an iOS client has no computer: the server's own is local while its app is open, whatever other computer with an app was seen last
     s.ctx.bridge.noteClient(s.agent.id, undefined)
     s.ctx.bridge.machines.put({ ...s.ctx.bridge.machines.get('mbp')!, lastSeen: Date.now() + 5000 })
+    assert.match(computersNow(s.ctx, s.agent)!, /sliger-ubuntu online \(cloud\) \(local/)
+    s.ctx.bridge.machines.put({ ...s.ctx.bridge.machines.get('sliger')!, capabilities: CAPS })
     assert.match(computersNow(s.ctx, s.agent)!, /Nate's MacBook online \(local/)
     // nobody has an app open: no local computer, and the note says so
     s.ctx.bridge.machines.put({ ...s.ctx.bridge.machines.get('mbp')!, capabilities: CAPS })
-    s.ctx.bridge.machines.put({ ...s.ctx.bridge.machines.get('sliger')!, capabilities: CAPS })
     assert.match(computersNow(s.ctx, s.agent)!, /No computer with the Tabs app open is connected/)
     // an unattended run has none, even with an app machine
     s.hello('mbp', "Nate's MacBook", 'darwin', { app: true })

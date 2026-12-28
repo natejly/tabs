@@ -1,7 +1,8 @@
 import type { BackendStatus, BackendView } from '@tabs/protocol'
-import { useCallback, useEffect, useState } from 'react'
+import { createElement, Fragment, useCallback, useEffect, useState } from 'react'
+import { t } from '../../../shared/i18n'
 import { errText } from '../api'
-import { askConfirm } from '../ui'
+import { askConfirm, Checkbox } from '../ui'
 
 // The backends (servers) this computer is paired to, as the switcher shows them. Tokens never get here: main sends id, name, url, kind and flags.
 
@@ -36,16 +37,28 @@ export async function switchTo(b: BackendView, status: Status): Promise<string |
   } catch (e) { return errText(e) }
 }
 
+/** Off its list, a computer that pairs both ways can still use this one: the question offers to end that too, and does unless the owner clears the box. `sure` false: this computer's own server is not running, so nobody can say whether it can. */
+function EndToo({ name, sure, onChange }: { name: string; sure: boolean; onChange(end: boolean): void }) {
+  const [end, setEnd] = useState(true)
+  return createElement('div', { className: 'stack gap-1' },
+    createElement(Checkbox, { checked: end, label: t('Also end its access to this computer'), onChange: (v: boolean) => { setEnd(v); onChange(v) } }),
+    createElement('span', { className: 'hint' }, !sure ? (end ? t("This computer's own server is not running, so Tabs can't check if {name} can use it. If it can, that ends when the server starts again.", { name }) : t('{name} may still be able to run Bots, commands and coding sessions here.', { name }))
+      : end ? t('{name} can no longer use this computer, and work it runs here stops.', { name }) : t('{name} can still run Bots, commands and coding sessions here.', { name })))
+}
+
 /** Remove (confirmed). Removing the active server switches to this computer's local server first, which restarts the app. */
 export async function removeConfirmed(b: BackendView): Promise<string | undefined> {
+  const inside = await (window.desktop.canUseThis?.(b.id) ?? Promise.resolve(false)).catch(() => false)
+  let end = !!inside
+  const text = b.active ? `This computer stops using it and switches to its own local server (Tabs restarts). Nothing on ${hostOf(b.url)} is deleted; you can pair with it again.` : `This computer forgets its sign-in for ${hostOf(b.url)}. Nothing on that server is deleted; you can pair with it again.`
   const ok = await askConfirm({
     title: `Remove ${b.name}?`,
-    body: b.active ? `This computer stops using it and switches to its own local server (Tabs restarts). Nothing on ${hostOf(b.url)} is deleted; you can pair with it again.` : `This computer forgets its sign-in for ${hostOf(b.url)}. Nothing on that server is deleted; you can pair with it again.`,
+    body: inside ? createElement(Fragment, null, createElement('p', null, text), createElement(EndToo, { name: b.name, sure: inside === true, onChange: (v) => { end = v } })) : text,
     confirmLabel: 'Remove', danger: true,
   })
   if (!ok) return undefined
   try {
-    const r = await window.desktop.removeBackend!(b.id)
+    const r = await window.desktop.removeBackend!(b.id, end)
     return r.ok ? undefined : errText(r.error ?? 'Could not remove')
   } catch (e) { return errText(e) }
 }

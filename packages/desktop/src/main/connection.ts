@@ -1,7 +1,11 @@
 // Check connection (staged report) and multi-route racing for one backend. No electron imports: the probes are injected.
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import { isTailnetBindHost, type DiagReport, type DiagStage, type RouteProbe, type TailscaleStatus } from '@tabs/protocol'
+import { randomBytes } from 'node:crypto'
+import { isTailnetBindHost, type Backend, type DiagReport, type DiagStage, type RouteProbe, type TailscaleStatus } from '@tabs/protocol'
+import { deviceProof, verifyDevice, type DeviceProof } from '@tabs/protocol/proof'
+import { shortHost } from './pairaddress'
 import { probeUrl, type ProbeResult } from './probe'
+
+export { deviceProof, verifyDevice }
 
 /** A faster route wins unless the preferred (earlier) one is within this many ms of it: a route a hair slower is not worth leaving. */
 export const ROUTE_SLACK_MS = 50
@@ -9,31 +13,33 @@ export const ROUTE_SLACK_MS = 50
 export type Probe = (url: string, o: { token?: string; timeoutMs: number }) => Promise<ProbeResult>
 export const defaultProbe: Probe = (url, o) => probeUrl(url, o)
 
-/**
- * Is `url` the server this device token was issued by? The server answers HMAC(sha256(token), nonce) at /device-proof, asked with only a 12-character prefix of that hash and a fresh nonce, so nothing sent can be turned into the answer
- * and a stranger on a saved LAN address (cafe Wi-Fi, a hotel) cannot give it. An older server has no such route: unproven, so never chosen.
- */
-export async function verifyDevice(url: string, token: string, fetchFn: typeof fetch = fetch, timeoutMs = 3000): Promise<boolean> {
-  const key = createHash('sha256').update(token).digest('hex'), nonce = randomBytes(16).toString('hex')
-  try {
-    const r = await fetchFn(`${url}/device-proof?k=${key.slice(0, 12)}&nonce=${nonce}`, { signal: AbortSignal.timeout(timeoutMs), redirect: 'error' })
-    if (!r.ok) return false
-    const got = String(((await r.json()) as { proof?: unknown }).proof ?? ''), want = createHmac('sha256', key).update(nonce).digest('hex')
-    return got.length === want.length && timingSafeEqual(Buffer.from(got), Buffer.from(want))
-  } catch { return false }
-}
-
 /** Probes every address at once. `best`: the first (most preferred) answering one whose latency is within ROUTE_SLACK_MS of the fastest. With `verify`, an answering address that fails it is not up (the token goes only to a verified server). */
 export async function raceRoutes(urls: readonly string[], probe: Probe = defaultProbe, timeoutMs = 3000, verify?: (url: string) => Promise<boolean>): Promise<{ probes: RouteProbe[]; best?: string }> {
   const probes = await Promise.all(urls.map(async (url): Promise<RouteProbe> => {
     const r = await probe(url, { timeoutMs })
-    if (r.ok && verify && !(await verify(url))) return { url, ok: false, rttMs: r.rttMs, reason: 'other' }
+    if (r.ok && verify && !(await verify(url))) return { url, ok: false, rttMs: r.rttMs, reason: 'other', stranger: true }
     return { url, ok: r.ok, rttMs: r.rttMs, ...(r.reason && { reason: r.reason }) }
   }))
   const up = probes.filter((p) => p.ok)
   if (!up.length) return { probes }
   const fastest = Math.min(...up.map((p) => p.rttMs))
   return { probes, best: up.find((p) => p.rttMs <= fastest + ROUTE_SLACK_MS)!.url }
+}
+
+/**
+ * Why a server's edited address list may not be saved, or undefined. Its token goes to the first address as it is and to the others once they prove themselves, so a new first one has to prove itself now.
+ * A new one further down that answers without the proof is another server; one that is silent now may wait in the list.
+ */
+export async function checkAddresses(b: Pick<Backend, 'url' | 'routes'>, list: readonly string[], prove: (url: string) => Promise<DeviceProof>): Promise<string | undefined> {
+  const key = (u: string) => { try { const x = new URL(u); return x.origin + x.pathname.replace(/\/+$/, '') } catch { return u } }
+  const had = new Set([b.url, ...(b.routes ?? [])].map(key))
+  const said = await Promise.all(list.map(async (u, i): Promise<string | undefined> => {
+    if (i ? had.has(key(u)) : key(u) === key(b.url)) return undefined
+    const p = await prove(u)
+    if (p === 'stranger') return `${shortHost(u)} answers, but not as this server. Check the address. If it is right, update Tabs on that computer first.`
+    return p === 'silent' && !i ? `${shortHost(u)} does not answer now, so it can't be the first address. Move it down, or try again when it answers.` : undefined
+  }))
+  return said.find(Boolean)
 }
 
 const REASONS: Record<string, string> = { refused: 'connection refused', timeout: 'no answer in time', dns: 'name not found', tls: 'certificate problem', unauthorized: 'sign-in rejected', other: 'unexpected answer' }

@@ -13,15 +13,15 @@ import { checkPorts, startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { hostSignals } from './hostSignals'
 import { machineId } from './daemon'
-import { joinNodes, letItUseThis, mintJoin, pairWithHome, serving as localServing } from './pairing'
-import { enableServing, localComputers, mintComputerCode, servingStatus, setAutoPair } from './localserving'
+import { askPairBack, autoPairNow, canUseThis, endAccessOf, joinNodes, mintJoin, nearby, pairWithHome, phonePaired, removeServer, serving as localServing, takePairAddress } from './pairing'
+import { enableServing, keepAddress, localComputers, mintComputerCode, servingStatus, setAutoPair } from './localserving'
 import * as tailscale from './tailscale'
 import { refreshDeviceToken } from './authRefresh'
 import { adoptRemoteToken, checkedToken, homeAnswers, localAnswerer, readLocalToken, remoteServer, runningBackendId, serverUrl, windowToken, workspace } from './server'
 import { toViews, cleanRoutes } from './backends'
-import { defaultProbe, diagnose, raceRoutes, type Probe } from './connection'
+import { checkAddresses, defaultProbe, deviceProof, diagnose, raceRoutes, verifyDevice, type Probe } from './connection'
 import { LOCAL_URL } from './remote'
-import { relaunchInto, removeBackendAndSwitch, retryHomeNow, switchBackend, tryHomeAgain } from './workspaceMain'
+import { relaunchInto, retryHomeNow, switchBackend, tryHomeAgain } from './workspaceMain'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile, repoRoot } from './paths'
 import { emitState, state } from './state'
@@ -95,7 +95,7 @@ async function htmlToPdf(html: string): Promise<Buffer> {
 /** `this` is the call's event: `this.sender` is the window that asked (any of the app's windows may). */
 export type IpcHandle = (channel: string, fn: (this: IpcMainInvokeEvent, ...args: any[]) => unknown) => void
 /** A chat, session or tab window runs the app, so it may call what the main window may, except what describes the main window itself (its visible chat, its coding tabs) or changes where the app runs. */
-export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:setCodeUnread', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:workLocally', 'desktop:setDevMode', 'desktop:setRemoteOnly', 'snapShot:getSettings', 'snapShot:setSettings', 'snapShot:capture', 'snapShot:permissions'])
+export const MAIN_ONLY_CHANNELS = new Set(['desktop:setVisibleChat', 'desktop:setViewingCode', 'desktop:setCodeUnread', 'desktop:switchBackend', 'desktop:removeBackend', 'desktop:endAccess', 'desktop:workLocally', 'desktop:setDevMode', 'desktop:setRemoteOnly', 'snapShot:getSettings', 'snapShot:setSettings', 'snapShot:capture', 'snapShot:permissions'])
 
 export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => Overlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void; /** File > Open File…: pick an HTML file and open it as a page tab. */ openFile: () => void }
 
@@ -191,7 +191,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   })
   handle('desktop:switchBackend', (id) => switchBackend(String(id)))
   handle('desktop:renameBackend', (id, name) => (renameBackend(String(id), String(name)) ? { ok: true } : { ok: false, error: 'Could not rename that backend.' }))
-  handle('desktop:removeBackend', (id) => removeBackendAndSwitch(String(id)))
+  handle('desktop:removeBackend', (id, end) => removeServer(String(id), end === true))
+  handle('desktop:canUseThis', (id) => canUseThis(String(id)))
+  handle('desktop:endAccess', (id) => endAccessOf(String(id)))
   handle('desktop:diagnoseBackend', async (id) => {
     const b = getBackendState().backends.find((x) => x.id === String(id))
     if (!b) throw new Error('Unknown server')
@@ -208,12 +210,13 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   })
   handle('desktop:probeRoutes', (id) => {
     const b = getBackendState().backends.find((x) => x.id === String(id))
-    return raceRoutes(b ? [b.kind === 'local' ? LOCAL_URL : b.url, ...(b.routes ?? [])] : [])
+    return raceRoutes(b ? [b.kind === 'local' ? LOCAL_URL : b.url, ...(b.routes ?? [])] : [], undefined, undefined, b?.kind === 'remote' ? (u) => verifyDevice(u, b.token) : undefined)
   })
-  handle('desktop:setBackendRoutes', (id, routes) => {
-    const b = getBackendState().backends.find((x) => x.id === String(id))
+  handle('desktop:setBackendRoutes', async (id, routes) => {
+    const b = getBackendState().backends.find((x) => x.id === String(id) && x.kind === 'remote')
     const c = b ? cleanRoutes('', Array.isArray(routes) ? routes : []) : { routes: [], error: 'Unknown server' }
-    return c.error || !setBackendRoutes(String(id), c.routes) ? { ok: false, error: c.error ?? 'Could not save the addresses.' } : { ok: true }
+    const error = c.error ?? (await checkAddresses(b!, c.routes, (u) => deviceProof(u, b!.token)))
+    return error || !setBackendRoutes(String(id), c.routes) ? { ok: false, error: error ?? 'Could not save the addresses.' } : { ok: true }
   })
   handle('desktop:pinBackend', (id, pinned) => ({ ok: setBackendPinned(String(id), pinned === true) }))
   handle('desktop:tailscaleStatus', () => tailscale.status())
@@ -223,25 +226,23 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     const u = new URL(serverUrl())
     return tailscale.reachable(String(ip ?? ''), u.port || String(process.env.PORT ?? 4000))
   })
-  handle('desktop:tailnetComputers', async () => {
-    const mine = getBackendState().backends.filter((b) => b.kind === 'remote')
-    const [list, here] = await Promise.all([tailscale.computers(mine.map((b) => ({ id: b.id, urls: [b.url, ...(b.routes ?? [])] }))), localComputers(localServing).catch(() => [])])
-    return list.map((c) => { const m = mine.find((b) => b.id === c.backendId)?.machineId; return m && here.some((x) => x.id === m) ? { ...c, both: true } : c })
-  })
+  handle('desktop:tailnetComputers', () => nearby())
   handle('desktop:pairWithHome', (s) => pairWithHome(s))
-  handle('desktop:pairBack', (id) => letItUseThis(String(id)))
+  handle('desktop:pairBack', (id) => askPairBack(String(id)))
   handle('desktop:refreshAuth', () => refreshDeviceToken({
     remote: () => remoteServer(),
     fetch,
     persist: (url, token) => { const b = getBackendState().backends.find((x) => x.kind === 'remote' && (x.url === url || x.routes?.includes(url))); if (b) addBackend({ url: b.url, token, name: b.name, grant: b.grant, secrets: b.secrets }) },
     adopt: adoptRemoteToken,
   }))
-  handle('desktop:mintJoinBundle', () => mintJoin())
-  handle('desktop:localServing', () => servingStatus(localServing))
-  handle('desktop:localServe', () => enableServing(localServing))
-  handle('desktop:localAutoPair', (on) => setAutoPair(localServing, on === true))
+  handle('desktop:mintJoinBundle', (first) => mintJoin(first === true))
+  handle('desktop:phonePaired', () => phonePaired())
+  handle('desktop:localServing', async () => { await keepAddress(localServing).catch(() => {}); return servingStatus(localServing) })
+  handle('desktop:localServe', async () => { const s = await enableServing(localServing); void autoPairNow(); return s })
+  handle('desktop:localAutoPair', async (on) => { const s = await setAutoPair(localServing, on === true); void autoPairNow(); return s })
   handle('desktop:mintComputerCode', () => mintComputerCode(localServing))
   handle('desktop:localComputers', () => localComputers(localServing))
+  handle('desktop:takePairAddress', () => takePairAddress())
   handle('desktop:joinNodes', (link) => joinNodes(String(link)))
   handle('desktop:machineId', () => machineId())
   // First-run permissions. Notifications can only be probed by showing one, so `notified` remembers that for this run.

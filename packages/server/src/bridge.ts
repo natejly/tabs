@@ -359,17 +359,17 @@ export class Bridge {
     if (machineId) this.clients.set(agentId, machineId)
     else this.clients.delete(agentId)
   }
-  /** The connected computer with a Tabs app open that was seen last. */
+  /** The computer the owner sits at, as far as a Tabs app that is open tells: this server's own, else the connected one that was seen last. Its apps on other computers are connected all day too. */
   lastApp(): Machine | undefined {
     const apps = this.listMachines().filter((m) => m.online && m.capabilities?.app === true)
-    const kept = apps.find((m) => m.machineId === this.appPick) // lastSeen moves on every poll: keep the pick while it stays connected, so two app computers do not flip
+    const kept = apps.find((m) => m.home) ?? apps.find((m) => m.machineId === this.appPick) // lastSeen moves on every poll: keep the pick while it stays connected, so two app computers do not flip
     const pick = kept ?? apps.sort((a, b) => b.lastSeen - a.lastSeen || a.machineId.localeCompare(b.machineId))[0]
     this.appPick = pick?.machineId
     return pick
   }
   private appPick?: string
   /**
-   * The owner's local computer for a turn: the computer their client runs on, else the one with a Tabs app open that was seen last.
+   * The owner's local computer for a turn: the computer their client runs on, else the one lastApp() picks.
    * Unattended runs (a routine, a heartbeat, a worker) have none: nobody is using Tabs for them.
    */
   localMachine(agentId: string, interactive: boolean): Machine | undefined {

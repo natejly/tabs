@@ -42,6 +42,7 @@
     "electron-vite": "^2",
     "fast-formula-parser": "1.0.19",
     "highlight.js": "11.11.2",
+    "jsqr": "1.4.0",
     "jszip": "3.10.2",
     "katex": "0.19.0",
     "lowlight": "3.3.0",

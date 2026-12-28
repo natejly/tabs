@@ -18,7 +18,7 @@ import { dropJobFiles, haltSessions, liveRec, save, measureRecovered, recoverQui
 import { removeScratchDir } from './scratch.js'
 import { startScratchCap } from './scratchops.js'
 import { remoteMcpRoutes } from './remotebrowser.js'
-import { CODE_SETTINGS, config, migrateAutoPermissions, repoOf, sessions, syncCodeConfig } from './store.js'
+import { CODE_SETTINGS, config, migrateAutoPermissions, noteDeleted, repoOf, sessions, syncCodeConfig } from './store.js'
 import { git, removeWorktree } from './git.js'
 import { lockSessionWorktrees } from './wtsafe.js'
 import { installLayoutHooks } from './wtlayout.js'
@@ -101,7 +101,7 @@ const plugin: PluginManifest = {
   outbound: [],
   defaultEnabled: true,
   everyBot: true,
-  collections: ['engine_launch', 'claude_code_peers', 'claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config', 'claude_code_profiles', 'claude_code_outside', 'claude_code_groups', 'claude_code_host_folders', 'claude_code_unsent', 'claude_code_prwatch'],
+  collections: ['engine_launch', 'claude_code_peers', 'claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config', 'claude_code_profiles', 'claude_code_outside', 'claude_code_groups', 'claude_code_host_folders', 'claude_code_unsent', 'claude_code_prwatch', 'claude_code_deleted'],
   schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))'],
   guide: GUIDE,
   ambient: true, // so a Bot with coding off can be told it is one step away; the hook stays a config read
@@ -199,6 +199,7 @@ const plugin: PluginManifest = {
       if (repo && ownWorktree(s, repo.path)) await prune(repo.path, s.id) // from the repo, even when the folder is already gone
       ctx.inbox.retract(`code:${s.id}`)
       sessions(ctx).del(s.id)
+      noteDeleted(ctx, s.id)
       dropJobFiles(ctx, s.id)
       keepStarting(ctx, s.id, undefined)
       ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id) // its transcript goes too, as when the owner deletes one session

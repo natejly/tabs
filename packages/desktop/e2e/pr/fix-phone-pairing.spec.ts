@@ -28,10 +28,9 @@ test('Add a phone: Turn on access brings up the QR code by itself, and a code to
   await expect(dlg.getByRole('img', { name: 'Join QR code' })).toBeVisible()
   await expect(dlg.getByText('mac.tail1234.ts.net:4000')).toBeVisible()
   await page.screenshot({ path: shotPath('phone-pairing', 'on.png') })
-  await dlg.getByText('Enter a code instead').click()
-  await dlg.getByRole('button', { name: 'Show pairing code' }).click()
+  await dlg.getByRole('button', { name: 'Enter a code instead' }).click()
   await expect(dlg.getByText('123456')).toBeVisible()
-  await expect(dlg.getByRole('img')).toHaveCount(1) // one QR code, not two
+  await expect(dlg.getByRole('img')).toHaveCount(0) // the server keeps one live code: the QR code's ended when this one was made
   await expect(dlg.getByText('http://mac.tail1234.ts.net:4000')).toBeVisible()
   await expect(dlg.getByRole('button', { name: 'Turn off access' })).toHaveCount(0) // that is the Serving switch, not https
   await page.screenshot({ path: shotPath('phone-pairing', 'code.png') })

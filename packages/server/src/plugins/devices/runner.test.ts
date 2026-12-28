@@ -33,9 +33,12 @@ import { mintPairCode, tailnetSeam } from './index.js'
 const ALLOWED = ['POST /api/uc/credential', 'GET /api/instance', 'GET /api/devices/me', 'POST /api/devices/me/refresh', 'DELETE /api/devices/me']
 /** Routes that need no account and check something else instead (a code, a webhook secret, one session's token, the machine credential). A new one is listed here on purpose, or the walk below fails. */
 const PUBLIC = [
-  'GET /health', 'GET /open', 'GET /device-proof', 'POST /pair/complete', 'GET /pair/tailnet', 'POST /pair/tailnet', 'POST /hooks/:id', 'POST /hooks/workflows/:name', 'POST /claude-code-hook/:id', 'POST /capture', 'ALL /mcp/up/:name',
+  'GET /health', 'GET /open', 'GET /device-proof', 'POST /pair/complete', 'GET /pair/tailnet', 'POST /pair/tailnet', 'POST /pair/vouch', 'POST /hooks/:id', 'POST /hooks/workflows/:name', 'POST /claude-code-hook/:id', 'POST /capture', 'ALL /mcp/up/:name',
   'POST /mcp/pair', 'POST /mcp', 'GET /mcp', 'DELETE /mcp', 'ALL /api/claude-code/remote-mcp/:sid', 'POST /api/ssh/askpass',
 ]
+
+/** Whoever calls from Tailscale is the owner's own computer, and Tabs there says that it asked. */
+const OWN_PC: Pick<typeof tailnetSeam, 'callerAt' | 'vouched'> = { callerAt: async (ip) => ({ name: 'air', names: [`node-${ip}`, ip] }), vouched: async () => 'yes' }
 
 function rig(o: { strict?: boolean; plugins?: PluginManifest[] } = {}) {
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]), undefined, o.plugins)
@@ -175,7 +178,7 @@ test('runner: every websocket refuses its token', async () => {
 
 test('runner: a code or a paired runner can never be made wider', async () => {
   const r = rig()
-  const real = tailnetSeam.callerAt
+  const real = { ...tailnetSeam }
   try {
     for (const more of [{ grant: 'owner' }, { secrets: true }, { phone: true }]) assert.equal((await r.start({ scope: 'runner', ...more })).status, 400, JSON.stringify(more))
     // The one who redeems it cannot ask for more.
@@ -193,21 +196,71 @@ test('runner: a code or a paired runner can never be made wider', async () => {
     assert.equal(r.ctx.bridge.secretsOn('m-runner'), false)
     assert.equal((await r.call('PUT', '/api/devices/m-runner/secrets', { token: r.token, body: { on: false } })).status, 200)
     // Neither while it is paired nor once it expired does pairing without a code turn it into an owner's computer.
-    tailnetSeam.callerAt = async () => 'own'
+    Object.assign(tailnetSeam, OWN_PC)
     assert.equal((await r.call('PUT', '/api/devices/pair/tailnet', { token: r.token, body: { on: true } })).status, 200)
-    const auto = (id: string) => r.from('100.64.0.9', 'POST', '/pair/tailnet', { headers: { host: '100.64.0.1:4000' }, body: { label: 'x', platform: 'linux', machineId: id } })
+    const auto = (id: string) => r.from('100.64.0.9', 'POST', '/pair/tailnet', { headers: { host: '100.64.0.1:4000' }, body: { label: 'x', platform: 'linux', machineId: id, nonce: 'n' } })
     assert.equal((await auto('m-runner')).status, 409)
     const row = r.ctx.store<{ id: string; expiresAt: number; lastSeenAt: number }>('devices')
     row.put({ ...row.get('m-runner')!, expiresAt: 1, lastSeenAt: 1 })
     const again = await auto('m-runner')
     assert.equal(again.status, 409)
-    assert.match(((await again.json()) as { error: string }).error, /only to run coding sessions/)
+    assert.match(((await again.json()) as { error: string }).error, /only run coding sessions/)
     assert.equal((await auto('m-other')).status, 200) // the switch itself works
-  } finally { tailnetSeam.callerAt = real; r.cleanup() }
+  } finally { Object.assign(tailnetSeam, real); r.cleanup() }
+})
+
+test('a computer with a runner on it gets full control with a code only: Tailscale does not say which account there asks', async () => {
+  const r = rig(), real = { ...tailnetSeam }, PEER = '100.64.0.9', rows = r.ctx.store<{ id: string; expiresAt: number; lastSeenAt: number; revokedAt?: number }>('devices')
+  try {
+    Object.assign(tailnetSeam, OWN_PC)
+    const auto = async (id: string, addr = PEER) => { const x = await r.from(addr, 'POST', '/pair/tailnet', { headers: { host: '100.64.0.1:4000' }, body: { label: 'x', platform: 'linux', machineId: id, nonce: 'n' } }); return [x.status, ((await x.json()) as { error?: string }).error ?? ''] as const }
+    const inside = async () => ((await (await r.call('GET', '/api/devices/pair/tailnet', { token: r.token })).json()) as { inside: string[][] }).inside.map((x) => x[0])
+    const its = (await r.pair({ scope: 'runner' }, 'm-runner', PEER)).deviceToken
+    const no = await auto('m-tabs')
+    assert.equal(no[0], 409)
+    assert.match(no[1], /only run coding sessions/)
+    assert.deepEqual(await inside(), [], 'it cannot use this server, so the app does not say so')
+    assert.equal((await auto('m-else', '100.64.0.10'))[0], 200)
+    const was = rows.get('m-runner')!
+    rows.put({ ...was, expiresAt: 1, lastSeenAt: 1 })
+    assert.equal((await auto('m-tabs'))[0], 409, 'expired')
+    rows.put(was)
+    assert.equal((await r.from(PEER, 'DELETE', '/api/devices/me', { token: its })).status, 200)
+    assert.equal((await auto('m-tabs'))[0], 409, 'it left by itself')
+    assert.equal((await r.pair({ grant: 'owner' }, 'm-tabs', PEER)).grant, 'owner')
+  } finally { Object.assign(tailnetSeam, real); r.cleanup() }
+})
+
+test('a computer with a runner on it is known at another address too, also after that runner was removed or before it connected again', async () => {
+  for (const end of ['live', 'revoked']) {
+    const r = rig(), real = { ...tailnetSeam }
+    try {
+      Object.assign(tailnetSeam, { ...OWN_PC, callerAt: async (ip: string) => ({ name: 'air', names: ['nAir', ip, 'air.t1.ts.net'] }) })
+      await r.pair({ scope: 'runner' }, 'm-runner', '100.64.0.9')
+      if (end === 'revoked') assert.equal((await r.call('DELETE', '/api/devices/m-runner', { token: r.token })).status, 200)
+      const x = await r.from('100.64.0.19', 'POST', '/pair/tailnet', { headers: { host: '100.64.0.1:4000' }, body: { label: 'x', platform: 'linux', machineId: 'm-tabs', nonce: 'n' } })
+      assert.deepEqual([x.status, ((await x.json()) as { reason?: string }).reason], [409, end === 'live' ? undefined : 'removed'], end)
+    } finally { Object.assign(tailnetSeam, real); r.cleanup() }
+  }
+})
+
+test('a removed computer that is let in again with a code for less still does not come back with full control by itself', async () => {
+  const r = rig(), real = { ...tailnetSeam }, PEER = '100.64.0.9'
+  try {
+    Object.assign(tailnetSeam, OWN_PC)
+    const auto = async (id: string) => (await r.from(PEER, 'POST', '/pair/tailnet', { headers: { host: '100.64.0.1:4000' }, body: { label: 'x', platform: 'linux', machineId: id, nonce: 'n' } })).status
+    assert.equal(await auto('m-1'), 200)
+    assert.equal((await r.call('DELETE', '/api/devices/m-1', { token: r.token })).status, 200)
+    assert.equal((await r.redeem(await r.code({ grant: 'owner', scope: 'code' }), 'm-link', PEER)).status, 403) // the app makes such a code by itself
+    await r.pair({}, 'm-less', PEER)
+    assert.equal(await auto('m-2'), 409)
+    await r.pair({ grant: 'owner' }, 'm-3', PEER)
+    assert.equal(await auto('m-2'), 200)
+  } finally { Object.assign(tailnetSeam, real); r.cleanup() }
 })
 
 test('strict: on the server itself only a runner can be paired, and a refused code is not spent', async () => {
-  const nics = os.networkInterfaces, caller = tailnetSeam.callerAt
+  const nics = os.networkInterfaces, real = { ...tailnetSeam }
   const OWN = '100.64.0.1', PEER = '100.64.0.9'
   /** A server of its own each time: tries are counted per address. */
   const strictly = async (f: (r: ReturnType<typeof rig>) => Promise<void>) => { const r = rig({ strict: true }); try { await f(r) } finally { r.cleanup() } }
@@ -233,9 +286,9 @@ test('strict: on the server itself only a runner can be paired, and a refused co
     })
     await strictly(async (r) => {
       // Pairing without a code gives full control, so never from here.
-      tailnetSeam.callerAt = async () => 'own'
+      Object.assign(tailnetSeam, OWN_PC)
       assert.equal((await r.call('PUT', '/api/devices/pair/tailnet', { token: r.token, body: { on: true } })).status, 200)
-      const auto = (addr: string, id: string) => r.from(addr, 'POST', '/pair/tailnet', { headers: { host: '100.64.0.1:4000' }, body: { label: 'x', platform: 'linux', machineId: id } }).then((x) => x.status)
+      const auto = (addr: string, id: string) => r.from(addr, 'POST', '/pair/tailnet', { headers: { host: '100.64.0.1:4000' }, body: { label: 'x', platform: 'linux', machineId: id, nonce: 'n' } }).then((x) => x.status)
       assert.equal(await auto(OWN, 'm-here'), 403)
       assert.equal(await auto(PEER, 'm-auto'), 200)
       // A host behind the server's own SSH tunnel is not this computer.
@@ -243,7 +296,7 @@ test('strict: on the server itself only a runner can be paired, and a refused co
       assert.equal((await r.pair({ scope: 'runner' }, 'm-here')).scope, 'runner')
       assert.equal((await r.pair({ scope: 'runner' }, 'm-away', PEER)).scope, 'runner') // and it may be another computer
     })
-  } finally { os.networkInterfaces = nics; tailnetSeam.callerAt = caller }
+  } finally { os.networkInterfaces = nics; Object.assign(tailnetSeam, real) }
 })
 
 test('without strict, pairing on the server itself is as before', async () => {

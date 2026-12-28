@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { CodeEvent } from '@tabs/protocol'
-import { ApiError, ApiTimeoutError, fetchWithTimeout, guardUpload, limiter, uploadSettleMs, request, type ReqEnv } from '../renderer/src/lib/net'
+import { ApiError, ApiTimeoutError, errorFrom, fetchWithTimeout, guardUpload, limiter, uploadSettleMs, request, type ReqEnv } from '../renderer/src/lib/net'
 import { createStreamController, ES_CONNECTING, ES_OPEN, type ES, type StreamDeps } from '../renderer/src/lib/sseController'
 import { runEventStream } from '../renderer/src/plugins/claude-code/tab/liveEvents'
 
@@ -300,4 +300,14 @@ test('liveEvents: kick during a backoff reconnects now', async () => {
   await wait(20)
   assert.ok(opens >= 2)
   stop(); release()
+})
+
+test('an error reply shows its sentence, not its code word', () => {
+  const said = (body: unknown) => errorFrom(502, typeof body === 'string' ? body : JSON.stringify(body), 'Bad Gateway').message
+  assert.equal(said({ error: 'peer_offline', message: 'Studio is offline.' }), 'Studio is offline.')
+  assert.deepEqual(errorFrom(502, '{"error":"peer_offline","message":"Studio is offline."}', '').body, { error: 'peer_offline', message: 'Studio is offline.' }) // the code is still there for a caller
+  assert.equal(said({ error: 'That code expired.', message: 'internal detail' }), 'That code expired.') // a sentence in `error` stays the one shown
+  assert.equal(said({ error: 'peer_offline' }), 'peer_offline')
+  assert.equal(said({ message: 'Only this' }), 'Only this')
+  assert.equal(said('plain text'), 'plain text')
 })

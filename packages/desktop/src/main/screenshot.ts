@@ -718,7 +718,7 @@ async function filesStep(wc: BrowserWindow['webContents'], dir: string, setTheme
   for (const [path, text] of seed) if (!have.has(path)) await call('POST', '/api/files', { agentId: bot.id, path, text })
   await call('POST', '/api/files/folder', { agentId: bot.id, path: 'archive' })
   const draft = ((await call('GET', `/api/files?agentId=${bot.id}`)) as Array<{ id: string; path?: string }>).find((f) => f.path === 'old/draft.md')
-  if (draft) await call('DELETE', `/api/files/${draft.id}`)
+  if (draft) await call('DELETE', `/api/files/${encodeURIComponent(draft.id)}`)
   const clickText = (label: string) => js(`[...document.querySelectorAll('button,[role=tab]')].find((b) => b.textContent?.trim() === ${JSON.stringify(label)})?.click()`)
   await js(`document.querySelector('[role=dialog] button[aria-label="Close"]')?.click()`)
   await sleep(600)

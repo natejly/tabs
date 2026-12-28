@@ -1,5 +1,5 @@
 // Tabs chat in Chrome's side panel. Talks to the same server transcript and Bot ids as desktop and iOS, so threads match everywhere.
-// Looks and navigates like the iOS app: a Bot list, then a chat. Auth is a device token (Settings > Devices > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
+// Looks and navigates like the iOS app: a Bot list, then a chat. Auth is a device token (Settings > Serving > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
 import { parseMarkdown } from './markdown.js';
 import { accentFgOn, activityFor, livePresence, mergeAgent, workingState, skipNeedsConfirm, APPROVAL_WAITING, MODE_LABEL, agentMode, chatUrl, isModeKey, modePatch, nextMode, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, retrying, retryDelay, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
 import { mountCrewmate, mateColor, unmountCrewmate, STATUS_MOOD } from './crewmate.js';
@@ -302,9 +302,9 @@ async function openChat() {
 
 function fail(e) {
   if (e instanceof AuthError) {
-    // Revoked in Settings > Devices (or the server was reset): mint a new chat device and carry on.
+    // Revoked in Settings > Serving (or the server was reset): mint a new chat device and carry on.
     S.deviceToken = '';
-    api.storage.local.remove('deviceToken').then(() => (S.retry++ < 2 ? start() : banner('Tabs refused this Chrome. Re-pair from Settings > Devices, then reopen the panel.', { bad: true, action: ['Retry', () => { S.retry = 0; start(); }] })));
+    api.storage.local.remove('deviceToken').then(() => (S.retry++ < 2 ? start() : banner('Tabs refused this Chrome. Re-pair from Settings > Serving, then reopen the panel.', { bad: true, action: ['Retry', () => { S.retry = 0; start(); }] })));
   } else banner(isLocal(S.server) ? "Can't reach Tabs. Is the app running?" : shortError(e.message), { bad: true, action: ['Retry', start] });
 }
 
