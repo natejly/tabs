@@ -49,6 +49,14 @@ test('git rm does not go through a link in another folder that the command has g
   fs.rmSync(path.join(o, 'docs')); fs.symlinkSync('../../repos/mine/docs', path.join(o, 'docs')); r = await s.approve('git --work-tree=../../work/o status', s.mine); assert.equal(r.status, 'done', r.result)
 })
 
+test('git rm in a worktree does not go through a link there, whatever working folder the repository has set', async (t) => {
+  const s = await clones(t), d = papers(s), wt = path.join(s.home, 'work/wt'); git(s.mine, 'worktree', 'add', '-q', '-b', 'side', wt); git(s.mine, 'config', 'core.worktree', s.mine)
+  let r = await s.approve('git status', wt); assert.equal(r.status, 'done', r.result); fs.rmSync(path.join(wt, 'docs'), { recursive: true }); fs.symlinkSync(d, path.join(wt, 'docs'))
+  for (const c of ['git rm -rqf .', 'v=1; git rm -rqf .', 'git commit -q --allow-empty -m extensions.worktreeConfig && git rm -rqf .']) { await stopped(s, c, wt, /index of the repository wt names docs, which is not in its working folder/); untouched(d, c) }
+  await stopped(s, 'git rm -rqf . ; git config extensions.worktreeConfig true', wt, /docs/); untouched(d, 'a setting that changes later')
+  fs.rmSync(path.join(wt, 'docs')); r = await s.approve('git rm -rqf .', wt); assert.equal(r.status, 'done', r.result)
+})
+
 test('git mv does not go through a link out of the Bot\'s computer', async (t) => {
   const s = await clones(t), d = papers(s), out = path.join(s.mine, 'out'); fs.symlinkSync(d, out); fs.mkdirSync(path.join(s.mine, 'sub'))
   for (const c of ['git mv a.txt out/', 'git mv -f a.txt out/a.md', 'git mv docs out/docs', 'git mv a.txt ./sub/../out/deep/', `git mv a.txt '${out}/x'`, 'cd sub && git mv ../a.txt ../out/', 'git -C sub mv ../a.txt ../out/', 'npm --version && git mv a.txt out/']) { await stopped(s, c, s.mine, /moves a file to .*, which leads to a folder outside the Bot's computer/); untouched(d, c) }

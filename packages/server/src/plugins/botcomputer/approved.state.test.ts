@@ -186,6 +186,23 @@ test('after a submodule was removed, git and every other command go on', async (
   await go(`git submodule add --force ${url} vendor/lib && git -C vendor/lib status`); await go('git rm -qf vendor/lib'); await go('rm -rf .git/modules/vendor/lib && git status -s'); assert.ok(!fs.existsSync(left))
 })
 
+test('a worktree of a submodule works in its own folder, whatever the submodule itself has set', async (t) => {
+  const s = await clones(t), url = await overHttp(t, path.join(s.root, 'lib')), wt = path.join(s.home, 'work/subwt'), sub = path.join(s.mine, '.git/modules/lib'), top = (): string => git(wt, 'rev-parse', '--show-toplevel').trim()
+  const go = async (c: string, cwd = s.mine): Promise<string> => { const r = await s.approve(c, cwd); assert.equal(r.status, 'done', `${c}: ${r.result}`); return r.result ?? '' }
+  await go(`git submodule add ${url} lib`); await go('git commit -qm lib'); await go('git -C lib worktree add -q -b side ../../../work/subwt'); assert.equal(top(), fs.realpathSync(wt))
+  const all = async (): Promise<void> => { for (const [c, cwd] of [['git status', wt], ['git log -1', wt], ['b=side; git log -1 $b', wt], ['npm --version', s.mine], ['git status', s.mine], ['npm --version', s.app]] as const) await go(c, cwd) }
+  await all(); fs.writeFileSync(path.join(wt, 'b.txt'), 'x'); await go('git add -A && git commit -qm side', wt); assert.match(git(wt, 'show', '--stat', '--format=%s'), /^side\n\n b\.txt/)
+  await go('git sparse-checkout set docs', wt); assert.equal(top(), fs.realpathSync(wt)); await all(); await go('git sparse-checkout disable', wt) // it gives each worktree settings of its own, and moves the one of the submodule
+  // where git goes by the setting, it still counts: shared by all of them, or for this one
+  const why = /The repository subwt works in a git folder because of its git setting core\.worktree, so nothing was run\. Change or remove that setting and ask again\./
+  git(sub, 'config', 'core.worktree', '../../../lib'); assert.equal(top(), fs.realpathSync(sub)); for (const [c, cwd] of [['git status', wt], ['npm --version', s.app]] as const) await stopped(s, c, cwd, why)
+  git(sub, 'config', '--file', 'config', '--unset', 'core.worktree'); await all(); git(sub, 'config', '--file', 'worktrees/subwt/config.worktree', 'core.worktree', path.join(s.mine, '.git')); await stopped(s, 'npm --version', s.app, why)
+  // or from the moment that the command says so
+  fs.rmSync(path.join(sub, 'worktrees/subwt/config.worktree')); git(sub, 'config', '--file', 'config', '--unset', 'extensions.worktreeConfig'); git(sub, 'config', '--file', 'config', 'core.worktree', '../../../lib'); await all()
+  await stopped(s, 'git config extensions.worktreeConfig true && git checkout -- .', wt, why)
+  await go('git rm -qf lib'); await go('git commit -qm "no lib"'); await all()
+})
+
 test('what is left of a submodule and cannot be read stops only what can come to it', async (t) => {
   const s = await clones(t), left = path.join(s.mine, '.git/modules/vendor/lib'), config = path.join(left, 'config')
   git(s.mine, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', repo(path.join(s.home, 'work/from')), 'vendor/lib'); git(s.mine, 'commit', '-qm', 'lib'); const was = fs.readFileSync(config, 'utf8')
@@ -220,5 +237,8 @@ test('a damaged or closed file in what is left of a submodule stops only what ca
   fs.mkdirSync(at('modules/in'), { recursive: true }); git(at('modules/in'), 'init', '-q', '--bare'); git(at('modules/in'), 'config', 'include.path', 'x'); back = shut('config')(); await stopped(s, 'npm --version', s.app, /The repository in has the git setting include\.path/); back()
   fs.chmodSync(at('modules/in'), 0o300); r = await s.approve('npm --version', s.app); fs.chmodSync(at('modules/in'), 0o700); assert.equal(r.status, 'failed', r.result); assert.match(r.result ?? '', /^.*repos\/mine\/\.git\/modules\/vendor\/lib\/modules\/in could not be checked for git repositories \(EACCES\), so nothing was run\. Make it readable, or remove the folder repos\/mine\/\.git\/modules\/vendor\/lib\/modules\/in when/)
   // in the git folder of a repository, a branch in a folder named modules is no submodule
-  fs.rmSync(at('modules'), { recursive: true }); git(s.mine, 'branch', 'modules/x'); fs.chmodSync(path.join(s.mine, '.git/refs/heads/modules/x'), 0); await stopped(s, 'npm --version', s.app, /repos\/mine\/\.git\/refs\/heads\/modules\/x could not be checked for git repositories \(EACCES\), so nothing was run\. Make it readable and ask again\./)
+  fs.rmSync(at('modules'), { recursive: true }); for (const b of ['modules/x/y', 'feature/modules/a/b']) {
+    git(s.mine, 'branch', b); const f = path.join(s.mine, '.git/refs/heads', b); fs.chmodSync(f, 0)
+    await stopped(s, 'npm --version', s.app, new RegExp(`repos/mine/\\.git/refs/heads/${b} could not be checked for git repositories \\(EACCES\\), so nothing was run\\. Make it readable and ask again\\.`)); fs.chmodSync(f, 0o600)
+  }
 })

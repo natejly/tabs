@@ -123,8 +123,12 @@ function foldersOf(home: string, cwd: string, steps: string[][], read: boolean, 
   return all.filter((d, i) => !i || under(d, home))
 }
 
+/** The setting with which git goes by `core.worktree` in a linked worktree too, not only in the repository that has it. */
+const PER_WORKTREE = /extensions\.worktreeconfig/i
+/** A command that sets where a repository works. */
+const SETS_TREE = new RegExp(`core\\.worktree|${PER_WORKTREE.source}`, 'i')
 /** What a command says to have git use another git folder or working folder than the ones around it. */
-const ELSEWHERE = /--(?:git-dir|work-tree)|GIT_(?:DIR|WORK_TREE)|core\.worktree/i
+const ELSEWHERE = new RegExp(`--(?:git-dir|work-tree)|GIT_(?:DIR|WORK_TREE)|${SETS_TREE.source}`, 'i')
 /**
  * The folders in the home where a command has a repository work that is not around them: none when it says nothing about it. Undefined when only the shell or another program can read which: a variable, a command in a word (`sh -c`), a setting that it changes.
  * `at`: every folder that it names. `steps`: what plainSteps says, and `words` the same or what can be read otherwise.
@@ -132,7 +136,7 @@ const ELSEWHERE = /--(?:git-dir|work-tree)|GIT_(?:DIR|WORK_TREE)|core\.worktree/
 function workFolders(home: string, at: string[], steps: string[][] | undefined, words: string[][]): string[] | undefined {
   const says = words.flatMap((step) => step.flatMap((w, i) => (ELSEWHERE.test(w) ? [{ w, folder: w.includes('=') ? w.slice(w.indexOf('=') + 1) : step[i + 1] ?? '' }] : [])))
   if (!says.length) return []
-  if (!steps || says.some(({ w, folder }) => !folder || /\s|core\.worktree/i.test(w))) return undefined
+  if (!steps || says.some(({ w, folder }) => !folder || /\s/.test(w) || SETS_TREE.test(w))) return undefined
   const all = new Set(at) // git takes `--work-tree` from the folder of a `-C` after it as well, and a `..` after a link from where the link leads
   for (const { folder } of says) for (const d of at) try { const to = fs.realpathSync.native(path.isAbsolute(folder) ? folder : `${d}/${folder}`); if (under(to, home)) all.add(to) } catch { /* not there: nothing is behind a link in it */ }
   return [...all]
@@ -255,8 +259,8 @@ async function checkMoves(home: string, moves: Move[] | undefined, folders: stri
   }
 }
 
-/** What the repositories that git can come to from the folders `at` set, those inside another one too. `may`: what the command could do there, `roam` when it can go to any folder, `named` what workFolders says, and `moves` what movesOf says. */
-async function repositorySettings(home: string, at: string[], env: Env, sources: string[], may: { push: boolean; rebase: boolean; goesOn: boolean; roam: boolean; named: string[] | undefined; moves: Move[] | undefined }): Promise<Setting[][]> {
+/** What the repositories that git can come to from the folders `at` set, those inside another one too. `may`: what the command could do there, `roam` when it can go to any folder, `named` what workFolders says, `moves` what movesOf says, and `perWorktree` when it sets PER_WORKTREE. */
+async function repositorySettings(home: string, at: string[], env: Env, sources: string[], may: { push: boolean; rebase: boolean; goesOn: boolean; roam: boolean; named: string[] | undefined; moves: Move[] | undefined; perWorktree: boolean }): Promise<Setting[][]> {
   const search = repositorySearch(home, may.roam, sources), all = new Map<string, Setting[]>(), from = at.map((d) => topOf(home, d)), pace = paced()
   const tops = new Map<string, string>() // tops: the working folder that a repository's own settings name
   const { unread } = search
@@ -266,7 +270,8 @@ async function repositorySettings(home: string, at: string[], env: Env, sources:
   const read = async (dir: string): Promise<void> => {
     let settings: Setting[]
     try { settings = (await settingsAt(home, home, env, dir) ?? []).filter((s) => !own(s)) } catch (e) { return without(dir, e) }
-    const tree = settings.filter((s) => s.key === 'core.worktree').at(-1)?.value
+    const linked = fs.existsSync(path.join(dir, 'commondir')) && !may.perWorktree && !settings.some((s) => PER_WORKTREE.test(s.key)) // then git leaves the setting out: it is that of the repository, as in a submodule, and not of this worktree
+    const tree = linked ? undefined : settings.filter((s) => s.key === 'core.worktree').at(-1)?.value
     all.set(dir, settings)
     const stop = inTheWay(dir, may, (file) => without(dir, new Unreadable(`${path.relative(home, file)} could not be read, so nothing was run. ${andAsk(home, 'Make it readable', dir)}`)))
     if (stop) throw new Error(`The repository ${nameOf(dir)} ${stop}, so nothing was run.`)
@@ -287,7 +292,7 @@ async function repositorySettings(home: string, at: string[], env: Env, sources:
    */
   const crosses = (): boolean => {
     const named = [...tops].filter(([dir]) => used(dir))
-    for (const [dir, to] of named) if ([...all.keys(), ...unread.keys()].some((r) => under(to, r))) throw new Error(`The repository ${nameOf(dir)} works in a git folder, so nothing was run.`)
+    for (const [dir, to] of named) if ([...all.keys(), ...unread.keys()].some((r) => under(to, r))) throw new Error(`The repository ${nameOf(dir)} works in a git folder because of its git setting core.worktree, so nothing was run. Change or remove that setting and ask again.`)
     const trees = [...new Set([...[...search.trees.values()].flatMap((t) => [...t]), ...named.map(([, to]) => to)].map(fold))]; let over = false
     for (const { name, way } of [...search.ways, ...named.map(([d]) => ({ name: path.relative(home, d), way: [d] }))]) for (const p of way.map(fold)) for (const t of trees) if (under(p, t)) {
       const n = partsOf(path.relative(t, p)).findIndex(isGitName)
@@ -403,7 +408,7 @@ export async function approvedGit(env: Env, homeDir: string, cwd: string, comman
   for (const d of at) here.push(await settingsAt(home, d, reads) ?? [])
   // a command that is not plain can go anywhere in the home, and do anything there
   const runs = (...subs: string[]): boolean => !trips || !!steps?.some((w) => w[0] === 'git' && subs.some((s) => w.includes(s)))
-  const may = { push: !trips || trips.some((t) => t.push), rebase: runs('rebase'), goesOn: runs('rebase', 'cherry-pick', 'revert'), roam: !trips, named: trips ? [] : workFolders(home, at, steps, words), moves: movesOf(command, steps, !!trips, start) }
+  const may = { push: !trips || trips.some((t) => t.push), rebase: runs('rebase'), goesOn: runs('rebase', 'cherry-pick', 'revert'), roam: !trips, named: trips ? [] : workFolders(home, at, steps, words), moves: movesOf(command, steps, !!trips, start), perWorktree: !trips && words.flat().some((w) => PER_WORKTREE.test(w)) }
   const owner = here[0]!.filter(own), each = [...here.map((h) => h.filter((s) => !own(s))), ...await repositorySettings(home, trips ? at : [...at, home], reads, allowed, may)]
   const theirs = each.flat(), off = new Map<string, [string, string][]>()
   for (const settings of each) for (const [k, v] of execPairsOf(settings.map((s) => `${s.scope}\0${s.key}\0`).join(''))) {
