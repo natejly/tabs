@@ -100,7 +100,7 @@ export function DevicesPage() {
                 {d.kind !== 'phone' && (
                   <SettingRow label={t('Can use saved secrets')}>
                     <span title={t('Lets tasks that run on this computer use secrets you saved')}>
-                      <Switch checked={d.secrets === true} disabled={d.kind === 'home'} label={t('Can use saved secrets')} onChange={(on) => void act(() => api.setDeviceSecrets(d.id, on))} />
+                      <Switch checked={d.secrets === true} disabled={d.kind === 'home' || d.scope === 'runner'} label={t('Can use saved secrets')} onChange={(on) => void act(() => api.setDeviceSecrets(d.id, on))} />
                     </span>
                   </SettingRow>
                 )}

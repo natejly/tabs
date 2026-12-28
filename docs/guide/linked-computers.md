@@ -11,6 +11,8 @@ One computer runs the Tabs **server** and holds your chats. Others can lend it t
 
 `tabs-daemon list`, `status` and `remove` manage it there.
 
+**An account that only runs coding sessions.** On the computer that runs the server, `pnpm pair --runner` shows a code for another user account there, or for another computer. That account runs coding sessions for this server and can do nothing else with it: it cannot read chats or settings, answer an approval or use saved secrets, and none of that can be turned on later. To give it more, revoke it under **Settings > Serving > Paired devices** and pair it again with another code. On a server set up with `TABS_EXEC=strict`, this is the only way to pair an account on the server itself.
+
 ## Use this server from another computer
 
 Use the join link from the same dialog, or **Settings > Serving > Pair another computer** on that computer, then choose **Switch**. **Your other computers** on that page lists your computers on Tailscale: choose **Enter a code** next to one and type the code from its **Add a computer** screen.
