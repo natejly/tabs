@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { CodeBotsRes, CodeRenameRes, CodeEvent, CodeOwnerSendRes, CodeSummary, Principal } from '@tabs/protocol'
+import type { CodeBotsRes, CodeRenameRes, CodeEvent, CodeOwnerSendRes, CodeSession, CodeSummary, Principal } from '@tabs/protocol'
 import { CODE_ATTACH_LIMITS, PROJECT_COLORS } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
@@ -42,7 +42,7 @@ import { folderProblem } from './sidechat.js'
 import { PEER_PREFIX, peerSessions } from './peers.js'
 import { ProjectDefaultsSchema } from './projectdefaults.js'
 import { Action, commandHash, isAutomatic, readProjectFile } from './projectfile.js'
-import { codeBus, config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
+import { codeBus, config, events, listRow, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { hiddenSessionIds } from './tagfilter.js'
 import { endBypassAll } from './sessionctl.js'
 import { sdkSessions } from './sdksessions.js'
@@ -191,13 +191,16 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   }
   // `?all=1` is accepted for the panel; there is no per-Bot filter to lift, so the list is always everything.
   app.get('/api/claude-code/sessions', async (c) => {
-    // Archived sessions are out of the list (`?archived=1` is the Archive page's list, archived only); `?settled=0` leaves Settled to its own paged route.
+    // Archived sessions are out of the list (`?archived=1` is the Archive page's list, archived only); `?settled=0` leaves Settled to its own paged route, a linked server's too.
     const archived = c.req.query('archived') === '1'
     const noSettled = c.req.query('settled') === '0'
     const hidden = hiddenSessionIds(ctx)
-    const mine = sessions(ctx).list().filter((s) => !hidden.has(s.id) && !!s.archivedAt === archived && !(noSettled && s.settledAt) && (!s.sideOf || c.req.query('side') === '1')).map((s) => pub(s, machineView(ctx)))
+    // A paired owner device that does not ask for light rows may be a linked server of an older version, which reads a helper's last message and a mentioned session's prompt off the row. The app and this version's servers ask.
+    const who = (c as unknown as { get(k: string): unknown }).get('principal') as Principal | undefined
+    const row = who?.kind === 'owner' && who.via && !isCli(who) && c.req.query('light') !== '1' ? (s: CodeSession) => s : listRow
+    const mine = sessions(ctx).list().filter((s) => !hidden.has(s.id) && !!s.archivedAt === archived && !(noSettled && s.settledAt) && (!s.sideOf || c.req.query('side') === '1')).map((s) => row(pub(s, machineView(ctx))))
     // Linked servers' sessions ride along (owner only), each tagged `peer`; this server's own are untouched when none are linked or one is unreachable.
-    const theirs = !archived && !ownerOrPhone(c) ? await peerSessions(ctx).catch(() => []) : [] // the home device or a paired phone (the phone is the owner away from the Mac)
+    const theirs = !archived && !ownerOrPhone(c) ? (await peerSessions(ctx).catch(() => [])).filter((s) => !(noSettled && s.settledAt)) : [] // the home device or a paired phone (the phone is the owner away from the Mac)
     return c.json([...mine, ...theirs].sort((a, b) => b.createdAt - a.createdAt))
   })
   app.get('/api/claude-code/sessions/:id', async (c) => {

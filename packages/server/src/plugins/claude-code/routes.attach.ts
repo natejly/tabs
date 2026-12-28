@@ -13,7 +13,7 @@ import { fitImage } from './imagefit.js'
 import { engineOptions, sessionContext, snapshotContext } from './handoff.js'
 import { mentionTail, recentPrs } from './mentionctx.js'
 import { machineLabels, machineRows, projectRows } from './mentionlists.js'
-import { peerEvents, peerOwning, peerSessions } from './peers.js'
+import { peerEvents, peerOwning, peerSession, peerSessions } from './peers.js'
 import { compactOnReturn } from './idlecompact.js'
 import { idleSinceOf, liveRec, note, ownerSend, save, steer } from './runner.js'
 import { sessions, type Rec } from './store.js'
@@ -36,8 +36,7 @@ export async function ownerSendWith(ctx: Ctx, s: Rec, b: SendBody): Promise<{ qu
   for (const id of new Set(b.sessions ?? [])) { // the owner's own other sessions of the same repo, never this one
     const peer = sessions(ctx).get(id) ? undefined : await peerOwning(ctx, id)
     if (peer) { // another server's session: a snapshot of its stored record rides the message, and the record is untrusted there as much as here
-      const evs = await peerEvents(ctx, peer, id)
-      const row = (await peerSessions(ctx)).find((x) => x.id === id)
+      const [evs, row] = await Promise.all([peerEvents(ctx, peer, id), peerSession(ctx, peer, id)])
       if (!evs || !row) throw new HttpError(404, `${peer.name} could not be reached, so that session cannot be attached.`)
       const r = liveRec(ctx, s.id) ?? s
       r.tainted = true

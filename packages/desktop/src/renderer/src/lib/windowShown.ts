@@ -7,3 +7,12 @@ export function onWindowShown(cb: () => void): () => void {
   const off = window.desktop?.onWindowShown?.(cb)
   return () => { document.removeEventListener('visibilitychange', cb); off?.() }
 }
+
+/** Runs `fn` now and every `ms` while the window can be seen, and at once when it comes back. Returns the stop. */
+export function pollWhileShown(fn: () => void, ms: number): () => void {
+  let seen = windowShown()
+  if (seen) fn()
+  const t = setInterval(() => { if (windowShown()) fn() }, ms)
+  const off = onWindowShown(() => { const was = seen; seen = windowShown(); if (seen && !was) fn() })
+  return () => { clearInterval(t); off() }
+}
