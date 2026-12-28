@@ -381,8 +381,8 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   // Your own groups (lib/tabGroups.ts): drawn where the first member sits, with all members after its chip. A collapsed group shows only its chip (and the tab in front, so it never vanishes).
   const groupEl = (g: TabGroup, list: StageItem[]) => {
     const members = list.filter((x) => g.tabs.includes(x.id))
-    // A split pair is one chip, in its first member's place. A collapsed group's other tabs shrink to nothing (so the collapse animates); the tab in front stays.
     const over = (e: DragEvent<HTMLElement>) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); if (members[0]) dragOver(e, members[0].id, false) } } // entering counts as being over, as on a tab
+    // A split pair is one chip, in its first member's place. A collapsed group's other tabs shrink to nothing (so the collapse animates); the tab in front stays.
     const columns = groupColumns(members.filter((x) => !pair?.includes(x.id) || x.id === first).map((x) => ({ on: pair?.includes(x.id) ? pair.includes(active ?? '') : x.id === active, pinned: isPinnedTab(x.id), panes: pair?.includes(x.id) ? pair.length : 0 })), g.collapsed)
     return <div key={`g-${g.id}`} className="bs-ug" role="group" aria-label={g.name || t('Tab group')} data-c={g.color} data-collapsed={g.collapsed || undefined} data-gid={g.id} data-testid="tab-group" style={{ gridTemplateColumns: columns }}>
       <Tip label={g.name || t('Untitled group')} side="bottom"><span className="bs-ghw"><button type="button" className="bs-gh" data-group-id={g.id} data-untitled={!g.name || undefined} aria-expanded={!g.collapsed} aria-label={`${g.name || 'Untitled'} group, ${g.collapsed ? 'collapsed' : 'expanded'}`}
