@@ -8,7 +8,7 @@ import { FakeClaude, makeCtx } from '../../testutil.js'
 import { putBlob } from '../../uploads/blobs.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { dropIfEmptyJob } from '../python/tools.js'
-import { attachments, materialize, unmaterialize, type Attachment } from './attach.js'
+import { attachments, content, materialize, unmaterialize, type Attachment } from './attach.js'
 import { atomicWrite, diskFiles, FileStore } from './disk.js'
 import { copyFileSafe, filesDir, held, indexFile, openFileSafe, readFileSafe, sameBytes } from './paths.js'
 import { taintReadable } from './readable.js'
@@ -177,6 +177,35 @@ test('folders for history and attachments are made in the folder that was checke
     more = happened()
     assert.ok(more || look > 1, `${how}: never looked at`)
     assert.deepEqual(listing(other), before, `${how}, look ${look}`)
+  }
+})
+
+test('a copy too big to wait for is finished in the folder where it began', linux, async (t) => {
+  const { ctx, a, dir, other } = setup(t), copies = path.join(dir, '.attachments'), blobId = putBlob(ctx.cfg.dataRoot, Buffer.from('%PDF-1.4 made up'))
+  const row = (id: string): Attachment => attachments(ctx).put({ id, agentId: a, name: 'x.pdf', kind: 'pdf', size: 65 * 1_048_576, mediaType: 'application/pdf', text: '', createdAt: 1, blobId } as never)
+  const told = async (id: string): Promise<string> => JSON.stringify((await content(ctx, [row(id) as never], { documents: false })).history)
+  assert.match(await told('first'), /in your computer at/); assert.equal(fs.readFileSync(path.join(copies, 'first/x.pdf'), 'utf8'), '%PDF-1.4 made up')
+  fs.mkdirSync(path.join(other, 'second')); const copy = fs.promises.copyFile, before = listing(other)
+  const m = t.mock.method(fs.promises, 'copyFile', async (...x: Parameters<typeof copy>) => { m.mock.restore(); linkInstead(copies, other); return copy(...x) })
+  await told('second'); assert.ok(fs.lstatSync(copies).isSymbolicLink(), 'exchanged'); assert.deepEqual(listing(other), before)
+  assert.deepEqual(fs.readdirSync(path.join(`${copies}-was`, 'second')), ['x.pdf'])
+  assert.match(await told('third'), /in your computer at/); assert.ok(!fs.lstatSync(copies).isSymbolicLink(), 'the link went, not what it leads to'); assert.deepEqual(listing(other), before)
+})
+
+test('a new original replaces its copy in the folder that was checked', linux, (t) => {
+  const { ctx, a, dir, other } = setup(t), store = diskFiles(ctx), ref = { id: a, shared: false }, to = path.join(dir, 'to'), pdf = (n: number): Buffer => Buffer.from(`%PDF-1.4 made up ${n}`), [one, two] = [1, 2].map((n) => putBlob(ctx.cfg.dataRoot, pdf(n)))
+  const again = (): string => {
+    store.delByAgent(a); fs.rmSync(dir, { recursive: true }); fs.mkdirSync(to, { recursive: true }); fs.writeFileSync(path.join(to, 'n.pdf'), pdf(1)); store.reconcile(ref); const f = files(ctx).list(a)[0]!
+    store.put({ ...f, kind: 'pdf', blobId: one!, text: '' }, fs.statSync(path.join(to, 'n.pdf'))); return f.id
+  }
+  const replace = (id: string): unknown => store.put({ ...files(ctx).get(id)!, blobId: two!, version: 2 })
+  replace(again()); assert.deepEqual(fs.readFileSync(path.join(to, 'n.pdf')), pdf(2)); assert.deepEqual(fs.readdirSync(to), ['n.pdf'])
+  for (let look = 1, more = true; more; look++) {
+    const id = again(); fs.writeFileSync(path.join(other, 'n.pdf'), NOTE); const before = listing(other)
+    const happened = rightAfter(t, 'lstatSync', path.join(to, 'n.pdf'), () => linkInstead(to, other), look)
+    try { replace(id) } catch { /* refused */ }
+    more = happened(); assert.ok(more || look > 1, 'never looked at')
+    assert.deepEqual(listing(other), before, `look ${look}`); assert.equal(fs.readFileSync(path.join(other, 'n.pdf'), 'utf8'), NOTE)
   }
 })
 

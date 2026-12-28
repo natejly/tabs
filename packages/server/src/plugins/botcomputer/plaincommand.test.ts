@@ -83,6 +83,9 @@ test('the folders that a git mv can run in are known, or it says that they are n
   for (const c of ['npm ci && cd x && git mv a b', 'git checkout y && git -C x mv a b', 'cd -P x; git mv a b', 'cd; git mv a b', 'pushd x; git mv a b', 'eval "cd x"; git mv a b', '. ./x; git mv a b', "alias n='cd x'\nn\ngit mv a b", 'X=1 eval y; git mv a b', 'if cd x; then pwd; fi; git mv a b', 'export CDPATH=/y; cd x; git mv a b', 'git --git-dir=x mv a b', 'set -P; git mv a b']) assert.equal(at(c)?.[0]?.[1], false, c)
   // what is taken away since the one before
   assert.deepEqual(at('git rm -rq x y && git mv a b; cd z; rm -r w; git -C v rm u; git mv c d')?.map((m) => m[2]), ['/h/x /h/y', '/h/w /h/z/w /h/v/u /h/z/v/u'])
+  // when each one did what it says
+  const after = (c: string) => { const steps = plainSteps(c); return movesOf(c, steps, !!tripsOf(steps, '/h'), '/h')?.map((m) => m.after) }
+  for (const [c, says] of [['git mv a b && git commit -m x && git mv -v c d && git mv -f e f && git mv g h', [true, true, true, false]], ['git mv a b; git mv c d', [false, false]], ['git mv a b\ngit mv c d', [false, false]], ['git mv a b || git mv c d', [false, false]], ['git mv -k a b && git mv c d', [true, false]], ['git mv -n a b && git mv c d', [true, false]], ['npm ci && git mv a b', [false]], ['git mv -- -k b && git mv c d', [true, true]]] as const) assert.deepEqual(after(c), says, c)
   // more folders than are followed: only a command without a `git mv` is known then
   const far = 'abcdef'.split('').map((d) => `cd ${d}`).join('; '); assert.deepEqual([at(`${far}; git mv a b`), at(`${far}; ls`)], [undefined, []])
 })

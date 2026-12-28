@@ -68,8 +68,10 @@ const PUSH_OPT = /^(?:-[dfnquv]+|--(?:all|atomic|branches|delete|dry-run|follow-
 const FETCH_OPT = /^(?:-[fnpqrtv]+|--(?:autostash|depth=\d+|ff|ff-only|force|no-autostash|no-commit|no-edit|no-ff|no-rebase|no-stat|no-tags|progress|prune|quiet|rebase(?:=(?:true|merges))?|squash|stat|tags|unshallow|verbose))$/
 const FOLDERS_MAX = 40
 
-/** One `git mv` in a command, as written. `at`: the folders it can run in, as the command names them; `sure`: it can run in no other. `gone`: what the steps between it and the `git mv` before it take away by name. */
-export interface Move { from: string[]; to: string; at: string[]; sure: boolean; gone: string[] }
+/** One `git mv` in a command, as written. `at`: the folders it can run in, as the command names them; `sure`: it can run in no other. `force`: it can replace what has the name. `gone`: what the steps between it and the `git mv` before it take away by name.
+ * `after`: it only runs when each `git mv` before it did what it says, and no other step moves a thing.
+ */
+export interface Move { from: string[]; to: string; at: string[]; sure: boolean; force: boolean; gone: string[]; after: boolean }
 const MV = /\bmv\b/
 /** A word that the shell can make another one of. */
 const OPEN = /[$`*?]|\[.|\{./
@@ -133,7 +135,7 @@ function withoutShown(steps: Argv[], plain: boolean): Argv[] {
  */
 export function movesOf(command: string, steps: string[][] | undefined, known: boolean, cwd: string): Move[] | undefined {
   const moves: Move[] = [], isMove = (words: string[]): boolean => words[0] === 'git' && gitSub(words.slice(1)).sub === 'mv'
-  let at = [cwd], sure = !/CDPATH/.test(command), same = true, gone: string[] = [], lost = false // same: no folder can be another one by now; lost: the command goes to more folders than are followed
+  let at = [cwd], sure = !/CDPATH/.test(command), same = true, gone: string[] = [], lost = false, after = !/[;|\n]/.test(command) // same: no folder can be another one by now; lost: the command goes to more folders than are followed
   const into = (from: string[], dir: string): string[] => (path.isAbsolute(dir) ? [dir] : from.map((d) => `${d}/${dir}`))
   for (const all of steps ?? []) {
     const words = all.slice(Math.max(all.findIndex((w) => !ASSIGN.test(w)), 0)), [program = '', ...args] = words, git = program === 'git' ? gitSub(args) : undefined
@@ -147,7 +149,9 @@ export function movesOf(command: string, steps: string[][] | undefined, known: b
     for (let i = 0; i < before.length; i++) if (before[i] === '-C') from = into(from, before[++i] ?? '.'); else plain &&= ['-P', '--no-pager'].includes(before[i]!)
     if (isMove(all)) {
       const to = names.pop()
-      if (to !== undefined && names.length) { if (lost) return undefined; moves.push({ from: names, to, at: from, sure: sure && plain && (same || from === at), gone }); gone = [] }
+      const options = rest.filter((w, i) => (end < 0 || i < end) && /^-./.test(w))
+      if (to !== undefined && names.length) { if (lost) return undefined; moves.push({ from: names, to, at: from, sure: sure && plain && (same || from === at), force: options.some((o) => /^-(?:[a-z]*f|-f)/.test(o)), gone, after: after && same }); gone = [] }
+      after &&= options.every((o) => o === '-v') // `-k` and `-n` leave things where they are
       continue
     }
     if (/^(?:mv|rm|rmdir)$/.test(git ? git.sub : program)) gone = [...gone, ...from.flatMap((d) => names.map((w) => path.resolve(d, w)))]

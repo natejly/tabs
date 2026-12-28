@@ -180,6 +180,13 @@ async function checkMoves(home: string, moves: Move[] | undefined, folders: stri
   const linkAt = (p: string): string | undefined => { try { return fs.readlinkSync(p) } catch { return undefined } }
   const moved = new Map<string, { n: number; from: string }[]>(), left = new Set<string>(); let longest = 0 // the names that the `git mv`s before this one gave to a folder or a link, with the names they had then; left: names that something was moved or taken away from. By `fold`, some disks take each spelling for the same name
   const goneFrom = (p: string): boolean => { for (let d = p; under(d, home); d = path.dirname(d)) if (left.has(fold(d))) return true; return false }
+  let done: [string, string][] | undefined = [] // while each `git mv` is known to have done what it says: the name it gave, and the one before
+  /** Is `p` a folder by now, for sure? */
+  const isFolderNow = (p: string): boolean => {
+    let at = p
+    for (let i = (done?.length ?? 0) - 1; i >= 0; i--) { const [place, from] = done![i]!; if (under(at, place)) at = from + at.slice(place.length); else if (under(at, from)) return false }
+    return !!done && isFolderAt(at)
+  }
   /** Where on the disk what has the name `p` before the `n`th `git mv` can be now: there, or where one of those before it took it, or a folder around it, from. Each of them may have failed, so none says for sure. */
   const was = async (p: string, n: number): Promise<string[]> => {
     const seen = new Map([[p, n]])
@@ -198,7 +205,7 @@ async function checkMoves(home: string, moves: Move[] | undefined, folders: stri
     for (const todo: { dir: string; names: string[]; over: number; link?: string }[] = [{ dir: start, names: partsOf(p.slice(start.length)), over: 0 }]; todo.length;) {
       const { dir, names: [name, ...names], over, link } = todo.pop()!, state = `${dir}\0${[name, ...names].join('/')}`
       if (seen.has(state)) continue
-      seen.add(state); await pace((names.length + dir.length) >> 8) // one with thousands of names in it costs more
+      seen.add(state); await pace((over && 1) + ((names.length + dir.length) >> 8)) // a link can add names without end, and one with thousands of names in it costs more
       if (name === undefined) { ends.add(link && !(await was(dir, n)).some(isFolderAt) ? link : dir); continue }
       if (!name || name === '.' || name === '..') { todo.push({ dir: name === '..' ? path.dirname(dir) : dir, names, over, link }); continue }
       const at = path.join(dir, name), targets = (await was(at, n)).map(linkAt)
@@ -207,22 +214,27 @@ async function checkMoves(home: string, moves: Move[] | undefined, folders: stri
     }
     return [...ends]
   }
-  for (const [n, { from, to, at, sure, gone }] of (moves ?? []).entries()) {
-    const own = new Set<string>(), next: [string, string][] = []
+  for (const [n, { from, to, at, sure, force, gone, after }] of (moves ?? []).entries()) {
+    const own = new Set<string>(), next: [string, string][] = [], did: [string, string][] = []; let one = sure && !force
+    if (!after) done = undefined
     for (const d of gone) for (const x of [d, ...await leads(d, n)]) left.add(fold(x))
     for (const d of at) for (const f of await leads(d, n)) if (under(f, home)) for (const x of [f, ...worksIn(f)]) own.add(x)
     for (const f of new Set([...own, ...sure ? [] : folders])) { // git takes the `..` out of a name before it looks, and refuses one that then leaves the working folder
       const p = path.resolve(f, to), ends = path.isAbsolute(to) || under(p, home) ? await leads(p, n) : []
       for (const end of ends) if ((await was(end, n)).some((d) => !under(real(isFolderAt(d) ? d : path.dirname(d)), home))) throw new Error(`This command moves a file to ${to.slice(0, 150)}, which leads to a folder outside the Bot's computer${own.has(f) ? '' : ` from ${path.relative(home, f) || 'the home folder'}`}, so nothing was run.`)
+      const into = ends.map((end) => isFolderAt(end) || isFolderNow(end)); one &&= own.size === 1 && ends.length === 1
       for (const name of from) {
         const s = path.resolve(f, name)
+        if (one) did.push([isFolderNow(ends[0]!) ? path.join(ends[0]!, path.basename(s)) : ends[0]!, s])
         if ((await was(s, n)).every(isFileAt)) continue // nothing is behind it
-        for (const end of ends) {
+        for (const [i, end] of ends.entries()) {
           next.push([path.join(end, path.basename(s)), s])
-          if (from.length === 1 && (!isFolderAt(end) || goneFrom(end))) next.push([end, s])
+          if (from.length === 1 && (!into[i] || goneFrom(end))) next.push([end, s])
         }
+        if (force && from.length === 1 && !to.endsWith('/')) for (const d of await leads(path.dirname(p), n)) { const place = path.join(d, path.basename(p)); if ((await was(place, n)).some((x) => linkAt(x) !== undefined)) next.push([place, s]) } // a link there is replaced, also one to a folder
       }
     }
+    done = one && done ? [...done, ...did] : undefined
     for (const [place, s] of next) { left.add(fold(s)); longest = Math.max(longest, 3 * place.length); const m = { n, from: s }, name = fold(place), same = moved.get(name); if (same) same.push(m); else moved.set(name, [m]) } // three times: in another spelling it can be longer
   }
   if (!moves) for (const [l, to] of links) {
