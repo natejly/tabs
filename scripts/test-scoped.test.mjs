@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -40,6 +40,27 @@ test('parser keeps a flag with its value, drops globs, follows the script', () =
   assert.deepEqual(flagsFromTestScript('tsx --test --test-timeout=5 src/*.test.ts'), { pre: [], post: ['--test-timeout=5'] })
   // drift guard: a newly added flag shows up
   assert.deepEqual(flagsFromTestScript('tsx --new-flag --test x.ts').pre, ['--new-flag'])
+})
+
+test('a changed server file also runs the tests that hold a rule for all of them', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'tabs-scoped-rules-'))
+  try {
+    const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(GIT|SCOPED)_/.test(k))), SCOPED_BASE: 'HEAD' }
+    const run = (cmd, ...a) => { const r = spawnSync(cmd, a, { cwd: repo, env, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout }
+    const planned = () => /^ {2}packages\/server: (.*)$/m.exec(run(process.execPath, join(root, 'scripts/test-scoped.mjs'), '--dry-run'))?.[1]
+    const dir = join(repo, 'packages/server')
+    mkdirSync(join(dir, 'src/plugins/x'), { recursive: true })
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'tsx --test src/*.test.ts' } }))
+    const rules = ['src/rawctx.test.ts', 'src/routeclass.test.ts', 'src/plugins/contract.test.ts']
+    for (const f of rules) { assert.ok(existsSync(join(root, 'packages/server', f)), f); writeFileSync(join(dir, f), 'before\n') }
+    for (const f of ['src/plugins/x/index.ts', 'src/a.test.ts']) writeFileSync(join(dir, f), 'before\n')
+    run('git', 'init', '-q'); run('git', 'add', '.')
+    run('git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'x')
+    writeFileSync(join(dir, 'src/a.test.ts'), 'after\n')
+    assert.equal(planned(), 'src/a.test.ts', 'a changed test alone does not')
+    writeFileSync(join(dir, 'src/plugins/x/index.ts'), 'after\n')
+    assert.equal(planned(), ['src/a.test.ts', ...rules].join(' '))
+  } finally { rmSync(repo, { recursive: true, force: true }) }
 })
 
 test('any change to the backup watch runs its tests, also one that is not TypeScript', () => {
