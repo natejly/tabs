@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { clones, filtered, git, identity, ownerSet, repo, setup, stopped } from './approved.testutil.js'
@@ -163,4 +165,36 @@ test('the objects of a repository outside are not part of one in the home', asyn
   for (const v of [`${objects}\n`, `# a note\n${path.relative(path.join(s.mine, '.git/objects'), objects)}`, `"${objects}"\n`, `${other}\n`]) { fs.writeFileSync(list, v); await stopped(s, 'git push origin topic', s.mine, why) }
   // another repository in the home, and one that the owner allowed
   for (const d of [repo(path.join(s.home, 'work/more')), s.allowed]) { fs.writeFileSync(list, `${d}/.git/objects\n`); const r = await s.approve('git push origin topic', s.mine); assert.equal(r.status, 'done', r.result) }
+})
+
+/** A repository that git can clone over http, as files. */
+async function overHttp(t: TestContext, dir: string): Promise<string> {
+  git(repo(dir), 'update-server-info')
+  const srv = http.createServer((q, r) => { fs.readFile(path.join(dir, '.git', new URL(q.url!, 'http://x').pathname.replace('/lib.git', '')), (e, b) => { r.writeHead(e ? 404 : 200); r.end(b) }) })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r)); t.after(() => srv.close())
+  return `http://127.0.0.1:${(srv.address() as AddressInfo).port}/lib.git`
+}
+test('after a submodule was removed, git and every other command go on', async (t) => {
+  const s = await clones(t), url = await overHttp(t, path.join(s.root, 'lib')), left = path.join(s.mine, '.git/modules/vendor/lib')
+  const go = async (c: string, cwd = s.mine): Promise<string> => { const r = await s.approve(c, cwd); assert.equal(r.status, 'done', `${c}: ${r.result}`); return r.result ?? '' }
+  await go(`git submodule add ${url} vendor/lib`); await go('git commit -qm "Add lib"'); assert.ok(fs.existsSync(path.join(s.mine, 'vendor/lib/a.txt')))
+  await go('git rm -q vendor/lib'); await go('git commit -qm "Remove lib"'); assert.deepEqual([fs.existsSync(left), fs.existsSync(path.join(s.mine, 'vendor/lib'))], [true, false], 'git keeps its own folder of the submodule')
+  await go('git status -s'); assert.match(await go('git log -1 --oneline'), /Remove lib/); await go('git push origin topic'); assert.equal(git(s.allowed, 'rev-parse', 'topic'), git(s.mine, 'rev-parse', 'topic'))
+  for (const c of ['git fetch origin', 'git pull -q origin main', 'git stash', 'b=topic; git log -1 $b', 'npm --version']) await go(c)
+  for (const c of ['npm --version', 'ls "$HOME"', 'git status']) await go(c, s.app)
+  // it is put back, or its folder is removed as well
+  await go(`git submodule add --force ${url} vendor/lib && git -C vendor/lib status`); await go('git rm -qf vendor/lib'); await go('rm -rf .git/modules/vendor/lib && git status -s'); assert.ok(!fs.existsSync(left))
+})
+
+test('what is left of a submodule and cannot be read stops only what can come to it', async (t) => {
+  const s = await clones(t), left = path.join(s.mine, '.git/modules/vendor/lib'), config = path.join(left, 'config')
+  git(s.mine, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', repo(path.join(s.home, 'work/from')), 'vendor/lib'); git(s.mine, 'commit', '-qm', 'lib'); const was = fs.readFileSync(config, 'utf8')
+  fs.appendFileSync(config, '[broken\n'); const why = /The git settings in lib could not be read, so nothing was run\. Git says: bad config line \d+ in file repos\/mine\/\.git\/modules\/vendor\/lib\/config\. Repair that, or remove the folder repos\/mine\/\.git\/modules\/vendor\/lib when the submodule is gone, and ask again\./
+  await stopped(s, 'git status', s.mine, why); await stopped(s, 'npm --version', s.app, why) // the submodule is still in use
+  fs.writeFileSync(config, was); git(s.mine, 'rm', '-q', 'vendor/lib'); git(s.mine, 'commit', '-qm', 'no lib'); fs.appendFileSync(config, '[broken\n')
+  for (const [c, cwd] of [['git status -s', s.mine], ['git push origin topic', s.mine], ['npm --version', s.app], ['ls "$HOME"', s.app], ['git status', s.app]] as const) { const r = await s.approve(c, cwd); assert.equal(r.status, 'done', `${c}: ${r.result}`) }
+  for (const [c, cwd] of [['npm --version', s.mine], ['git submodule update --init', s.mine], ['cd ../mine && npm --version', s.app]] as const) await stopped(s, c, cwd, why)
+  for (const [c, cwd] of [['git log', left], [`git --git-dir=${left} log`, s.app]] as const) await stopped(s, c, cwd, /git settings in lib could not be read, so nothing was run\. Git says: bad config line .* remove the folder repos\/mine\/\.git\/modules\/vendor\/lib when/)
+  // settings that git can read and the server cannot are no reason to go on
+  fs.writeFileSync(config, `${was}[x]\n\ty = ${'z'.repeat(1000)}\n`.concat(`\ty = ${'z'.repeat(1000)}\n`.repeat(4500))); await stopped(s, 'npm --version', s.app, /The git settings in lib could not be read, so nothing was run/)
 })

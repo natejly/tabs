@@ -104,6 +104,31 @@ test('a git mv counts from the folder that it runs in', async (t) => {
   const g = path.join(s.home, 'work/g'), w = path.join(s.home, 'work/w'); git(s.home, 'clone', '-q', other, g); fs.mkdirSync(w); for (const f of ['a.txt', 'x.txt']) fs.writeFileSync(path.join(w, f), 'one'); fs.symlinkSync(d, path.join(w, 'out')); git(g, 'config', 'core.worktree', w); await stopped(s, 'git mv a.txt out/ && npm --version', g, /moves a file to out\//); untouched(d, 'core.worktree')
 })
 
+test('a git mv does not follow one that moved the folder the command is in', async (t) => {
+  const s = await clones(t), d = papers(s), at = (p: string): string => path.join(s.mine, p), again = (): void => { git(s.mine, 'reset', '-q', '--hard'); git(s.mine, 'clean', '-qfd') }
+  for (const l of ['in/out', 'sub/far', 'data']) { fs.mkdirSync(path.dirname(at(l)), { recursive: true }); fs.symlinkSync(d, at(l)) }
+  fs.mkdirSync(at('sub/deep')); fs.writeFileSync(at('sub/deep/c.md'), 'x'); git(s.mine, 'add', '-A'); git(s.mine, 'commit', '-qm', 'links')
+  for (const c of [
+    'cd docs && git mv ../docs ../in/ && git mv ../../a.txt ../out/', 'cd docs && git mv ../docs ../in/ && git mv ../../a.txt ../out/ && npm --version', 'cd docs && git mv ../docs ../sub/ && git mv ../../a.txt ../far/', 'cd sub/deep && git mv ../deep ../../ && git mv ../a.txt ../data/',
+    'cd docs; git mv ../docs ../in/; git mv ../../a.txt ../out/', 'cd docs\ngit -C .. mv docs in/\ngit mv ../../a.txt ../out/', 'cd sub/deep && git mv ../../sub ../../in/ && git status -s && git mv ../../../a.txt ../../out/',
+  ]) { await stopped(s, c, s.mine, /This command moves the folder that it runs in, and then has another git mv, so nothing was run\. Run the steps one at a time\./); untouched(d, c) }
+  await stopped(s, 'git mv ../docs ../in/ && git mv ../../a.txt ../out/', at('docs'), /moves the folder that it runs in/); untouched(d, 'from the start')
+  // the last one, a folder that the command has left, and one of the same name in it
+  fs.mkdirSync(at('docs/docs')); fs.writeFileSync(at('docs/docs/b.md'), 'x'); fs.mkdirSync(at('docs/mine')); fs.writeFileSync(at('docs/mine/c.md'), 'x'); git(s.mine, 'add', '-A'); git(s.mine, 'commit', '-qm', 'docs')
+  for (const c of ['cd docs && git mv a.md b.md && git mv ../docs ../papers', 'cd docs && git mv a.md b.md && cd .. && git mv docs papers && git mv a.txt papers/', 'cd docs\ngit mv a.md b.md\ncd ..\ngit mv docs papers\ngit mv a.txt papers/', 'cd docs && git mv a.md b.md && cd - && git mv docs papers && git mv a.txt papers/', 'cd docs && git mv docs papers && git mv a.md papers/', 'cd docs && git mv mine papers && git mv a.md papers/']) { const r = await s.approve(c, s.mine); assert.equal(r.status, 'done', `${c}: ${r.result}`); again() }
+  untouched(d, 'afterwards')
+})
+
+test('a git mv after text that only the shell reads does not go through a link', async (t) => {
+  const s = await clones(t), d = papers(s), why = /The link repos\/mine\/data leads to a folder outside the Bot's computer, and this command can move a file there/; fs.symlinkSync(d, path.join(s.mine, 'data')); fs.mkdirSync(path.join(s.mine, 'sub')); fs.writeFileSync(path.join(s.mine, 'sub/b.md'), 'x'); fs.writeFileSync(path.join(s.mine, 'go'), 'cd sub\n'); git(s.mine, 'add', '-A'); git(s.mine, 'commit', '-qm', 'link')
+  for (const c of [
+    'eval "cd sub" && git mv ../a.txt ../data/', "alias n='cd sub'\nn\ngit mv ../a.txt ../data/", '. ./go; git mv ../a.txt ../data/', // the folder
+    "git commit --allow-empty -qm 'git mv a.txt data/' && $(git log -1 --format=%s)", "git commit --allow-empty -qm 'git mv a.txt data/'; x=$(git log -1 --format=%s); $x", "git commit --allow-empty -qm 'git mv a.txt data/'; git log -1 --format=%s | (sh)", "git commit --allow-empty -qm 'git mv a.txt data/'; git log -1 --format=%s | while read x; do $x; done", "alias echo=eval\necho 'git mv a.txt data/'", // the command
+  ]) { await stopped(s, c, s.mine, why); untouched(d, c) }
+  // without such a link there is nothing to go through
+  fs.rmSync(path.join(s.mine, 'data')); for (const c of ['eval "cd sub" && git mv b.md c.md', '. ./go; git mv ../a.txt ./']) { const r = await s.approve(c, s.mine); assert.equal(r.status, 'done', `${c}: ${r.result}`) }
+})
+
 test('git by another name is found, and words that are only a message are not a git mv', async (t) => {
   const s = await clones(t), d = papers(s), why = /The link repos\/mine\/data leads to a folder outside the Bot's computer, and this command can move a file there/; fs.symlinkSync(d, path.join(s.mine, 'data')); git(s.mine, 'add', '-A'); git(s.mine, 'commit', '-qm', 'link')
   for (const c of ['alias g=git\ng mv a.txt data/', 'ln -s "$(command -v git)" g; ./g mv a.txt data/', "git commit --allow-empty -m \"$(cat <<E\n$(git mv a.txt data/)\nE\n)\"", "export GIT_EDITOR=sh; git commit --allow-empty -em 'git mv a.txt data/'"]) { await stopped(s, c, s.mine, why); untouched(d, c) }

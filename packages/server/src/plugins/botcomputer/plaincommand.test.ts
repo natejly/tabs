@@ -71,6 +71,7 @@ test('what a git mv gets is known, or the command says that it is not', () => {
     'echo "git mv a b/" | sh', 'echo "git mv a b/" | cat | sh', 'for i in 1; do echo "git mv a b/"; done | sh', '(echo "git mv a b/") | sh', 'echo "git mv a b/" > x; sh x', 'sh <(echo "git mv a b/")', '$(echo "git mv") a b/', 'npm x; gh pr view --json x -q "git mv a b/" | sh', "printf -v x 'git mv'; $x a b/", 'echo "git mv a b/" | tee x; sh x', 'echo "git mv a b/" | cat | tee x; sh x', 'for i in 1; do\necho "git mv a b/"\ndone | tee x; sh x', 'git commit -m "$(case x in x) git mv a b/;; esac)"', 'git commit -m "$(echo \')\'; git mv a b/)"', 'echo "$(echo \')\'; git mv a b/; echo \'(\')"', 'echo "$(case x in x) git mv a b/;; esac)"',
     "sh -c \"$(cat <<'E'\ngit mv a b/\nE\n)\"", "eval \"$(cat <<'E'\ngit mv a b/\nE\n)\"", "git commit -m \"$(cat <<E\n$(git mv a b/)\nE\n)\"", "git commit -F - <<'E'\ngit mv a b/\nE\ngit log -1 --format=%B | sh",
     "export GIT_EDITOR=sh; git commit -em 'git mv a b/'", "export GIT_EDITOR=sh; git commit -eF - <<'E'\ngit mv a b/\nE", "git config core.editor sh; sh -c 'git commit -em \"git mv a b/\"'", "git commit -m 'git mv a b/'; $_",
+    "git commit -qm 'git mv a b/' && $(git log -1 --format=%s)", "git commit -qm 'git mv a b/'; x=$(git log -1 --format=%s); $x", "git commit -qm 'git mv a b/'; git log -1 --format=%s | (sh)", "git commit -qm 'git mv a b/'; git log -1 --format=%s | while read x; do $x; done", "alias echo=eval\necho 'git mv a b/'",
   ]) assert.equal(moves(c), undefined, c)
 })
 
@@ -80,7 +81,16 @@ test('the folders that a git mv can run in are known, or it says that they are n
     ['git mv a b', '/h'], ['npm ci && FOO=1 npm test; git mv a b', '/h'], ['set -e; cd x && git add . && git mv a b', '/h /h/x'], ['cd x && cd .. && git mv a b', '/h /h/x /'], ['cd x && git -C y --no-pager -C z mv a b', '/h/y/z /h/x/y/z'], ['git -C ../y mv a b', '/h/../y'], ['git -C /y mv a b && npm test', '/y'],
   ] as const) assert.deepEqual(at(c), [[folders, true, '']], c)
   // a folder that can be another one by then, or a step that can go to one
-  for (const c of ['npm ci && cd x && git mv a b', 'git checkout y && git -C x mv a b', 'cd -P x; git mv a b', 'cd; git mv a b', 'pushd x; git mv a b', 'eval "cd x"; git mv a b', '. ./x; git mv a b', "alias n='cd x'\nn\ngit mv a b", 'X=1 eval y; git mv a b', 'if cd x; then pwd; fi; git mv a b', 'export CDPATH=/y; cd x; git mv a b', 'git --git-dir=x mv a b', 'set -P; git mv a b']) assert.equal(at(c)?.[0]?.[1], false, c)
+  for (const c of ['npm ci && cd x && git mv a b', 'git checkout y && git -C x mv a b', 'cd -P x; git mv a b', 'cd; git mv a b', 'pushd x; git mv a b', 'if cd x; then pwd; fi; git mv a b', 'export CDPATH=/y; cd x; git mv a b', 'git --git-dir=x mv a b', 'set -P; git mv a b']) assert.equal(at(c)?.[0]?.[1], false, c)
+  // or one that only the shell reads: then it can be any
+  for (const c of ['eval "cd x"; git mv a b', '. ./x; git mv a b', 'source ./x && git mv a b', "alias n='cd x'\nn\ngit mv a b", 'X=1 eval y; git mv a b', 'if eval "cd x"; then pwd; fi; git mv a b', "builtin eval 'cd x'; git mv a b"]) assert.equal(at(c), undefined, c)
+  for (const c of ['git mv a b; eval "cd x"', '. ./x; git status']) assert.equal(at(c)?.every((m) => m[1]), true, c)
+  // when it moves the folder that the command is in
+  const stands = (c: string) => { const steps = plainSteps(c); return movesOf(c, steps, !!tripsOf(steps, '/h/r'), '/h/r')?.map((m) => m.stands) }
+  for (const [c, says] of [
+    ['cd x && git mv ../x ../y/', [true]], ['git mv ../r ../s', [true]], ['cd x/y; git mv a ../../x /h/r/z', [true]], ['cd x\ngit -C .. mv x y', [true]], ['cd -P x && git mv ../X ../y', [true]], ['cd /h/r/x && git -C /h/r mv x y', [true]],
+    ['git mv x y', [false]], ['cd x && git mv a b && cd .. && git mv x y', [false, false]], ['cd x && git mv x y && git mv r s', [false, false]], ['git -C x mv ../x ../y', [false]], ['cd x && git mv ../xy ../z', [false]], ['cd x; cd -; git mv x y', [false]],
+  ] as const) assert.deepEqual(stands(c), says, c)
   // what is taken away since the one before
   assert.deepEqual(at('git rm -rq x y && git mv a b; cd z; rm -r w; git -C v rm u; git mv c d')?.map((m) => m[2]), ['/h/x /h/y', '/h/w /h/z/w /h/v/u /h/z/v/u'])
   // when each one did what it says

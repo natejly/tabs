@@ -157,7 +157,7 @@ test('an approved command does not run when a repository it can come to cannot b
   // git fetches for a submodule that is not checked out as well
   const far = path.join(s.app, '.git/modules/a/far'); fs.mkdirSync(far, { recursive: true }); git(far, 'init', '-q', '--bare'); git(far, 'config', 'remote.up.uploadpack', s.program('upload')); await refuses(/repository far has the git setting remote\.up\.uploadpack/); fs.rmSync(far, { recursive: true })
   git(sub, 'config', 'core.worktree', '/'); await refuses(/repository sub works in a folder outside the Bot's computer/); git(sub, 'config', '--unset', 'core.worktree')
-  if (process.getuid?.() !== 0) { const shut = path.join(s.home, 'work/shut'); fs.mkdirSync(shut); fs.chmodSync(shut, 0); git(sub, 'config', 'core.worktree', path.join(shut, 'x')); await refuses(/git settings in sub could not be read/); fs.chmodSync(shut, 0o700); git(sub, 'config', '--unset', 'core.worktree') }
+  if (process.getuid?.() !== 0) { const shut = path.join(s.home, 'work/shut'); fs.mkdirSync(shut); fs.chmodSync(shut, 0); git(sub, 'config', 'core.worktree', path.join(shut, 'x')); await refuses(/folder that the repository sub works in could not be checked/); fs.chmodSync(shut, 0o700); git(sub, 'config', '--unset', 'core.worktree') }
   fs.appendFileSync(path.join(sub, '.git/config'), Buffer.concat([Buffer.from('[filter "'), Buffer.from([0xff]), Buffer.from('"]\n\tclean = x\n')])); await refuses(/repository sub has the git setting filter/)
   fs.rmSync(sub, { recursive: true }); assert.equal((await s.approve('echo x > here.txt')).status, 'done')
 })

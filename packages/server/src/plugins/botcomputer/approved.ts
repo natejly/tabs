@@ -24,13 +24,23 @@ interface Setting { scope: string; key: string; value: string }
 const own = (s: Setting): boolean => s.scope === 'global' || s.scope === 'system'
 /** What the owner set for `key`, given to the setting `as`. */
 const ownersFor = (owner: Setting[], key: string, as = key): [string, string][] => owner.filter((s) => s.key === key).map((s) => [as, s.value])
-/** Every git setting that counts in `cwd`, or in the repository whose git folder is `gitDir`. Undefined without git, or without the folder. */
-async function settingsAt(cwd: string, env: Env, gitDir?: string): Promise<Setting[] | undefined> {
-  const name = nameOf(gitDir ?? cwd)
+/** A folder that git keeps for a submodule in the repository around it, also after the submodule was removed. The first group is that repository. */
+const MODULE = /^(.+?)[\\/]\.git[\\/](?:.+[\\/])?modules[\\/]/i
+/** Git itself cannot read the settings, so it does nothing in that repository. */
+class Unreadable extends Error {}
+/**
+ * Every git setting that counts in `cwd`, or in the repository whose git folder is `gitDir`. Undefined without git, or without the folder.
+ * Git is told to work in `home`: it reads nothing when the working folder that the settings name is gone, as after a `git rm` of a submodule.
+ */
+async function settingsAt(home: string, cwd: string, env: Env, gitDir?: string): Promise<Setting[] | undefined> {
+  const dir = gitDir ?? cwd, name = nameOf(dir)
   let f: string[]
-  try { f = (await git([...(gitDir ? [`--git-dir=${gitDir}`] : []), 'config', '--show-scope', '--null', '--list'], cwd, env)).split('\0') } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined
-    throw new Error(`The git settings in ${name} could not be read, so nothing was run.`)
+  try { f = (await git([...(gitDir ? [`--git-dir=${gitDir}`] : []), `--work-tree=${home}`, 'config', '--show-scope', '--null', '--list'], cwd, { ...env, LC_ALL: 'C' })).split('\0') } catch (e) {
+    const { code, stderr } = e as { code?: string | number; stderr?: string }, why = `The git settings in ${name} could not be read, so nothing was run.`
+    if (code === 'ENOENT') return undefined
+    if (code !== 128) throw new Error(why)
+    const says = (stderr ?? '').split('\n')[0]!.replace(/^\w+: /, '').replaceAll(`${home}${path.sep}`, '').slice(0, 300)
+    throw new Unreadable(`${why} Git says: ${says}. Repair that${MODULE.test(dir) ? `, or remove the folder ${path.relative(home, dir)} when the submodule is gone,` : ''} and ask again.`)
   }
   const all = Array.from({ length: f.length >> 1 }, (_, i): Setting => { const s = f[2 * i + 1]!, n = s.indexOf('\n'); return { scope: f[2 * i]!, key: n < 0 ? s : s.slice(0, n), value: n < 0 ? '' : s.slice(n + 1) } })
   const bad = all.find((s) => !own(s) && refused(s))
@@ -176,6 +186,7 @@ async function checkIndex(home: string, dir: string, trees: string[], named: str
  * then no link in `trees`, undefined for the whole home, may lead to a folder outside. One that is not `sure` can run in any of `folders`. `worksIn`: the working folder of a repository around a folder that is outside it, where names count from then.
  */
 async function checkMoves(home: string, moves: Move[] | undefined, folders: string[], worksIn: (dir: string) => string[], trees: string[] | undefined, links: Map<string, string>, pace: Pace): Promise<void> {
+  if (moves?.slice(0, -1).some((m) => m.stands)) throw new Error('This command moves the folder that it runs in, and then has another git mv, so nothing was run. Run the steps one at a time.') // names count from another place then
   const isFolderAt = (p: string): boolean => { try { return fs.statSync(p).isDirectory() } catch { return false } }, isFileAt = (p: string): boolean => { try { return fs.statSync(p).isFile() } catch { return false } }
   const linkAt = (p: string): string | undefined => { try { return fs.readlinkSync(p) } catch { return undefined } }
   const moved = new Map<string, { n: number; from: string }[]>(), left = new Set<string>(); let longest = 0 // the names that the `git mv`s before this one gave to a folder or a link, with the names they had then; left: names that something was moved or taken away from. By `fold`, some disks take each spelling for the same name
@@ -240,7 +251,7 @@ async function checkMoves(home: string, moves: Move[] | undefined, folders: stri
   if (!moves) for (const [l, to] of links) {
     if (under(to, home)) continue
     await pace()
-    if ((!trees || trees.some((t) => under(l, t))) && isFolderAt(to)) throw new Error(`The link ${path.relative(home, l)} leads to a folder outside the Bot's computer, and this command can move a file there with git mv, so nothing was run. Remove the link, or ask for the move in a command without variables and patterns.`)
+    if ((!trees || trees.some((t) => under(l, t))) && isFolderAt(to)) throw new Error(`The link ${path.relative(home, l)} leads to a folder outside the Bot's computer, and this command can move a file there with git mv, so nothing was run. Remove the link, or ask for the git mv in a command of its own, without variables and patterns.`)
   }
 }
 
@@ -248,9 +259,12 @@ async function checkMoves(home: string, moves: Move[] | undefined, folders: stri
 async function repositorySettings(home: string, at: string[], env: Env, sources: string[], may: { push: boolean; rebase: boolean; goesOn: boolean; roam: boolean; named: string[] | undefined; moves: Move[] | undefined }): Promise<Setting[][]> {
   const search = repositorySearch(home, may.roam, sources), all = new Map<string, Setting[]>(), from = at.map((d) => topOf(home, d)), pace = paced()
   const tops = new Map<string, string>() // tops: the working folder that a repository's own settings name
+  const unread = new Map<string, Unreadable>() // what git keeps for a submodule and cannot read
   const each = async (dirs: string[], f: (dir: string) => Promise<void>): Promise<void> => { for (let i = 0; i < dirs.length; i += 8) await Promise.all(dirs.slice(i, i + 8).map(f)) }
   const read = async (dir: string): Promise<void> => {
-    const settings = (await settingsAt(home, env, dir) ?? []).filter((s) => !own(s)), tree = settings.filter((s) => s.key === 'core.worktree').at(-1)?.value
+    let settings: Setting[]
+    try { settings = (await settingsAt(home, home, env, dir) ?? []).filter((s) => !own(s)) } catch (e) { if (!(e instanceof Unreadable && MODULE.test(dir))) throw e; unread.set(dir, e); return }
+    const tree = settings.filter((s) => s.key === 'core.worktree').at(-1)?.value
     all.set(dir, settings)
     const stop = inTheWay(dir, may)
     if (stop) throw new Error(`The repository ${nameOf(dir)} ${stop}, so nothing was run.`)
@@ -271,7 +285,7 @@ async function repositorySettings(home: string, at: string[], env: Env, sources:
    */
   const crosses = (): boolean => {
     const named = [...tops].filter(([dir]) => used(dir))
-    for (const [dir, to] of named) if ([...all.keys()].some((r) => under(to, r))) throw new Error(`The repository ${nameOf(dir)} works in a git folder, so nothing was run.`)
+    for (const [dir, to] of named) if ([...all.keys(), ...unread.keys()].some((r) => under(to, r))) throw new Error(`The repository ${nameOf(dir)} works in a git folder, so nothing was run.`)
     const trees = [...new Set([...[...search.trees.values()].flatMap((t) => [...t]), ...named.map(([, to]) => to)].map(fold))]; let over = false
     for (const { name, way } of [...search.ways, ...named.map(([d]) => ({ name: path.relative(home, d), way: [d] }))]) for (const p of way.map(fold)) for (const t of trees) if (under(p, t)) {
       const n = partsOf(path.relative(t, p)).findIndex(isGitName)
@@ -285,6 +299,7 @@ async function repositorySettings(home: string, at: string[], env: Env, sources:
     if (!crosses() || whole) break
     from.push(home)
   }
+  for (const [dir, e] of unread) if (used(dir) || (may.roam && at.some((d) => under(d, MODULE.exec(dir)![1]!)))) throw e // otherwise nothing leads git there, and it would stop there by itself
   const trees = [...new Set([...[...search.trees.values()].flatMap((t) => [...t]), ...tops.values()])], out = [...search.links].filter(([, to]) => !under(to, home)).map(([l]) => l)
   const above = new Set<string>(); if (!may.named) for (const l of out) for (let p = path.dirname(l); under(p, home) && !above.has(p); p = path.dirname(p)) above.add(p)
   const folders = [...new Set([...at, ...trees, ...may.named ?? above])] // where a name in a setting, a note or a `git mv` can start. When that can be any folder: those from which it can go over a link out of the home
@@ -314,7 +329,7 @@ async function unnamed(dir: string, { push, loose }: Trip, settings: Setting[], 
 const standsFor = (repository: string, name: string, branch: string): Error => new Error(`In the repository ${nameOf(repository)}, ${name.slice(0, 100)} stands for the branch ${branch.slice(11, 111)}, so nothing was run. Name that branch in the command, or remove the other name.`)
 /** Stops a command that is not plain, so may push any name, when a name in the repository stands for a branch. */
 async function noOtherNames(dir: string, home: string, env: Env): Promise<void> {
-  const refs = await git([`--git-dir=${dir}`, 'for-each-ref', '--format=%(if)%(symref)%(then)%(refname) %(symref)%(end)'], home, { ...env, LC_ALL: 'C' }).catch((e: Error) => {
+  const refs = await git([`--git-dir=${dir}`, `--work-tree=${home}`, 'for-each-ref', '--format=%(if)%(symref)%(then)%(refname) %(symref)%(end)'], home, { ...env, LC_ALL: 'C' }).catch((e: Error) => {
     if (NOT_ONE.test(e.message)) return ''
     throw new Error(`The branches of the repository ${nameOf(dir)} could not be read, so nothing was run.`)
   })
@@ -349,7 +364,7 @@ async function foldersAllowed(home: string, trips: Trip[] | undefined, env: Env,
     let dir: string
     try { dir = resolveIn(home, f) } catch { return 'It starts outside the Bot\'s computer.' }
     if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory() || !await ask(dir, 'rev-parse', '--git-dir')) continue // no push can start here
-    const settings = await settingsAt(dir, env) ?? []
+    const settings = await settingsAt(home, dir, env) ?? []
     for (const name of to !== undefined ? [to] : await unnamed(dir, trip, settings, ask)) {
       let urls = await ask(dir, 'remote', 'get-url', ...(push ? ['--push'] : []), '--all', '--', name)
       if (!urls) { // not a remote of this repository, so an address: what git makes of it, unless a push could make something else of it
@@ -381,7 +396,7 @@ export async function approvedGit(env: Env, homeDir: string, cwd: string, comman
   const base: Env = { GIT_CEILING_DIRECTORIES: path.dirname(home), GIT_PROXY_COMMAND: '' } // git looks for a repository in the home, not around it; core.gitProxy: the first one set counts, so it cannot be emptied as a setting
   const reads = { ...env, ...base }, words = steps ?? segments(command), at = foldersOf(home, start, words, !!steps, allowed)
   const here: Setting[][] = []
-  for (const d of at) here.push(await settingsAt(d, reads) ?? [])
+  for (const d of at) here.push(await settingsAt(home, d, reads) ?? [])
   // a command that is not plain can go anywhere in the home, and do anything there
   const runs = (...subs: string[]): boolean => !trips || !!steps?.some((w) => w[0] === 'git' && subs.some((s) => w.includes(s)))
   const may = { push: !trips || trips.some((t) => t.push), rebase: runs('rebase'), goesOn: runs('rebase', 'cherry-pick', 'revert'), roam: !trips, named: trips ? [] : workFolders(home, at, steps, words), moves: movesOf(command, steps, !!trips, start) }
