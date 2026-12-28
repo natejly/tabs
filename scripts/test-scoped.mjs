@@ -52,6 +52,8 @@ for (const f of changed) {
     }
   }
 }
+// These hold a rule for every server file, whatever its name.
+if ([...changed].some((f) => /^packages\/server\/src\/.*\.ts$/.test(f) && !f.endsWith('.test.ts'))) for (const t of ['rawctx', 'routeclass', 'plugins/contract']) add('packages/server', `src/${t}.test.ts`)
 // Its setup.mjs and rules.json are not TypeScript, so the loop above skips them. It is small: any change runs all of it.
 const watch = 'packages/backup-watch'
 if (touched.some((f) => f.startsWith(`${watch}/`)) && existsSync(join(watch, 'src'))) for (const t of readdirSync(join(watch, 'src'))) if (t.endsWith('.test.ts')) add(watch, join('src', t))

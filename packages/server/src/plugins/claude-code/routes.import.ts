@@ -1,6 +1,6 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import { pub } from './store.js'
+import { listRow, pub } from './store.js'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
@@ -87,7 +87,7 @@ export function importRoutes(app: Hono, ctx: Ctx): void {
   app.get(`${B}/settled`, (c) => {
     const no = denyNonOwner(c); if (no) return no
     const n = (k: string, d: number, max: number): number => { const v = Math.floor(Number(c.req.query(k))); return Number.isFinite(v) && v >= 0 ? Math.min(v, max) : d }
-    return c.json(settledPage(ctx, { offset: n('offset', 0, 1e6), limit: Math.max(1, n('limit', 20, 100)), sort: c.req.query('sort') === 'created' ? 'created' : 'updated' }, (r) => pub(r, machineView(ctx))))
+    return c.json(settledPage(ctx, { offset: n('offset', 0, 1e6), limit: Math.max(1, n('limit', 20, 100)), sort: c.req.query('sort') === 'created' ? 'created' : 'updated' }, (r) => listRow(pub(r, machineView(ctx)))))
   })
   app.post(`${B}/sessions/:id/tags`, async (c) => {
     const no = denyNonOwner(c); if (no) return no

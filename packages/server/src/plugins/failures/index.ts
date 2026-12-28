@@ -1,6 +1,7 @@
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { wakeRuns } from '../../errors.js'
+import { CtxWeakMap } from '../../rawctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, TaskEvent, TurnDone, TurnFailed } from '../types.js'
 import { diagnoseTask, diagnoseTurn } from './classify.js'
@@ -8,7 +9,7 @@ import { act, AUTO_RETRY, cancel, cardOf, dropRetries, env, jobIssue, ownerEntry
 import { cardId, COLL, CODING, ID, isLive, issues, liveIssues, taskId, turnId, type Issue } from './store.js'
 
 /** Messages whose turn just ended on an error card, in any thread: the loop reports that end to `turnDone` too, and it settles nothing. */
-const failedTurns = new WeakMap<Ctx, Set<string>>()
+const failedTurns = new CtxWeakMap<Set<string>>()
 
 /** A turn ended on an error card. Only a Bot's own open chat is tracked: a thread a plugin drives is that plugin's to follow up. A Bot invited into the chat is not the one who answers there: its error line is in the chat, and it says nothing about the host's reply. */
 function turnFailed(ctx: Ctx, e: TurnFailed): void {
