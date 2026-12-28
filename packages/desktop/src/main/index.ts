@@ -19,7 +19,7 @@ import type { Overlay } from './overlay'
 import { parseChatLink, parseCodeLink, parsePairLink } from './remote'
 import { installOnFirstLaunch, realDeps } from './cliCommand'
 import { argvTargets, osHtmlFile, osLinkTarget } from './links'
-import { askPairRequest, joinNodes, watchOffers } from './pairing'
+import { askPairRequest, joinNodes, offerPairAddress, watchAutoPair, watchOffers } from './pairing'
 import { clickTarget, validCodeNote } from './logic'
 import { installSnapShot } from './snapShot'
 import { createQuickEntry } from './quick-entry'
@@ -122,7 +122,7 @@ async function serveCanvas(url: string): Promise<Response> {
   if (f) {
     try {
       // ponytail: the version in the URL only busts the cache; the current text is served.
-      const res = await fetch(`${serverUrl()}/api/files/${f.id}`, { headers: { authorization: `Bearer ${await checkedToken()}` } })
+      const res = await fetch(`${serverUrl()}/api/files/${encodeURIComponent(f.id)}`, { headers: { authorization: `Bearer ${await checkedToken()}` } })
       if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })
       const { text } = (await res.json()) as { text?: unknown }
       if (typeof text !== 'string') return new Response('Bad file', { status: 502 })
@@ -132,7 +132,7 @@ async function serveCanvas(url: string): Promise<Response> {
   const c = parseCanvasUrl(url)
   if (!c) return new Response('Not found', { status: 404 })
   try {
-    const res = await fetch(`${serverUrl()}/api/canvases/${c.id}/versions/${c.version}`, {
+    const res = await fetch(`${serverUrl()}/api/canvases/${encodeURIComponent(c.id)}/versions/${c.version}`, {
       headers: { authorization: `Bearer ${await checkedToken()}` },
     })
     if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })
@@ -185,11 +185,11 @@ function quit() {
   app.quit()
 }
 
-/** A navigate request that arrived before the app or the renderer was ready (cold start from a phone-notification link). */
-let pendingNav: string | null = null
+/** Navigate requests that arrived before the app or the renderer was ready (cold start from a phone-notification link, or with several files). */
+const pendingNav: string[] = []
 function sendNav(view: string) {
   const wc = mainWindow?.webContents
-  if (!wc) return void (pendingNav = view)
+  if (!wc) return void pendingNav.push(view)
   if (wc.isLoading()) return void wc.once('did-finish-load', () => setTimeout(() => wc.send('desktop:navigate', view), 1500)) // let React subscribe
   wc.send('desktop:navigate', view)
 }
@@ -209,20 +209,20 @@ async function openHtmlFile(): Promise<void> {
   if (f) navigate(`htmlfile:${f}`)
 }
 function navigate(view: string) {
-  if (!app.isReady()) return void (pendingNav = view)
+  if (!app.isReady()) return void pendingNav.push(view)
   showMain()
   sendNav(view)
 }
 
 /** A boathouse://pair link that arrived before the app was ready. */
 let pendingPair: { url: string; code: string } | null = null
-/** The link's code is never used: the user reads the host here, then types the code in Settings > Serving, where pairWithHome asks for the final confirmation. */
+/** The link's code is never used: the user reads the host here, then types the code in Settings > Serving (its address is filled in), where pairWithHome asks for the final confirmation. */
 async function handlePairLink(p: { url: string; code: string }) {
   if (!app.isReady()) return void (pendingPair = p)
   showMain()
   const host = new URL(p.url).host
-  const ask = { type: 'question' as const, message: `Pair this computer with ${host}?`, detail: `${p.url}\n\nOnly continue if you opened this link from your own Tabs pairing screen. Next, enter the home address and the 6-digit code shown there under Settings > Serving.`, buttons: ['Open Serving', 'Cancel'], defaultId: 1, cancelId: 1 }
-  if ((await (mainWindow ? dialog.showMessageBox(mainWindow, ask) : dialog.showMessageBox(ask))).response === 0) navigate('settings:connections')
+  const ask = { type: 'question' as const, message: `Pair this computer with ${host}?`, detail: `${p.url}\n\nOnly continue if you opened this link from your own Tabs pairing screen. Next, type the code shown there. The address is filled in for you.`, buttons: ['Open Serving', 'Cancel'], defaultId: 1, cancelId: 1 }
+  if ((await (mainWindow ? dialog.showMessageBox(mainWindow, ask) : dialog.showMessageBox(ask))).response === 0) { offerPairAddress(p.url); navigate('settings:backends') }
 }
 
 // boathouse://join?v=1&n=… clicked anywhere (pnpm pair and Add a computer print one): joinNodes asks first, then offers to switch.
@@ -231,10 +231,10 @@ async function handleJoinLink(link: string) {
   if (!app.isReady()) return void (pendingJoin = link)
   showMain()
   const r = await joinNodes(link)
-  const failed = r.results?.filter((x) => !x.ok) ?? []
+  const failed = r.results?.filter((x) => x.error) ?? []
   if (r.error === 'Cancelled' || (r.ok && !failed.length)) return
   const detail = r.error ?? failed.map((x) => `${x.name}: ${x.error ?? 'failed'}`).join('\n')
-  const msg = { type: 'warning' as const, message: 'Could not join from that link', detail }
+  const msg = { type: 'warning' as const, message: failed.length && failed.every((x) => x.ok) ? t('Paired as before: the code changed nothing') : 'Could not join from that link', detail }
   await (mainWindow ? dialog.showMessageBox(mainWindow, msg) : dialog.showMessageBox(msg))
 }
 
@@ -303,7 +303,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     void ready.then(() => syncDesktopPlugins())
     if (process.platform === 'darwin') { try { systemPreferences.setUserDefault('NSWindowAllowsAutomaticTabbing', 'boolean', false as never) } catch { /* spike NM-016: the write is unverified, the Window menu's Show Tab Bar cannot be read from main */ } }
     const win = open()
-    if (pendingNav) (sendNav(pendingNav), (pendingNav = null))
+    pendingNav.splice(0).forEach(sendNav)
     if (pendingPair) (void handlePairLink(pendingPair), (pendingPair = null))
     if (pendingJoin) (void handleJoinLink(pendingJoin), (pendingJoin = null))
     createTray(showMain, quit)
@@ -339,6 +339,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
       .then(() => {
         taps.pairrequest.add((r) => void askPairRequest(r))
         watchOffers()
+        watchAutoPair()
         taps.codenote.add((raw) => { const n = validCodeNote(raw); if (n) notifyCode(n, () => mainWindow, navigate) })
         startEvents((entry) => notifyEntry(entry, () => mainWindow, navigate), dismissHandled)
         startHaltedPoll()

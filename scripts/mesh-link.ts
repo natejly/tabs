@@ -1,9 +1,9 @@
 // Link this server to another Tabs server: pnpm mesh-link <url> <code> [--reverse <url>] [--port <n>]
 // <code> comes from "pnpm pair --link" on the other server. Talks only to this server over loopback with the owner token from <data root>/server.json (like pnpm pair); this server then redeems the code itself. Prints only the linked server's name.
 import { pathToFileURL } from 'node:url'
-import { dataRootId, resolveDataRoot } from '../packages/protocol/src/dataroot.js'
+import { resolveDataRoot } from '../packages/protocol/src/dataroot.js'
 import { loadEnvFiles } from '../packages/server/src/config.js'
-import { Fail, readToken } from './pair.js'
+import { Fail, ownsDataRoot, readToken } from './pair.js'
 
 export interface LinkOpts { url: string; code: string; reverse?: string; port: number; dataRoot: string }
 const USAGE = 'Usage: pnpm mesh-link <url> <code> [--reverse <url>] [--port <n>]\n  <url>      the other server, e.g. http://100.64.1.2:4000 (run "pnpm pair --link" there for the code)\n  --reverse  this server as the other one reaches it (its Tailscale address); default: what this server advertises\n  --port     this server\'s port (default: $PORT, else 4000)'
@@ -31,10 +31,7 @@ export interface Deps { fetch: typeof fetch; readToken: (dataRoot: string) => st
 export async function link(o: LinkOpts, d: Deps = { fetch: (...a) => fetch(...a), readToken }): Promise<string> {
   const token = d.readToken(o.dataRoot)
   const base = `http://127.0.0.1:${o.port}` // loopback only, by construction
-  // The owner token goes only to the server that owns this data root (/health names it on loopback, unauthenticated).
-  let theirs: unknown
-  try { theirs = ((await (await d.fetch(`${base}/health`, { signal: AbortSignal.timeout(5_000) })).json()) as { dataRootId?: unknown }).dataRootId } catch { throw new Fail(`Can't reach the server on 127.0.0.1:${o.port}. Start it on this box first (and pass --port if it is not on ${o.port}). Nothing was sent.`) }
-  if (theirs !== dataRootId(o.dataRoot)) throw new Fail(`The server on 127.0.0.1:${o.port} does not use the data folder ${o.dataRoot}, so nothing was sent. Pass the right --port, or set TABS_DATA_ROOT.`)
+  await ownsDataRoot(o, base, d)
   let r: Response
   try { r = await d.fetch(`${base}/api/mesh/peers`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ url: o.url, code: o.code, ...(o.reverse ? { reverseUrl: o.reverse } : {}) }), signal: AbortSignal.timeout(30_000) }) } catch { throw new Fail(`Can't reach the server on 127.0.0.1:${o.port}.`) }
   const j = (await r.json().catch(() => null)) as { name?: string; error?: string } | null

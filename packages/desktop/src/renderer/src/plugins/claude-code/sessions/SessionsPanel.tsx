@@ -229,7 +229,6 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
     try {
       for (const s of ss) {
         await deleteSession(s.id, purge && canPurge(s), hasWorktree(s) ? dropWt : undefined)
-        for (const i of stageGet().items) if (i.kind === 'code' && i.ref === s.id) stageDispatch({ t: 'close', id: i.id }) // its open tab goes with it
       }
       setDel(null); setSel(new Set()); void load()
     } catch (e) { setDelErr(errText(e)); void load() } finally { setDelBusy(false) }

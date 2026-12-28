@@ -1,7 +1,8 @@
 import crypto from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { COMMANDS_SETTINGS, isTailnetBindHost, PLATFORMS } from '@tabs/protocol'
+import { COMMANDS_SETTINGS, isTailnetBindHost, isTailnetIpv4, PLATFORMS } from '@tabs/protocol'
+import { oneComputer } from '@tabs/protocol/access'
 import type { PairScope, CommandsSetting, Device, DeviceCommands, Machine, DeviceRefreshResponse, Entry, PairCompleteResponse, PairGrant, PairStartResponse, Platform, Principal } from '@tabs/protocol'
 import { bindView, listenExtra, writeExtraBind } from '../../bind.js'
 import { appOwner, fromSshRelay, clientKey, isCli, closeSessions, isLoopback, isTailnet, isThisComputer, ownerOnly, tailscaleLogin } from '../../auth.js'
@@ -11,12 +12,14 @@ import { HttpError, uid } from '../../util.js'
 import { instanceInfo } from '../../instance.js'
 import { DEFAULT_SERVER, post } from '../notify/push.js'
 import type { PluginManifest } from '../types.js'
-import { pairBackRoutes } from './pairback.js'
+import { aloneRoutes, alsoAlone, autoPair, autoPairTold, cameAlone, cameIn, isComputer, isIn, isLink, isOver, keptOut, letBack, linksBack, linksOf, markLeft, shutOut, unasked, wasEnded } from './alone.js'
+import { dropOffer, pairBackRoutes } from './pairback.js'
 import { Pairing } from './pairing.js'
 import { closeForwards, tunnelRoutes, tunnelUpgrades } from './ports.js'
 import { dropLinkedPeers, meshRoutes, notifyRevoked, selfAddresses, startMesh, phoneAddress } from './mesh.js'
-import { phoneClick, pingReason } from './rules.js'
+import { idIn, idOut, machineIdIn, phoneClick, pingReason } from './rules.js'
 import { callerAt } from './tailnetid.js'
+import { callerIp, isJson, localIp, nonceRoute, plainTailnet, vouched, vouchRoute } from './vouch.js'
 import { CtxWeakMap, rawCtx } from '../../rawctx.js'
 
 export interface DeviceRow { id: string; label: string; platform: Platform; tokenHash: string; createdAt: number; lastSeenAt: number; pairedVia?: string; revokedAt?: number
@@ -35,13 +38,27 @@ export interface DeviceRow { id: string; label: string; platform: Platform; toke
   /** Issued for another linked server's client: that server and the client's device id there. Revoking either side revokes both (mesh.ts). */
   meshOrigin?: { server: string; deviceId: string }
   /** Origin rows only: the linked servers this device joined, so revoking it tells them. */
-  meshIssued?: string[] }
+  meshIssued?: string[]
+  /** One with a `meshOrigin` that the owner revoked here: that server's word does not bring it back. */
+  shut?: true
+  /** Paired without a code and its token not used yet: that computer may never have got it (it quit, or the answer was lost), so it may ask again. */
+  unused?: true
+  /** Paired by itself, with no code. */
+  alone?: true
+  /** Ended, but not by a no of the owner here (its own app or server left, a link was undone, it was never used): it may come back. */
+  left?: true
+  /** Ended, but not by a word of the owner here about that computer: it left itself (`tabs-daemon remove`), the link it came through was undone, or the server that vouched for it ended it. It does not come back by itself, but its own server may go on running things here. */
+  notHere?: true
+  /** A link for coding sessions that ended with the access of its computer, whose sign-in had this id. Absent on one that the owner ended on its own: that one does not come back. */
+  along?: string
+  /** What Tailscale calls the computer it is on (address, DNS name, node id), as far as known: revoked, it stays out under another machine id too. The machine id is among them where the row had to give it up (enroll). */
+  names?: string[] }
 
 export const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
 const TOUCH_MS = 60_000
 export const TOKEN_TTL_MS = 30 * 86_400_000
 export const REFRESH_GRACE_MS = 24 * 3_600_000 // the rotated-out token stays valid while its successor is unacknowledged
-const expiryOf = (d: DeviceRow) => d.expiresAt ?? d.lastSeenAt + TOKEN_TTL_MS
+export const expiryOf = (d: DeviceRow) => d.expiresAt ?? d.lastSeenAt + TOKEN_TTL_MS
 /** An owner-grant device acting as the owner. */
 const isViaDevice = (p: Principal | undefined) => p?.kind === 'owner' && !!p.via
 export const grantOf = (d: DeviceRow): PairGrant => d.grant ?? 'device'
@@ -49,15 +66,17 @@ export const grantOf = (d: DeviceRow): PairGrant => d.grant ?? 'device'
 export const deviceIdOf = (p: Principal | undefined) => (p?.kind === 'device' ? p.deviceId : p?.via)
 const expiredLogged = new CtxWeakMap<Set<string>>() // one device_expired audit per device per process, not one per rejected request
 export const rows = (ctx: Ctx) => ctx.store<DeviceRow>('devices')
-/** Live devices added (directly or through a chain of owner-grant devices) by `id`. */
+/** Live devices added (directly or through a chain of owner-grant devices) by `id`. The chain goes on through one that left: what it added may have stayed. */
 export function descendants(ctx: Ctx, id: string): string[] {
   const out: string[] = [], seen = new Set([id])
   for (let queue = [id]; queue.length;) {
     const cur = queue.shift()!
-    for (const r of rows(ctx).list()) if (r.parentDeviceId === cur && !r.revokedAt && !seen.has(r.id)) { seen.add(r.id); out.push(r.id); queue.push(r.id) }
+    for (const r of rows(ctx).list()) if (r.parentDeviceId === cur && !seen.has(r.id)) { seen.add(r.id); if (!r.revokedAt) out.push(r.id); queue.push(r.id) }
   }
   return out
 }
+/** Its sign-in was ended. Asked again after a request waited for something: what it adds then would outlive it. */
+export const ended = (ctx: Ctx, id: string | undefined): boolean => !!id && !!rows(ctx).get(id)?.revokedAt
 // One pairing state per server; keyed by ctx so tests with several contexts stay apart.
 const pairings = new CtxWeakMap<Pairing>()
 const pairing = (ctx: Ctx) => pairings.get(ctx) ?? (pairings.set(ctx, new Pairing()), pairings.get(ctx)!)
@@ -75,7 +94,7 @@ const RUNNER_ROUTES = ['POST /api/uc/credential', 'GET /api/instance', 'GET /api
 /** Under TABS_EXEC=strict, code that a Bot or a repository chose runs in other accounts of this computer, so no program here gets more than `runner`, whatever code it holds. */
 const runnersOnly = (ctx: Ctx, c: Context): boolean => ctx.cfg.exec === 'strict' && isThisComputer(c)
 
-const settings = (ctx: Ctx) => ctx.store<{ id: string; topicSealed?: string; origin?: string; on?: boolean }>('device_settings')
+const settings = (ctx: Ctx) => ctx.store<{ id: string; topicSealed?: string; origin?: string }>('device_settings')
 export function serveOrigin(ctx: Ctx): string | undefined {
   return settings(ctx).get('serve')?.origin
 }
@@ -137,35 +156,59 @@ export function mintPairCode(ctx: Ctx, url: string, label: string): string {
   return out.code
 }
 
-const completeBody = z.object({ code: z.string().min(1).max(64), label: z.string().min(1).max(200), platform: z.enum(PLATFORMS as [Platform, ...Platform[]]), machineId: z.string().min(1).max(200).optional() })
+const completeBody = z.object({ code: z.string().min(1).max(64), label: z.string().min(1).max(200), platform: z.enum(PLATFORMS as [Platform, ...Platform[]]), machineId: machineIdIn.optional() })
 
-/** Test seam: who a tailnet caller is (tailnetid.ts asks tailscaled). */
-export const tailnetSeam = { callerAt }
-const autoPairOn = (ctx: Ctx): boolean => settings(ctx).get('tailnet-pair')?.on === true
-/** A tailnet computer asking for itself: a request with a forwarding header came through a proxy, so the socket does not say who asks. */
-const directTailnet = (c: Context): boolean => isTailnet(c) && !['forwarded', 'x-forwarded-for', 'x-real-ip', 'via'].some((h) => c.req.header(h) !== undefined)
+/** Test seam: who a tailnet caller is (tailnetid.ts asks tailscaled), and whether the Tabs there asked (vouch.ts asks it). */
+export const tailnetSeam = { callerAt, vouched }
+/** The Tailscale address in what clientKey (auth.ts) says of a request: its own, or the one `tailscale serve` here passed on. */
+const placeOf = (from: string): string[] => { const ip = from.replace(/^::ffff:/i, ''); return isTailnetIpv4(ip) || TAILNET6.test(ip) ? [ip] : [] }
+const TAILNET6 = /^fd7a:115c:a1e0:/i
+/** Keeps the address a sign-in is used from: it was made before names were kept, or its computer has a new one. A link that is seen only now to be of a computer whose access was ended goes too: undefined when that is this one. */
+function located(ctx: Ctx, d: DeviceRow, from: string): DeviceRow | undefined {
+  const [at] = placeOf(from)
+  if (!at || d.platform === 'ios' || d.names?.includes(at)) return d
+  const names = [...(d.names ?? []).filter((n) => !(TAILNET6.test(at) ? TAILNET6.test(n) : isTailnetIpv4(n))), at], now = rows(ctx).put({ ...d, names })
+  const out = wasEnded(ctx, names)
+  if (out && !isIn(ctx, d.names ?? [])) endLinks(ctx, { id: out.id, names }, 'owner') // not when that address was the ended one's, and its computer is in at the old one
+  return ended(ctx, d.id) ? undefined : now
+}
+/** Its links for coding sessions end with a computer's access. */
+const endLinks = (ctx: Ctx, d: Pick<DeviceRow, 'id' | 'names'>, by: string, more?: Partial<DeviceRow>): void => { for (const x of linksOf(ctx, d.names ?? [])) revokeTree(ctx, x, by, false, { ...more, along: d.id }) }
+/** This server's own computer. */
+export const homeId = (ctx: Ctx): string | undefined => ctx.bridge.listMachines().find((m) => m.home)?.machineId
+const asked = new CtxWeakMap<Map<string, { own: Promise<boolean>; until: number }>>()
+/** Is that the owner's own computer? Kept for half a minute: every one of them looks here every minute. */
+function ownNow(ctx: Ctx, ip: string): Promise<boolean> {
+  const m = asked.get(ctx) ?? (asked.set(ctx, new Map()), asked.get(ctx)!), now = Date.now()
+  for (const [k, x] of m) if (x.until <= now) m.delete(k)
+  const x = m.get(ip) ?? { own: tailnetSeam.callerAt(ip).then((w) => typeof w === 'object'), until: now + 30_000 }
+  m.set(ip, x)
+  return x.own
+}
 
 type Enrolling = Omit<z.infer<typeof completeBody>, 'code'>
-/** Why this machine id cannot be paired now, if so. */
-function refusePaired(ctx: Ctx, b: Enrolling): string | undefined {
-  // A machine id the server already knows (hello or credential) is replaceable only when its own device row is revoked or expired; a credential-only machine is never claimable here.
+/** Why this machine id cannot be paired now, if so. `yes`: this is that computer, with the owner's code for full control. */
+function refusePaired(ctx: Ctx, b: Enrolling, yes = (_: DeviceRow): boolean => false): string | undefined {
+  // A machine id the server already knows (hello or credential) is replaceable only when its own device row is revoked, expired, never used (that computer paired by itself and may not have got its token), or was made with no code and the owner now gives one; a credential-only machine is never claimable here.
   const existing = b.machineId ? rows(ctx).get(b.machineId) : undefined
-  const replaceable = !!existing && (!!existing.revokedAt || Date.now() > expiryOf(existing))
+  const replaceable = !!existing && (!!existing.revokedAt || Date.now() > expiryOf(existing) || !!existing.unused || (!!existing.alone && yes(existing)))
   if (b.machineId && (ctx.bridge.isHome(b.machineId) || (existing && !replaceable))) return 'That computer is already paired.'
   if (b.machineId && !existing && ctx.bridge.known(b.machineId)) return 'This server already knows that computer from a connection that was not paired. Remove it in Settings › Serving first, then pair again.'
   return undefined
 }
 
 /** Makes the device row and its token. The caller has checked the code (or the tailnet identity) and `refusePaired`. */
-function enroll(ctx: Ctx, b: Enrolling, m: { grant: PairGrant; secrets: boolean; label?: string; by?: string; scope?: PairScope }, login?: string, via?: 'tailnet'): PairCompleteResponse {
+function enroll(ctx: Ctx, b: Enrolling, m: { grant: PairGrant; secrets: boolean; label?: string; by?: string; scope?: PairScope }, names: string[], login?: string, via?: 'tailnet'): PairCompleteResponse {
   const { grant, secrets, label: named, by, scope } = m
   const deviceToken = crypto.randomBytes(32).toString('hex')
   const deviceId = b.machineId ?? uid()
   const now = Date.now()
   const label = named ?? b.label // the minter may name the device (`pnpm pair --label`)
-  rows(ctx).put({ id: deviceId, label, platform: b.platform, tokenHash: sha(deviceToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, ...(login ? { pairedVia: login } : {}), ...(grant === 'owner' ? { grant } : {}), ...(scope ? { scope } : {}), ...(by ? { parentDeviceId: by } : {}) })
+  const issued = rows(ctx).get(deviceId)?.meshIssued // what an earlier sign-in got on the linked servers still works there, so revoking this one has to reach them
+  rows(ctx).put({ id: deviceId, label, platform: b.platform, tokenHash: sha(deviceToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, ...(login ? { pairedVia: login } : {}), ...(grant === 'owner' ? { grant } : {}), ...(scope ? { scope } : {}), ...(by ? { parentDeviceId: by } : {}), ...(names.length && b.platform !== 'ios' ? { names } : {}), ...(via ? { unused: true as const, alone: true as const } : {}), ...(issued ? { meshIssued: issued } : {}) })
   // A re-pair starts from nothing: the old credential and secrets flag go first, then the flag is exactly what the code carried. Secrets need a machine id to name the machine; a code that cannot be tied to one grants none.
   if (b.machineId) ctx.bridge.revokeCredential(deviceId)
+  if (grant === 'owner' && !scope && isComputer(b)) linksBack(ctx, deviceId, names)
   const secretsGranted = secrets && !!b.machineId && b.platform !== 'ios'
   if (secretsGranted) ctx.bridge.setSecrets(deviceId, true) // audits machine_secrets itself
   ctx.audit.log('device_paired', undefined, { deviceId, label, platform: b.platform, tailscaleLogin: login, ...(via ? { via } : {}), grant, canUseSaved: secretsGranted, ...(scope ? { scope } : {}), ...(by ? { parentDeviceId: by } : {}) }) // never the token or code
@@ -186,12 +229,17 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
   app.get('/device-proof', (c) => {
     const k = c.req.query('k') ?? '', nonce = c.req.query('nonce') ?? ''
     if (!/^[0-9a-f]{12}$/.test(k) || !/^[0-9a-f]{16,64}$/.test(nonce)) return c.json({ error: 'Bad request' }, 400)
-    const now = Date.now()
+    const now = Date.now(), said = (key: string, text: string) => crypto.createHmac('sha256', key).update(text).digest('hex')
     for (const d of rows(ctx).list()) {
       if (d.revokedAt || now > expiryOf(d)) continue
-      for (const h of [d.tokenHash, ...(d.prevTokenHash && (d.prevValidUntil ?? 0) > now ? [d.prevTokenHash] : [])]) if (h.startsWith(k)) return c.json({ proof: crypto.createHmac('sha256', h).update(nonce).digest('hex') })
+      for (const h of [d.tokenHash, ...(d.prevTokenHash && (d.prevValidUntil ?? 0) > now ? [d.prevTokenHash] : [])]) if (h.startsWith(k)) return c.json({ proof: said(h, nonce), at: said(h, `at:${localIp(c)}:${nonce}`) }) // `at`: the address this was asked at, so another computer cannot pass the answer on as its own
     }
-    return c.json({ error: 'Unknown' }, 404)
+    // Its owner removed it here: said with the same kind of proof, so that computer ends what it runs for this server instead of waiting for it to come back. One that was away too long hears that too, so it can ask for a new token without giving up one that still works.
+    const why = (word: string, l: DeviceRow[]) => { const h = l.flatMap((d) => [d.tokenHash, d.prevTokenHash ?? '']).find((x) => x.startsWith(k)); return h && { [word]: said(h, `${word}:${nonce}`) } }
+    const all = rows(ctx).list()
+    // One from before names were kept, whose access was ended while it was off: now its place is known, and with it the links it has. Not for one that works, as whoever is asked about it could ask here in its name.
+    for (const d of all) if (d.revokedAt && !d.names?.length && [d.tokenHash, d.prevTokenHash].some((h) => h?.startsWith(k)) && !isIn(ctx, placeOf(clientKey(c)))) located(ctx, d, clientKey(c))
+    return c.json({ error: 'Unknown', ...(why('revoked', all.filter((d) => d.revokedAt)) ?? why('expired', all.filter((d) => !d.revokedAt && now > expiryOf(d)))) }, 404)
   })
   app.post('/pair/complete', async (c) => {
     const login = tailscaleLogin(c)
@@ -202,7 +250,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     if (!isLoopback(c) && !isTailnet(c) && !login && !viaRelay) return c.json({ error: 'Pair from the same computer or over Tailscale.' }, 403)
     const ip = clientKey(c)
     if (!p.allow(ip)) return c.json({ error: 'Too many attempts. Wait a minute and try again.' }, 429)
-    if (!(c.req.header('content-type') ?? '').toLowerCase().startsWith('application/json')) return c.json({ error: 'Send JSON' }, 415) // text/plain is a no-preflight "simple" request any web page can fire
+    if (!isJson(c)) return c.json({ error: 'Send JSON' }, 415) // text/plain is a no-preflight "simple" request any web page can fire
     const b = completeBody.parse(await c.req.json())
     const tooWide = (scope?: PairScope) => scope !== 'runner' && !viaRelay && runnersOnly(ctx, c) // the SSH relay's caller is on the SSH host, not here
     const HERE = { error: 'On this server, an account on the server itself can only be paired to run coding sessions (pair --runner). Pair your own computer or phone from that device, at this server\'s Tailscale address (http://100...).' }
@@ -212,45 +260,65 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
       ctx.audit.log('device_pair_replayed', undefined, { deviceId: replay.deviceId }) // never the token or code
       return c.json(replay)
     }
+    const names = placeOf(ip)
+    // Asked before the code is checked: nothing may come between that and spending it.
+    const who = names[0] ? await tailnetSeam.callerAt(names[0]) : undefined, its = [...new Set([...names, ...(typeof who === 'object' ? who.names : [])])]
     // Code first (without spending it) so a caller with no valid code learns nothing about paired ids; then the paired check, so a refused re-pair keeps the code. An expired or revoked row is replaceable.
     const done = p.check(b.code, ip)
     if (done === 'expired') return c.json({ error: 'That code expired. Get a new code on the computer that runs the server.', reason: 'expired' }, 400)
     if (done !== 'ok') return c.json({ error: 'That code is wrong or was already used. Get a new code on the computer that runs the server.', reason: 'wrong' }, 400)
-    // A machine id the server already knows is refused before the code is spent.
-    const taken = refusePaired(ctx, b)
+    const minted = p.minted()!, full = minted.grant === 'owner' && !minted.scope, by = minted.by ? rows(ctx).get(minted.by) : undefined // read before complete() burns the code; the redeemer never chooses it
+    // A machine id the server already knows is refused before the code is spent. A code that a computer which came in by itself made is no yes of the owner, whoever sends it.
+    const taken = refusePaired(ctx, b, (d) => full && !(by && unasked(ctx, by)) && oneComputer(its, d.names ?? []))
     if (taken) return c.json({ error: taken }, 409)
-    const minted = p.minted()! // read before complete() burns the code; the redeemer never chooses it
     // `ios` is what grants phone powers (ownerOrPhone), and the redeemer says what it is: only a code minted as a phone code (the Settings > Serving code, `pnpm pair --phone`) may make one.
     if (b.platform === 'ios' && !minted.phone) return c.json({ error: 'That code cannot pair a phone. Show a pairing code in Settings > Serving, on the computer that runs the server.' }, 403)
     if (tooWide(minted.scope)) return c.json(HERE, 403) // the code stays unspent
+    // The computer here that runs things for that server makes such a code when it asks, so this is no yes of the owner.
+    if (isLink(minted) && shutOut(ctx, [...(b.machineId ? [b.machineId] : []), ...its])) return c.json({ error: 'The owner of this server ended the access of this computer. To pair again, use a code with full control from there.', reason: 'removed' }, 403)
     p.complete(b.code, ip)
-    const out = enroll(ctx, b, minted, login)
+    // The owner's no to the sign-in that had this machine id stays: when it was for another computer (this one may be a copy of its data folder), and when this code gives less than full control.
+    const old = b.machineId ? rows(ctx).get(b.machineId) : undefined, other = !!its.length && !!old?.names?.length && !oneComputer(old.names, its)
+    if (old?.revokedAt && !old.left && (other || !full)) rows(ctx).put({ ...old, id: uid(), meshIssued: undefined, names: [...(other ? [] : [old.id]), ...(old.names ?? [])] })
+    const out = enroll(ctx, b, minted, isComputer(b) && (!minted.scope || minted.scope === 'code' || minted.scope === 'runner') ? its : names, login) // every name, as what ends with a computer, and what keeps one out, is found by them
+    if (b.platform !== 'ios' && full) letBack(ctx, out.deviceId, its) // a code for less does not open the way to full control
     p.remember(b.code, { label: b.label, platform: b.platform, machineId: b.machineId, ip }, out) // a lost response can be retried with the same request
     return c.json(out)
   })
-  // Opt-in, off by default: the owner's other computers on the same Tailscale account pair without a code. Only a direct tailnet socket counts (no proxy, no header), and tailscaled here says whose machine it is.
-  const no = { error: 'This server does not pair without a code. Get a code on the computer that runs it.' }
-  app.get('/pair/tailnet', (c) => (directTailnet(c) ? c.json({ on: autoPairOn(ctx) }) : c.json(no, 403)))
+  // The owner's other computers on the same Tailscale account pair without a code. Only a direct tailnet socket counts (no proxy, no header), tailscaled here says whose machine it is, and the Tabs there says that it asked.
+  // `machineId`: so the app that looks here knows a computer it has already, or that its owner removed, at whatever address. Only for the owner's own computers.
+  app.get('/pair/tailnet', async (c) => {
+    if (!plainTailnet(c)) return c.json({ on: false }, 403)
+    const on = autoPair(ctx) === 'on', id = on && (await ownNow(ctx, callerIp(c))) ? homeId(ctx) : undefined
+    return c.json({ on, ...(id ? { machineId: id } : {}) })
+  })
+  vouchRoute(app, ctx, (ip) => pairing(ctx).allow(ip))
   app.post('/pair/tailnet', async (c) => {
-    if (!directTailnet(c) || !autoPairOn(ctx) || runnersOnly(ctx, c)) return c.json(no, 403)
-    const ip = clientKey(c)
+    const no = { error: 'This server does not pair without a code. Get a code on the computer that runs it.' }
+    if (!isTailnet(c) || autoPair(ctx) !== 'on' || runnersOnly(ctx, c)) return c.json(no, 403)
+    const ip = callerIp(c)
     if (!pairing(ctx).allow(ip)) return c.json({ error: 'Too many attempts. Wait a minute and try again.' }, 429)
-    // A web page open on one of those computers must not be able to ask: no Origin, JSON only, and the Host is a tailnet address, not a name (DNS rebinding).
-    if (c.req.header('origin') !== undefined || !isTailnetBindHost((c.req.header('host') ?? '').replace(/:\d+$/, ''))) return c.json(no, 403)
-    if (!(c.req.header('content-type') ?? '').toLowerCase().startsWith('application/json')) return c.json({ error: 'Send JSON' }, 415)
-    const b = completeBody.omit({ code: true }).required({ machineId: true }).parse(await c.req.json())
+    if (!plainTailnet(c)) return c.json(no, 403)
+    if (!isJson(c)) return c.json({ error: 'Send JSON' }, 415)
+    const { nonce, ...b } = completeBody.omit({ code: true }).required({ machineId: true }).extend({ nonce: z.string().max(100).optional() }).parse(await c.req.json())
     if (b.platform === 'ios') return c.json(no, 403)
-    const refuse = (why: string, error: string, status: 403 | 409 | 503) => { ctx.audit.log('tailnet_pair_refused', undefined, { ip, why }); return c.json({ error }, status) }
-    const who = await tailnetSeam.callerAt(ip.replace(/^::ffff:/i, ''))
+    const refuse = (why: string, error: string, status: 403 | 409 | 503, reason?: 'removed') => { ctx.audit.log('tailnet_pair_refused', undefined, { ip, why }); return c.json({ error, ...(reason ? { reason } : {}) }, status) }
+    if (!nonce) return refuse('no vouch', 'Update Tabs on the computer you are pairing from, or use a code.', 403)
+    const who = await tailnetSeam.callerAt(ip)
     if (who === 'unknown') return refuse('tailscale did not answer', 'That computer could not ask Tailscale who is calling. Open Tailscale there and try again, or use a code.', 503)
-    if (who !== 'own') return refuse('not an own computer', no.error, 403)
-    if (!autoPairOn(ctx)) return c.json(no, 403) // turned off while Tailscale was asked
-    const known = rows(ctx).get(b.machineId)
-    const taken = known?.revokedAt ? 'That computer was removed from this server. Pair it with a code.'
-      : known?.scope === 'runner' ? 'That computer was paired only to run coding sessions. Pair it with a code.' // an expired one must not come back as the owner
-      : refusePaired(ctx, b)
-    if (taken) return refuse('already known or removed', taken, 409)
-    return c.json(enroll(ctx, b, { grant: 'owner', secrets: false }, undefined, 'tailnet')) // the same power as an Add a computer code
+    if (who === 'other') return refuse('not an own computer', no.error, 403)
+    const said = await tailnetSeam.vouched(ip, nonce, b.machineId)
+    if (said === 'silent') return refuse('nothing there vouches', 'That computer could not reach Tabs on this one. Check that a firewall or Tailscale\'s "Allow incoming connections" here is not in the way, or use a code.', 403) // the app asks only while its server is open
+    if (said !== 'yes') return refuse('not asked by Tabs there', 'That computer could not check that Tabs on this one asked. Try again, or use a code.', 403)
+    if (autoPair(ctx) !== 'on') return c.json(no, 403) // turned off while the others were asked
+    const names = [...new Set([...who.names, ip])], out = keptOut(ctx, [b.machineId, ...names])
+    if (out === 'removed') return refuse('removed', 'That computer removed this one. To pair again, use a code from there.', 409, 'removed')
+    if (out === 'limited') return refuse(out, 'That computer gave this one limited access, so it does not pair by itself. For full control, use a code from there.', 409)
+    if (out === 'runner') return refuse(out, 'That computer lets an account on this one only run coding sessions, so it pairs with nothing here by itself. To pair, use a code from there.', 409)
+    if (out) return refuse(out, out === 'unsure' ? "That computer can't tell this one from one its owner said no to. To pair, use a code from there." : 'Its owner chose there that this computer may not run things on that one. To pair, use a code from there.', 409)
+    const taken = refusePaired(ctx, b)
+    if (taken) return refuse('already known', taken, 409)
+    return c.json(enroll(ctx, b, { grant: 'owner', secrets: false, label: who.name }, names, undefined, 'tailnet')) // the same power as an Add a computer code; the name is Tailscale's, not the caller's claim
   })
 }
 
@@ -260,22 +328,53 @@ function commandsView(ctx: Ctx, m: Machine): DeviceCommands {
   return { setting: r.setting, level: r.level, ...(r.follows ? { follows: { id: r.follows.machineId, name: r.follows.label } } : {}), ...(r.capped ? { capped: true } : {}) }
 }
 
+/** Ends the open code if one of these made it, or the app handed it to one of them by itself: it would outlive the no. */
+export const dropCode = (ctx: Ctx, names: readonly string[]): void => pairing(ctx).drop(names)
+/** Ends one sign-in, with what it left waiting here: its open streams, a code nobody used yet, an offer. Returns its row as it was. */
+export function cut(ctx: Ctx, id: string, more: Partial<DeviceRow> = {}): DeviceRow | undefined {
+  const row = rows(ctx).get(id)
+  if (row) rows(ctx).put({ ...row, revokedAt: Date.now(), left: undefined, notHere: undefined, ...more })
+  ctx.bridge.revokeCredential(id)
+  closeSessions(ctx, id)
+  dropCode(ctx, [id])
+  dropOffer(ctx, id)
+  return row
+}
+
 /** Revokes `id` and everything it added (recursively). Returns the rows as they were, for the mesh to tell the other servers. */
-export function revokeTree(ctx: Ctx, id: string, by: string, machineOnly = false): { reset: boolean; revoked: DeviceRow[] } {
+export function revokeTree(ctx: Ctx, id: string, by: string, machineOnly = false, more: Partial<DeviceRow> = {}): { reset: boolean; revoked: DeviceRow[] } {
   let reset = false
-  const revoked: DeviceRow[] = []
+  const revoked: DeviceRow[] = [], top = rows(ctx).get(id), below = top && isLink(top) ? { notHere: true as const } : more
   for (const x of [id, ...descendants(ctx, id)]) { // the device, then everything it added (recursively)
-    const row = rows(ctx).get(x)
-    if (row) { rows(ctx).put({ ...row, revokedAt: Date.now() }); revoked.push(row) }
-    ctx.bridge.revokeCredential(x)
+    const row = cut(ctx, x, x === id ? more : below)
+    if (row) revoked.push(row)
     ctx.bridge.machines.del(x)
     if (ctx.settings.get().agentBox === x) rawCtx(ctx).settings.put({ agentBox: null }, 'owner') // owner/home revoke resets the safety key in the kernel, not through the plugin's scoped settings
     for (const a of ctx.agents.list()) if (a.agentBox === x) rawCtx(ctx).agents.update(a.id, { agentBox: null }) // same kernel reset for per-Bot agentBox
-    closeSessions(ctx, x)
     ctx.audit.log('device_revoked', undefined, { deviceId: x, by, ...(x === id ? {} : { cascadeFrom: id }), ...(machineOnly ? { machineOnly: true } : {}) })
     if (row && rotatePhoneTopic(ctx, row)) reset = true
   }
   return { reset, revoked }
+}
+
+/** What goes with sign-ins the owner ended (the rows as they were): what they have on the linked servers, and the links for coding sessions of each computer among them. `told`: as in notifyRevoked. */
+export function endRest(ctx: Ctx, gone: DeviceRow[], by: string, told?: { peer: string; row: string }): void {
+  notifyRevoked(ctx, gone, told)
+  for (const { id } of gone) { const d = rows(ctx).get(id); if (d && isOver(d)) endLinks(ctx, d, by) }
+}
+/** The owner's no to a sign-in here, with what goes with it. True: phones have to subscribe again. */
+function revoke(ctx: Ctx, id: string, by: string, machineOnly = false): boolean {
+  const d = rows(ctx).get(id), gone: DeviceRow[] = []
+  let reset = false
+  for (const x of [id, ...(d ? alsoAlone(ctx, d) : [])]) {
+    const r = revokeTree(ctx, x, by, machineOnly), row = rows(ctx).get(x)
+    if (row?.meshOrigin) rows(ctx).put({ ...row, shut: true })
+    dropCode(ctx, row?.names ?? [])
+    gone.push(...r.revoked)
+    reset ||= r.reset
+  }
+  endRest(ctx, gone, by)
+  return reset
 }
 
 function routes(app: Hono, ctx: Ctx): void {
@@ -284,14 +383,16 @@ function routes(app: Hono, ctx: Ctx): void {
   // What this server is (its name, platform and zone), so clients say "sliger-ubuntu" instead of "this Mac". Any signed-in client may ask.
   app.get('/api/instance', async (c) => c.json({ ...instanceInfo(ctx.settings.get().instanceName), ...((c.get('principal' as never) as Principal | undefined)?.kind === 'owner' ? { addresses: await selfAddresses(ctx) } : {}) }))
   app.use('/api/bind', ownerOnly)
-  app.get('/api/bind', (c) => c.json(bindView(ctx)))
+  const bind = () => { const cameIn = cameAlone(ctx); return { ...bindView(ctx), autoPair: autoPair(ctx), ...(cameIn.length ? { cameIn } : {}) } }
+  app.get('/api/bind', (c) => c.json(bind()))
   app.put('/api/bind', async (c) => {
-    const b = z.object({ host: z.string().max(64).nullable() }).parse(await c.req.json())
+    const b = z.object({ host: z.string().max(64).nullable(), told: z.boolean().optional() }).parse(await c.req.json())
     const host = b.host === null ? null : b.host.trim()
     if (host !== null && !isTailnetBindHost(host)) throw new HttpError(400, 'host must be an IPv4 address in 100.64.0.0/10')
+    if (host !== null && b.told) autoPairTold(ctx) // only the caller knows whether it said what else that does
     writeExtraBind(ctx, host)
     await listenExtra(host)
-    return c.json(bindView(ctx))
+    return c.json(bind())
   })
   // Before the owner gate on purpose: the app checks its own token here at launch.
   app.get('/api/devices/me', (c) => {
@@ -299,8 +400,8 @@ function routes(app: Hono, ctx: Ctx): void {
     const id = deviceIdOf(p)
     if (!id) return c.json({ kind: 'owner' })
     const d = rows(ctx).get(id)
-    // `online` (computers only; a phone's shape is unchanged): whether its daemon is connected now, so `tabs-daemon join` can confirm the pairing from the server's side.
-    return c.json({ deviceId: id, label: d?.label ?? '', expiresAt: d ? expiryOf(d) : 0, ...(d && d.platform !== 'ios' ? { online: ctx.bridge.isOnline(id) } : {}), ...(p?.kind === 'owner' ? { grant: 'owner' } : {}) })
+    // Computers only; a phone's shape is unchanged. `online`: whether its daemon is connected now, so `tabs-daemon join` can confirm the pairing from the server's side. `server`: which computer this is, so the app knows it at another address. `alone`: no code was used, so one from the owner still changes something.
+    return c.json({ deviceId: id, label: d?.label ?? '', expiresAt: d ? expiryOf(d) : 0, ...(d && d.platform !== 'ios' ? { online: ctx.bridge.isOnline(id), server: homeId(ctx) } : {}), ...(p?.kind === 'owner' ? { grant: 'owner' } : {}), ...(d?.alone ? { alone: true } : {}) })
   })
   // Rotates the caller's token. Same pre-gate spot as /me: a device manages only itself.
   app.post('/api/devices/me/refresh', (c) => {
@@ -324,28 +425,30 @@ function routes(app: Hono, ctx: Ctx): void {
     ctx.audit.log('device_token_refreshed', undefined, { deviceId: d.id }) // never the token
     return c.json({ deviceId: d.id, deviceToken, expiresAt: now + TOKEN_TTL_MS } satisfies DeviceRefreshResponse)
   })
-  // A phone forgetting a server: revokes only its own token (revoking others is DELETE /api/devices/:id below).
-  app.delete('/api/devices/me', (c) => {
+  // A device forgetting this server: revokes only its own token (revoking others is DELETE /api/devices/:id below).
+  const forget = (c: Context, added: boolean) => {
     const id = deviceIdOf(c.get('principal' as never) as Principal | undefined)
     if (!id) throw new HttpError(400, 'Only a paired device can forget itself')
     const d = rows(ctx).get(id)
     if (d && !d.revokedAt) {
       let reset = false
-      const tree = [id, ...descendants(ctx, id)]
+      const tree = [id, ...(added || d.alone ? descendants(ctx, id) : [])], gone: DeviceRow[] = []
       for (const x of tree) {
-        const row = rows(ctx).get(x)!
-        rows(ctx).put({ ...row, revokedAt: Date.now() })
-        ctx.bridge.revokeCredential(x)
+        const row = cut(ctx, x, added && !isLink(rows(ctx).get(x)!) ? { notHere: true } : { left: true })!
+        gone.push(row)
         if (!ctx.bridge.isHome(x)) ctx.bridge.machines.del(x) // a computer leaving (`tabs-daemon remove`) leaves no offline ghost in the list
-        closeSessions(ctx, x)
         ctx.audit.log('device_revoked', undefined, { deviceId: x, by: id, ...(x === id ? { self: true } : { cascadeFrom: id }) })
         if (rotatePhoneTopic(ctx, row)) reset = true
       }
-      dropLinkedPeers(ctx, tree) // otherwise stays local: a phone forgetting one server does not tell the others
+      if (d.alone) { notifyRevoked(ctx, gone); endLinks(ctx, d, id, { left: true }) } // nobody chose what it got on the linked servers either, nor its links
+      else dropLinkedPeers(ctx, tree) // otherwise stays local: a phone forgetting one server does not tell the others
       if (reset) return c.json({ ok: true, phoneTopicReset: true })
     }
     return c.json({ ok: true })
-  })
+  }
+  app.delete('/api/devices/me', (c) => forget(c, true))
+  // The app took this server off its list. What it added here stays: a phone paired from that computer uses this server on its own. Unless it came in by itself: then nobody here said yes to what it added.
+  app.post('/api/devices/me/leave', (c) => forget(c, false))
   // Only the owner or a paired phone (iOS) may list/revoke devices; other device tokens (e.g. the Chrome side panel) stay out.
   const notPhone = (p: Principal | undefined) => p?.kind === 'device' && rows(ctx).get(p.deviceId)?.platform !== 'ios'
   const PHONE_ONLY = { error: 'Only the home device or a paired phone can do that' }
@@ -356,32 +459,30 @@ function routes(app: Hono, ctx: Ctx): void {
     const roles = (id: string) => ({ ...(id === cloud?.machineId ? { cloud: true as const } : {}), ...(id === local?.machineId ? { local: true as const } : {}) })
     const out: Device[] = rows(ctx).list().filter((d) => !d.revokedAt).map((d) => {
       const m = machines.get(d.id)
-      return { id: d.id, label: ctx.bridge.nameOf(d.id) ?? d.label, platform: d.platform, kind: d.platform === 'ios' ? 'phone' : 'computer', online: !!m?.online, lastSeen: m?.lastSeen ?? d.lastSeenAt, canRunAgents: !!m, revocable: true, expiresAt: expiryOf(d), grant: grantOf(d), ...(d.scope ? { scope: d.scope } : {}), ...(d.parentDeviceId ? { parentDeviceId: d.parentDeviceId, addedBy: ctx.bridge.nameOf(d.parentDeviceId) ?? rows(ctx).get(d.parentDeviceId)?.label ?? 'a removed device' } : {}), ...(d.platform === 'ios' ? {} : { secrets: m ? ctx.bridge.canReceiveSecrets(m) : ctx.bridge.secretsOn(d.id), ...(m ? { commands: commandsView(ctx, m), ...roles(d.id) } : {}) }) }
+      return { id: idOut(d.id), label: ctx.bridge.nameOf(d.id) ?? d.label, platform: d.platform, kind: d.platform === 'ios' ? 'phone' : 'computer', online: !!m?.online, lastSeen: m?.lastSeen ?? d.lastSeenAt, canRunAgents: !!m, revocable: true, expiresAt: expiryOf(d), grant: grantOf(d), ...(d.scope ? { scope: d.scope } : {}), ...(d.parentDeviceId ? { parentDeviceId: idOut(d.parentDeviceId), addedBy: ctx.bridge.nameOf(d.parentDeviceId) ?? rows(ctx).get(d.parentDeviceId)?.label ?? 'a removed device' } : {}), ...(d.platform === 'ios' ? {} : { secrets: m ? ctx.bridge.canReceiveSecrets(m) : ctx.bridge.secretsOn(d.id), ...(m ? { commands: commandsView(ctx, m), ...roles(d.id) } : {}) }) }
     })
     const paired = new Set(out.map((d) => d.id))
     for (const m of machines.values()) {
-      if (paired.has(m.machineId)) continue
-      out.push({ id: m.machineId, label: m.label, platform: m.platform, kind: m.home ? 'home' : 'computer', online: !!m.online, lastSeen: m.lastSeen, canRunAgents: true, revocable: !m.home, secrets: ctx.bridge.canReceiveSecrets(m), commands: commandsView(ctx, m), ...roles(m.machineId) })
+      if (paired.has(idOut(m.machineId))) continue
+      out.push({ id: idOut(m.machineId), label: m.label, platform: m.platform, kind: m.home ? 'home' : 'computer', online: !!m.online, lastSeen: m.lastSeen, canRunAgents: true, revocable: !m.home, secrets: ctx.bridge.canReceiveSecrets(m), commands: commandsView(ctx, m), ...roles(m.machineId) })
     }
     return c.json(out)
   })
   app.delete('/api/devices/:id', (c) => {
-    const id = c.req.param('id')
+    const id = idIn(c.req.param('id'))
     const p = c.get('principal' as never) as Principal | undefined
     if (notPhone(p)) return c.json(PHONE_ONLY, 403)
     if (p?.kind === 'device' && ctx.bridge.machines.get(id)?.home === true) return c.json({ error: 'Only the home device can do that' }, 403)
     const d = rows(ctx).get(id)
     // A machine the server knows only from a hello or a credential has no device row: removable here too (it cannot pair until it is), never the home one.
     const machineOnly = !d && !ctx.bridge.isHome(id) && ctx.bridge.known(id)
-    if (!machineOnly && (!d || d.revokedAt)) throw new HttpError(404, 'No such device')
-    const { reset, revoked } = revokeTree(ctx, id, deviceIdOf(p) ?? 'owner', machineOnly)
-    notifyRevoked(ctx, revoked) // a mesh-issued or origin row is revoked on every linked server too
-    return c.json(reset ? { ok: true, phoneTopicReset: true } : { ok: true })
+    if (!machineOnly && (!d || (d.revokedAt && !d.left && !d.notHere))) throw new HttpError(404, 'No such device') // one that left on its own just before is a no all the same: without it, it comes back by itself, or its server still runs things here
+    return c.json(revoke(ctx, id, deviceIdOf(p) ?? 'owner', machineOnly) ? { ok: true, phoneTopicReset: true } : { ok: true })
   })
   app.use('/api/devices/*', ownerOnly) // phone + pair/start stay owner-only; list/revoke above are open to paired devices
   // The owner's per-computer switch for receiving saved secrets; a phone never runs agent tools, so it has none.
   app.put('/api/devices/:id/secrets', async (c) => {
-    const id = c.req.param('id')
+    const id = idIn(c.req.param('id'))
     const { on } = z.object({ on: z.boolean() }).parse(await c.req.json())
     const d = rows(ctx).get(id)
     const m = ctx.bridge.machines.get(id)
@@ -394,7 +495,7 @@ function routes(app: Hono, ctx: Ctx): void {
   })
   // Rename a computer or phone. The name is the owner's and survives hello and re-pairing; blank goes back to the computer's own name.
   app.put('/api/devices/:id/name', async (c) => {
-    const id = c.req.param('id')
+    const id = idIn(c.req.param('id'))
     const { name } = z.object({ name: z.string().max(60).nullable() }).parse(await c.req.json())
     const d = rows(ctx).get(id)
     if ((!d || d.revokedAt) && !ctx.bridge.machines.get(id)) throw new HttpError(404, 'No such device')
@@ -404,14 +505,14 @@ function routes(app: Hono, ctx: Ctx): void {
   })
   // Forget a computer's stale machine row (a reinstall made a new id; this one is offline for good). Owner only; refused while it is online or the home computer.
   app.delete('/api/devices/:id/machine', (c) => {
-    const id = c.req.param('id')
+    const id = idIn(c.req.param('id'))
     if (!ctx.bridge.machines.get(id)) throw new HttpError(404, 'No such computer')
     if (!ctx.bridge.removeMachine(id)) throw new HttpError(409, 'That computer is online or is the home computer')
     return c.json({ ok: true })
   })
   // "Commands on <computer>": Ask every time, Always allow, Never, match the other computer, or leave it to that computer's own setting. The daemon applies it; its own ceiling still caps it.
   app.put('/api/devices/:id/commands', async (c) => {
-    const id = c.req.param('id')
+    const id = idIn(c.req.param('id'))
     const { setting } = z.object({ setting: z.enum(COMMANDS_SETTINGS as unknown as [CommandsSetting, ...CommandsSetting[]]).nullable() }).parse(await c.req.json())
     const d = rows(ctx).get(id)
     const m = ctx.bridge.machines.get(id)
@@ -426,7 +527,7 @@ function routes(app: Hono, ctx: Ctx): void {
     return c.json({ topic, ntfyUrl: `ntfy://ntfy.sh/${topic}` })
   })
   app.post('/api/devices/pair/start', async (c) => {
-    const { url, grant, secrets, label, scope, phone } = z.object({ phone: z.boolean().optional(), url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false), scope: z.enum(['code', 'mesh', 'chat', 'files', 'settings', 'runner']).optional(), label: z.string().trim().min(1).max(200).optional() }).parse(await c.req.json())
+    const { url, grant, secrets, label, scope, phone, to } = z.object({ to: z.array(z.string().max(300)).max(20).optional(), phone: z.boolean().optional(), url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false), scope: z.enum(['code', 'mesh', 'chat', 'files', 'settings', 'runner']).optional(), label: z.string().trim().min(1).max(200).optional() }).parse(await c.req.json())
     // A secrets code is the real owner's alone. An owner-grant device (`via`) may mint a device or owner code; the device that redeems it is its child and goes when it goes.
     const p = c.get('principal' as never) as Principal | undefined
     if (secrets && isViaDevice(p)) return c.json({ error: 'Only the home device can mint a secrets code' }, 403)
@@ -439,23 +540,20 @@ function routes(app: Hono, ctx: Ctx): void {
     const busy = needsApproval ? pr.refuseAsk() : undefined
     if (busy) return c.json({ error: busy }, 409)
     rememberServe(ctx, url)
-    const out = pr.start(phone ? await phoneAddress(ctx, url) : url, grant, secrets, label, p?.kind === 'owner' ? p.via : undefined, scope, { phone }, needsApproval)
+    const at = phone ? await phoneAddress(ctx, url) : url, by = p?.kind === 'owner' ? p.via : undefined
+    if (ended(ctx, by)) return c.json({ error: 'unauthorized' }, 401)
+    const out = pr.start(at, grant, secrets, label, by, scope, { phone, to }, needsApproval)
     ctx.audit.log('pair_code_minted', undefined, { grant, ...(scope ? { scope } : {}), canUseSaved: secrets, expiresAt: out.expiresAt, ...(needsApproval ? { awaitingApproval: true } : {}) }) // never the code; not named `secrets`, which the audit scrubber redacts; an owner-grant minter is stamped as viaDevice
     const wait = pr.awaiting()
     if (wait) ctx.hub.publish('pairrequest', wait)
     return c.json({ ...out, ...(needsApproval ? { pendingApproval: true } : {}) } satisfies PairStartResponse)
   })
-  // Pairing without a code for the owner's own Tailscale computers. Only the app on the home device may change it, as with approving a code.
-  app.get('/api/devices/pair/tailnet', (c) => c.json({ on: autoPairOn(ctx) }))
-  app.put('/api/devices/pair/tailnet', async (c) => {
-    const p = c.get('principal' as never) as Principal | undefined
-    if (!appOwner(p) || p?.kind !== 'owner' || p.via) return c.json({ error: 'Only the home device, in the app, can change this' }, 403)
-    const { on } = z.object({ on: z.boolean() }).parse(await c.req.json())
-    settings(ctx).put({ id: 'tailnet-pair', on })
-    ctx.audit.log('tailnet_pair_set', undefined, { on })
-    return c.json({ on })
+  aloneRoutes(app, ctx, (id) => void revoke(ctx, id, 'owner')) // pairing without a code for the owner's own Tailscale computers
+  nonceRoute(app, ctx)
+  pairBackRoutes(app, ctx, async (ip, machineId) => {
+    const who = autoPair(ctx) === 'on' ? await tailnetSeam.callerAt(ip) : 'other'
+    return typeof who === 'object' && !keptOut(ctx, [machineId, ip, ...who.names]) ? who.name : undefined
   })
-  pairBackRoutes(app, ctx, async (ip) => autoPairOn(ctx) && (await tailnetSeam.callerAt(ip)) === 'own')
   // The owner's answer to a code the `tabs` command asked for. Only the app's own owner token: the command's token, a Bot's shell and a paired device are refused.
   app.get('/api/devices/pair/requests', (c) => { const w = pairing(ctx).awaiting(); return c.json(w ? [w] : []) })
   app.post('/api/devices/pair/requests/:id', async (c) => {
@@ -475,13 +573,14 @@ const devices: PluginManifest = {
   principalScopes: { mesh: ['/api/mesh/'], chat: ['/api/agents', '/api/attachments', '/api/send', '/api/approvals', '/api/memories', '/api/crews'], files: ['/api/files', '/api/library', '/api/documents', '/api/canvases'], settings: ['/api/settings', '/api/providers', '/api/plugins'] }, // per-area tokens (remote-devices-15); each reaches only its own prefixes // a link token reaches only the peer routes (plus SCOPE_BASE); each route also checks scope itself
   closedScopes: { runner: RUNNER_ROUTES },
   upgrades: (ctx) => tunnelUpgrades(ctx),
+  migrate: markLeft,
   start: (ctx) => { const a = watchPhone(ctx), b = startMesh(ctx); return () => { a(); b(); closeForwards(ctx) } },
   halt: () => 0, // start() only subscribes phone pings, which are not agent work, and approval pings must keep reaching the phone after Stop all: nothing to stop
   publicRoutes, routes,
   // ponytail: linear scan of a handful of rows per request; index by hash if device counts ever grow past dozens.
   principal(ctx, token, opts) {
     const h = sha(token), now = Date.now()
-    const d = rows(ctx).list().find((r) => !r.revokedAt && (r.tokenHash === h || (r.prevTokenHash === h && (r.prevValidUntil ?? 0) > now)))
+    let d = rows(ctx).list().find((r) => !r.revokedAt && (r.tokenHash === h || (r.prevTokenHash === h && (r.prevValidUntil ?? 0) > now)))
     if (!d) return undefined
     if (now > expiryOf(d)) {
       const seen = expiredLogged.get(ctx) ?? expiredLogged.set(ctx, new Set()).get(ctx)!
@@ -490,10 +589,12 @@ const devices: PluginManifest = {
     }
     // The current token seen on a touching request is the client's ack of a refresh: drop the old token now. A stream's re-check (touch false) never writes, so it does not ack; the next real request will.
     const touching = opts?.touch !== false
+    if (touching && opts?.from && !(d = located(ctx, d, opts.from))) return undefined
+    if (touching && d.unused) cameIn(ctx, d)
     if (touching && h === d.tokenHash && d.prevTokenHash) {
-      const { prevTokenHash: _a, prevValidUntil: _b, pendingTokenSealed: _c, pendingExpiresAt: _d, ...rest } = d
+      const { prevTokenHash: _a, prevValidUntil: _b, pendingTokenSealed: _c, pendingExpiresAt: _d, unused: _e, ...rest } = d
       rows(ctx).put({ ...rest, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS })
-    } else if (touching && now - d.lastSeenAt > TOUCH_MS) rows(ctx).put({ ...d, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS }) // sliding idle expiry rides the existing touch; a stream's periodic re-check passes `touch: false`
+    } else if (touching && (d.unused || now - d.lastSeenAt > TOUCH_MS)) rows(ctx).put({ ...d, unused: undefined, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS }) // sliding idle expiry rides the existing touch; a stream's periodic re-check passes `touch: false`
     // The one place a token becomes a principal: an owner grant resolves to the owner, carrying the device so the audit trail can name it. Revoked or expired rows returned above.
     if (d.grant === 'owner') return { kind: 'owner', via: d.id, ...(d.scope ? { scope: d.scope } : {}) }
     return { kind: 'device', deviceId: d.id, platform: d.platform, ...(d.scope ? { scope: d.scope } : {}) }

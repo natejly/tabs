@@ -736,9 +736,9 @@ async function pair(panelOnly = false) {
   let res;
   try { res = await fetch(serverUrl.replace(/\/+$/, '') + '/api/chromectl/pair?device=' + deviceId + (panelOnly ? '&panel=1' : ''), { method: 'POST' }); } catch { throw new Error("Tabs isn't running. Open the Tabs app and try again."); }
   const revoked = res.status === 403 && panelOnly && (await res.json().catch(() => ({}))).error?.startsWith('Revoked');
-  if (!res.ok) throw Object.assign(new Error(revoked ? 'Revoked in Tabs Settings > Devices. Turn Your Chrome on in the extension to pair again.' : res.status === 403 ? 'This Tabs refused to pair. Open options and paste a token.' : 'Pairing failed (' + res.status + ').'), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(revoked ? 'Revoked in Tabs Settings > Serving. Turn Your Chrome on in the extension to pair again.' : res.status === 403 ? 'This Tabs refused to pair. Open options and paste a token.' : 'Pairing failed (' + res.status + ').'), { status: res.status });
   const { token, deviceToken } = await res.json();
-  // deviceToken authenticates the side panel's chat calls (a Settings > Devices row, revocable there).
+  // deviceToken authenticates the side panel's chat calls (a Settings > Serving row, revocable there).
   if (panelOnly) await chrome.storage.local.set({ deviceToken });
   else await chrome.storage.local.set({ token, deviceToken, controlEnabled: true, stopped: false });
   return 'ok';

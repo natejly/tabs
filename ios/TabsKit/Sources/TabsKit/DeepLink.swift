@@ -13,7 +13,7 @@ public enum DeepLink: Equatable, Sendable {
     case widgetPress(id: String, element: Int, index: Int?)
     /// `boathouse://connect/<plugin>`: the Reconnect link a notice or push carries. Opens the server's Settings.
     case connect(pluginId: String)
-    /// `boathouse://code/<agentId>/<sessionId>`: a coding session started from the `tabs` command. Opens that Bot's coding view.
+    /// `boathouse://code/<agentId>/<sessionId>` (the `tabs` command) or `boathouse://thread/...` (a copied session link). Opens that Bot's coding view.
     case code(agentId: String, sessionId: String)
     case pair(url: URL, code: String)
     /// `boathouse://join?v=1&n=...`: pair with every node in the link; the first is the one scanned from.
@@ -49,7 +49,7 @@ public enum DeepLink: Equatable, Sendable {
         case "connect":
             guard let id = Self.segments(comps).first, Self.segments(comps).count == 1 else { return nil }
             return .connect(pluginId: id)
-        case "code":
+        case "code", "thread": // `thread` is what the desktop's Copy link writes
             let seg = Self.segments(comps)
             guard seg.count == 2 else { return nil }
             return .code(agentId: seg[0], sessionId: seg[1])

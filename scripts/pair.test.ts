@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,18 +11,18 @@ import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { dataRootId } from '../packages/protocol/src/dataroot.js'
 import { parseJoin } from '../packages/protocol/src/joinlink.js'
-import { ask, Fail, grantText, mint, parseArgs, preflight, tailscaleIp, type Deps, type Opts } from './pair.js'
+import { ask, Fail, grantText, mint, parseArgs, preflight, tailscaleIp, terminalQr, type Deps, type Opts } from './pair.js'
 
-const ENV = { TABS_DATA_ROOT: '/data/x' }
 const TOKEN = 't'.repeat(64)
 const CLI = 'c'.repeat(64)
 /** A data folder with the command token its server would have written there. */
 const folder = () => { const d = mkdtempSync(join(tmpdir(), 'pair-')); writeFileSync(join(d, 'cli.json'), JSON.stringify({ token: CLI })); after(() => rmSync(d, { recursive: true, force: true })); return d }
 const ROOT = folder(), OTHER = folder()
+const ENV = { TABS_DATA_ROOT: ROOT }
 
 test('parseArgs: defaults are limited, no secrets, port 4000; flags and values parse; junk is refused', () => {
-  assert.deepEqual(parseArgs([], ENV), { owner: false, secrets: false, bind: false, codeOnly: false, yes: false, port: 4000, dataRoot: '/data/x' })
-  assert.deepEqual(parseArgs(['--', '--owner', '--secrets', '--bind', '--yes', '--label', ' Nate Mac ', '--port', '4100'], ENV), { codeOnly: false, owner: true, secrets: true, bind: true, yes: true, label: 'Nate Mac', port: 4100, dataRoot: '/data/x' })
+  assert.deepEqual(parseArgs([], ENV), { owner: false, secrets: false, bind: false, codeOnly: false, yes: false, port: 4000, dataRoot: ROOT })
+  assert.deepEqual(parseArgs(['--', '--owner', '--secrets', '--bind', '--yes', '--label', ' Nate Mac ', '--port', '4100'], ENV), { codeOnly: false, owner: true, secrets: true, bind: true, yes: true, label: 'Nate Mac', port: 4100, dataRoot: ROOT })
   assert.equal((parseArgs([], { ...ENV, PORT: '4321' }) as Opts).port, 4321)
   for (const bad of [['--root'], ['--label'], ['--label', '--owner'], ['--port', 'x'], ['--port', '70000'], ['--label', ' ']]) assert.ok('error' in (parseArgs(bad, ENV) as object), bad.join(' '))
 })
@@ -43,7 +44,7 @@ test('tailscaleIp: missing, not up and garbage output each exit with what to do;
 })
 
 /** A fake server: records calls, answers like the real routes. */
-function fake(o: { bound?: string; restart?: boolean; status?: number; health?: 'ours' | 'other' | 'noid' | 'down'; root?: string; /** How it answers the challenge: as the real server, not at all (an id is easy to copy), or with an answer the real server gave on its own port. */ proof?: 'none' | 'junk' | 'relayed' } = {}) {
+function fake(o: { bound?: string; /** What the server says of pairing by itself. */ auto?: 'on' | 'off' | 'wait'; restart?: boolean; status?: number; health?: 'ours' | 'other' | 'tunnel' | 'old' | 'noid' | 'down'; root?: string; /** How it answers the challenge: as the real server, not at all (an id is easy to copy), or with an answer the real server gave on its own port. */ proof?: 'none' | 'junk' | 'relayed' } = {}) {
   const health: { url: string; auth?: string }[] = []
   const calls: { method: string; path: string; auth?: string; body?: any; url: string }[] = []
   let bound = o.bound
@@ -53,15 +54,15 @@ function fake(o: { bound?: string; restart?: boolean; status?: number; health?: 
       health.push({ url, auth: (init.headers as Record<string, string> | undefined)?.authorization })
       if (o.health === 'down') throw new Error('ECONNREFUSED')
       const nonce = u.searchParams.get('proof')
-      const proof = !nonce || o.proof === 'none' ? undefined : o.proof === 'junk' ? 'f'.repeat(64) : createHmac('sha256', CLI).update(`tabs-health:${o.proof === 'relayed' ? '4001' : u.port}:${nonce}`).digest('hex')
+      const proof = !nonce || o.proof === 'none' || o.health === 'old' ? undefined : o.proof === 'junk' ? 'f'.repeat(64) : createHmac('sha256', o.health === 'tunnel' ? 'x'.repeat(40) : CLI).update(`tabs-health:${o.proof === 'relayed' ? '4001' : u.port}:${nonce}`).digest('hex')
       return new Response(JSON.stringify({ ok: true, ...(proof ? { proof } : {}), ...(o.health === 'noid' ? {} : { dataRootId: o.health === 'other' ? dataRootId('/somewhere/else') : dataRootId(o.root ?? ROOT) }) }))
     }
     const body = init.body ? JSON.parse(init.body as string) : undefined
     calls.push({ method: init.method!, path: u.pathname, auth: (init.headers as Record<string, string>).authorization, body, url })
     const json = (v: unknown, status = o.status ?? 200) => new Response(JSON.stringify(v), { status })
-    if (u.pathname === '/api/bind' && init.method === 'GET') return json({ hosts: ['127.0.0.1'], ...(bound ? { tailnetIp: bound } : {}) })
+    if (u.pathname === '/api/bind' && init.method === 'GET') return json({ hosts: ['127.0.0.1'], ...(bound ? { tailnetIp: bound } : {}), ...(o.auto ? { autoPair: o.auto } : {}) })
     if (u.pathname === '/api/bind') { bound = body.host; return json({ hosts: ['127.0.0.1', bound], tailnetIp: bound, ...(o.restart ? { restartRequired: true } : {}) }) }
-    return json({ code: '123456', url: body.url, expiresAt: 1_000_000 + 300_000, grant: body.grant, secrets: body.secrets })
+    return json({ code: '123456', url: body.phone ? 'http://box.tail1.ts.net:4000' : body.url, expiresAt: 1_000_000 + 300_000, grant: body.grant, secrets: body.secrets })
   }) as unknown as typeof fetch
   const asked: string[][] = []
   const deps = (ts: () => string, answer = true): Deps => ({ fetch: f, tailscaleIp: ts, readToken: () => TOKEN, now: () => 1_000_000, confirm: async (lines) => (asked.push(lines), answer) })
@@ -73,7 +74,7 @@ test('mint: sets the bind when none is set, mints with the chosen grant, prints 
   const s = fake()
   const lines = await mint(opts({ owner: true, secrets: true, bind: true, label: 'Mac' }), s.deps(() => '100.64.1.2'))
   assert.deepEqual(s.calls.map((c) => `${c.method} ${c.path}`), ['GET /api/bind', 'PUT /api/bind', 'POST /api/devices/pair/start'])
-  assert.deepEqual(s.calls[1]!.body, { host: '100.64.1.2' })
+  assert.deepEqual(s.calls[1]!.body, { host: '100.64.1.2', told: true })
   assert.deepEqual(s.calls[2]!.body, { url: 'http://100.64.1.2:4000', grant: 'owner', secrets: true, label: 'Mac' })
   const out = lines.join('\n')
   assert.match(out, /Address:\s+http:\/\/100\.64\.1\.2:4000/)
@@ -84,6 +85,33 @@ test('mint: sets the bind when none is set, mints with the chosen grant, prints 
   const link = /boathouse:\/\/join\?\S+/.exec(out)?.[0]
   assert.deepEqual(parseJoin(link ?? '')?.map((n) => [n.url, n.code]), [['http://100.64.1.2:4000', '123456']])
   assert.ok(!out.includes(TOKEN)) // the token is only ever sent, never printed
+})
+
+test('--bind says that the owner\'s computers then pair by themselves, and only then tells the server that it was said', async () => {
+  const puts = (s: ReturnType<typeof fake>) => s.calls.filter((c) => c.method === 'PUT').map((c) => c.body), line = /other computers on this Tailscale account pair with it by themselves/
+  const s = fake()
+  await mint(opts({ bind: true }), s.deps(() => '100.64.1.2'))
+  assert.match(s.asked[0]!.join('\n'), line)
+  assert.deepEqual(puts(s), [{ host: '100.64.1.2', told: true }])
+  // Opened before by something that did not say so: now it was said.
+  const w = fake({ bound: '100.64.1.9', auto: 'wait' })
+  await mint(opts({ bind: true }), w.deps(() => { throw new Error('tailscale must not be called') }))
+  assert.deepEqual(puts(w), [{ host: '100.64.1.9', told: true }])
+  for (const auto of ['on', 'off'] as const) { const x = fake({ bound: '100.64.1.9', auto }); await mint(opts({ bind: true }), x.deps(() => '')); assert.deepEqual(puts(x), [], auto) }
+  // Without --bind nothing is said, so nothing is sent.
+  const n = fake({ bound: '100.64.1.9', auto: 'wait' })
+  await mint(opts(), n.deps(() => ''))
+  assert.doesNotMatch(n.asked[0]!.join('\n'), line)
+  assert.deepEqual(puts(n), [])
+  // The hosted setup script keeps what --runner prints to itself.
+  const r = fake(), again = fake({ bound: '100.64.1.9', auto: 'wait' })
+  await mint(opts({ runner: true, bind: true }), r.deps(() => '100.64.1.2')); await mint(opts({ runner: true, bind: true }), again.deps(() => ''))
+  assert.doesNotMatch(r.asked[0]!.join('\n'), line)
+  assert.deepEqual([puts(r), puts(again)], [[{ host: '100.64.1.2' }], []])
+  // Said no: nothing is sent at all.
+  const no = fake()
+  await assert.rejects(mint(opts({ bind: true }), no.deps(() => '100.64.1.2', false)), /Cancelled/)
+  assert.deepEqual(no.calls, [])
 })
 
 test('mint: talks only to loopback, sends the owner token, defaults to a limited code, skips tailscale when a bind is already set', async () => {
@@ -144,21 +172,21 @@ test('guard: without a terminal the prompt is refused unless --yes is given', as
   } finally { console.log = log; if (had) Object.defineProperty(process.stdin, 'isTTY', had); else delete (process.stdin as { isTTY?: boolean }).isTTY }
 })
 
-test('guard: the server on the port must own the data root the token came from; a mismatch, no id or no answer sends the token nowhere', async () => {
-  for (const health of ['other', 'noid', 'down'] as const) {
+test('guard: the server on the port must prove it owns the data root the token came from; anything else, or no answer, sends the token nowhere', async () => {
+  for (const health of ['other', 'tunnel', 'old', 'noid', 'down'] as const) { // tunnel: a computer with the same user name has the same id
     const s = fake({ bound: '100.100.0.7', health })
     const e = await mint(opts(), s.deps(() => '')).catch((x) => x)
     assert.ok(e instanceof Fail, health)
     assert.deepEqual(s.calls, [], `${health}: nothing was sent`)
     assert.deepEqual(s.asked, [], `${health}: and nobody was asked to confirm a wrong server`)
     for (const h of s.health) assert.equal(h.auth, undefined, 'the health probe carries no token')
-    if (health === 'other') assert.ok(e.message.includes(dataRootId('/somewhere/else')) && e.message.includes(dataRootId(ROOT)) && e.message.includes(ROOT), e.message) // names both
+    if (health !== 'down') assert.ok(e.message.includes(ROOT) && /nothing was sent/.test(e.message), e.message)
     assert.ok(!e.message.includes(TOKEN))
   }
-  // the matching server proceeds, and both probes went to loopback on the chosen port
+  // the matching server proceeds, and the probe went to loopback on the chosen port
   const ok = fake({ bound: '100.100.0.7' })
   await mint(opts({ port: 4100 }), ok.deps(() => ''))
-  assert.deepEqual(ok.health.map((h) => h.url.replace(/=[0-9a-f]{32}$/, '=<nonce>')), ['http://127.0.0.1:4100/health', 'http://127.0.0.1:4100/health?proof=<nonce>'])
+  assert.deepEqual(ok.health.map((h) => h.url.replace(/\?.*/, '')), ['http://127.0.0.1:4100/health'])
   for (const h of ok.health) assert.equal(h.auth, undefined)
   assert.equal(ok.calls.length, 2)
 })
@@ -174,6 +202,39 @@ test('--link: parses as an owner code and mints with scope mesh; it cannot be mi
   assert.deepEqual(s.calls[1]!.body, { url: 'http://100.100.0.7:4000', grant: 'owner', secrets: false, scope: 'mesh' })
   assert.match(out, /pnpm mesh-link/)
   assert.ok(!out.includes(TOKEN))
+})
+
+/** The terminal's half blocks back to pixels, read like a camera would. */
+function readQr(lines: string[]): string | undefined {
+  const jsQR = (createRequire(new URL('../packages/desktop/package.json', import.meta.url))('jsqr') as { default: (d: Uint8ClampedArray, w: number, h: number) => { data: string } | null }).default
+  const rows = lines.map((l) => l.replace(/\x1b\[[\d;]*m/g, '')), px = 4, w = rows[0]!.length * px, h = rows.length * 2 * px
+  const data = new Uint8ClampedArray(w * h * 4)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const ch = rows[Math.floor(y / px / 2)]![Math.floor(x / px)]!, top = Math.floor(y / px) % 2 === 0
+    const lit = ch === '\u2588' || (top ? ch === '\u2580' : ch === '\u2584')
+    data.fill(lit ? 255 : 0, (y * w + x) * 4, (y * w + x) * 4 + 3); data[(y * w + x) * 4 + 3] = 255
+  }
+  return jsQR(data, w, h)?.data
+}
+
+test('mint --phone: the address an iPhone accepts (the name, not the number), and a QR code that decodes to the same link', async () => {
+  const s = fake({ bound: '100.64.1.2' })
+  const lines = await mint(opts({ phone: true }), s.deps(() => ''))
+  assert.equal(s.calls.at(-1)!.body.phone, true)
+  const out = lines.join('\n')
+  assert.match(out, /Address:\s+http:\/\/box\.tail1\.ts\.net:4000/)
+  assert.doesNotMatch(out, /100\.64\.1\.2/)
+  assert.doesNotMatch(out, /tabs-daemon join/) // a phone has no terminal
+  const link = /boathouse:\/\/join\?\S+/.exec(out)![0]
+  const qr = lines.filter((l) => l.startsWith('\x1b[40;97m'))
+  assert.equal(readQr(qr), link)
+  assert.match(Buffer.from(new URL(link).searchParams.get('n')!, 'base64url').toString(), /"url":"http:\/\/box\.tail1\.ts\.net:4000","code":"123456"/)
+  assert.deepEqual(terminalQr(link), qr)
+})
+
+test('mint without --phone prints no QR code: that code cannot pair a phone', async () => {
+  const lines = await mint(opts(), fake({ bound: '100.64.1.2' }).deps(() => ''))
+  assert.ok(!lines.some((l) => l.includes('\x1b')))
 })
 
 test('guard: a program that copies the data folder id, or passes on what the real server answered, gets no token and shows no code', async () => {

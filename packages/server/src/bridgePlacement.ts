@@ -15,7 +15,7 @@ export interface PlaceIn {
   mode: RunMode
   /** Where the owner is using Tabs for this turn; absent on unattended runs. */
   local?: Machine
-  /** The machine with a Tabs app open that was seen last: what a `Local` choice means when nobody is at the keyboard. */
+  /** The machine with a Tabs app open (the server's own first, else the one seen last): what a `Local` choice means when nobody is at the keyboard. */
   lastApp?: Machine
   /** Why this call can only run on the owner's local computer (a Mac-only capability, a /Users path, or the owner said so). */
   needsLocal?: string

@@ -262,11 +262,17 @@ function RemoteOnlyRow() {
 export function BackendsSection({ setting }: { setting?: string }) {
   const { list, status, refresh, reload } = useBackends()
   const [msg, setMsg] = useState<string | null>(null)
-  const [pairing, setPairing] = useState<string | null>(null) // the pair dialog: the address it starts from, '' for none
+  const [pairing, setForm] = useState<{ at: string; n: number } | null>(null) // the pair dialog: the address it starts from, '' for none. `n`: each opening is a new form, also when a link arrives while one is up
+  const setPairing = (at: string | null) => setForm((f) => (at === null ? null : { at, n: (f?.n ?? 0) + 1 }))
+  useEffect(() => { // a pair link opened from outside: the form starts from its address
+    const take = () => { void window.desktop.takePairAddress?.().then((u) => { if (u) setPairing(u) }).catch(() => {}) }
+    take()
+    return window.desktop.onNavigate?.((v) => { if (v === 'settings:backends') take() }) // this page may be open already
+  }, [])
   const [paired, setPaired] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [again, setAgain] = useState(0)
-  const recheck = () => { reload(); refresh(); setAgain((n) => n + 1) }
+  const lookAgain = () => setAgain((n) => n + 1), recheck = () => { reload(); refresh(); lookAgain() }
   const pairNow = async (url: string, name: string) => { setBusy(true); setPaired(null); setPaired(await pairAndTell(url, null, name)); setBusy(false); recheck() }
   const backNow = async (id: string, name: string) => { setBusy(true); setPaired(null); setPaired(await pairBackAndTell(id, name)); setBusy(false); recheck() }
   const [renaming, setRenaming] = useState<BackendView | null>(null)
@@ -284,7 +290,7 @@ export function BackendsSection({ setting }: { setting?: string }) {
       {w?.fallback && <Banner kind="warn">{t('Working in the local workspace because your home server did not answer. Nothing here is saved to it.')}</Banner>}
       {window.desktop.localServing && (
         <Sec title={t('This computer’s server')}>
-          <ServeComputers again={again} />
+          <ServeComputers again={again} onChanged={lookAgain} />
         </Sec>
       )}
       <Sec title={t('Servers')} actions={<Button size="sm" variant="ghost" onClick={recheck}>{t('Re-check')}</Button>}>
@@ -298,7 +304,7 @@ export function BackendsSection({ setting }: { setting?: string }) {
               <span className={`badge ${st === 'online' ? 'ok' : st === 'offline' ? 'bad' : ''}`} aria-label={`${b.name}: ${statusLabel(st)}`}>{statusLabel(st)}</span>
               {!(b.active && b.running) && (() => { const down = st === 'offline' && b.kind !== 'local'; return <Button size="sm" disabled={down} tip={down ? t('Not answering. Re-check when it is back.') : undefined} onClick={() => void run(() => switchTo(b, st))}>{t('Switch')}</Button> })() /* the local server starts on its own when switched to */}
               <Button size="sm" variant="ghost" onClick={() => { setName(b.name); setRenaming(b) }}>{t('Rename')}</Button>
-              {b.removable && <Button size="sm" variant="ghost" onClick={() => void run(() => removeConfirmed(b))}>{t('Remove')}</Button>}
+              {b.removable && <Button size="sm" variant="ghost" onClick={() => void run(() => removeConfirmed(b)).then(lookAgain)}>{t('Remove')}</Button>}
             </SettingRow>
           )
         })}
@@ -306,13 +312,13 @@ export function BackendsSection({ setting }: { setting?: string }) {
         {msg && <div className="error-text" role="alert">{msg}</div>}
       </Sec>
       <Sec title={t('Your other computers')}>
-        {window.desktop.tailnetComputers && <TailnetComputers busy={busy} again={again} onPair={(url, name) => void pairNow(url, name)} onCode={setPairing} {...(window.desktop.pairBack ? { onBack: (id: string, name: string) => void backNow(id, name) } : {})} />}
+        {window.desktop.tailnetComputers && <TailnetComputers busy={busy} again={again} onPair={(url, name) => void pairNow(url, name)} onCode={setPairing} onPaired={() => { reload(); refresh() }} {...(window.desktop.pairBack ? { onBack: (id: string, name: string) => void backNow(id, name) } : {})} />}
         {paired && (paired.kind === 'ok' ? <span className="hint" role="status">{paired.text}</span> : <div className="error-text" role="alert">{paired.text}</div>)}
         <SettingRow setting="devices.pair-home" label={t('Use an address, code or link')} desc={t('For a computer that is not listed here.')}>
           <Button size="sm" icon="plus" onClick={() => setPairing('')}>{t('Pair another computer')}</Button>
         </SettingRow>
       </Sec>
-      {pairing !== null && <Dialog title={t('Pair another computer')} size="md" onClose={() => { setPairing(null); recheck() }}><PairWithHome at={pairing} /></Dialog>}
+      {pairing !== null && <Dialog title={t('Pair another computer')} size="md" onClose={() => { setPairing(null); recheck() }}><PairWithHome key={pairing.n} at={pairing.at} /></Dialog>}
       {renaming && (
         <Dialog title={t('Rename server')} size="sm" onClose={() => setRenaming(null)} footer={<><Button variant="ghost" onClick={() => setRenaming(null)}>{t('Cancel')}</Button><Button variant="primary" disabled={!name.trim()} onClick={() => void saveName()}>{t('Save')}</Button></>}>
           <Field label={t('Name')}>{(id) => <input id={id} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) void saveName() }} />}</Field>

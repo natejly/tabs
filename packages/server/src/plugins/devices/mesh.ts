@@ -14,13 +14,16 @@ import { CtxWeakMap } from '../../rawctx.js'
 import { age, askProof } from '../../linkproof.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, uid } from '../../util.js'
+import { keptOut, needAsked } from './alone.js'
+import { machineIdIn } from './rules.js'
 // Cycle with index.ts on purpose: both sides use each other only inside functions, never at load.
-import { descendants, deviceIdOf, grantOf, revokeTree, rows, serveOrigin, sha, TOKEN_TTL_MS, type DeviceRow } from './index.js'
+import { deviceIdOf, ended, endRest, grantOf, revokeTree, rows, serveOrigin, sha, TOKEN_TTL_MS, type DeviceRow } from './index.js'
 
 interface PeerRec { id: string; name: string; platform?: Platform; /** Try order: the owner-given address first, then what the peer advertised. */ urls: string[]
   /** Our token for the peer, sealed. */ tokenSealed: string
   /** The LOCAL device row the peer's token for us maps to: a call carrying it is that peer. */ linkRowId: string; /** It has proved itself once (linkproof.ts): an address that cannot is not it. */ proven?: true; main?: boolean; lastSeen?: number; info?: MeshServer }
-interface OutboxRec { id: string; peer: string; server: string; deviceId: string; tries: number }
+interface OutboxRec { id: string; peer: string; server: string; deviceId: string; tries: number
+  /** The link itself is over here: its record as it was. Its server is to forget our token, and with it all that it let in for us. */ release?: PeerRec }
 interface SelfRow { id: string; serverId?: string; main?: boolean }
 
 const peers = (ctx: Ctx) => ctx.store<PeerRec>('mesh_peers')
@@ -199,9 +202,9 @@ export function dropLinkedPeers(ctx: Ctx, ids: string[]): PeerRec[] {
 }
 
 async function deliver(ctx: Ctx, e: OutboxRec): Promise<void> {
-  const rec = peers(ctx).get(e.peer)
-  if (!rec) return void outbox(ctx).del(e.id) // unlinked meanwhile: nothing to tell
-  const r = await peerCall(ctx, rec, 'POST', '/api/mesh/revoke', { server: e.server, deviceId: e.deviceId })
+  const rec = e.release ?? peers(ctx).get(e.peer)
+  if (!rec || (e.release && e.tries * 60_000 > TOKEN_TTL_MS)) return void outbox(ctx).del(e.id) // unlinked meanwhile, so nothing to tell; or our token has run out there by now
+  const r = await (e.release ? peerCall(ctx, rec, 'DELETE', '/api/devices/me') : peerCall(ctx, rec, 'POST', '/api/mesh/revoke', { server: e.server, deviceId: e.deviceId }))
   if (r) await r.res.body?.cancel()
   // 401/403: the link is dead, 404: it does not know the row. Neither will change by retrying.
   if (r && (r.res.ok || [401, 403, 404].includes(r.res.status))) return void outbox(ctx).del(e.id)
@@ -209,18 +212,27 @@ async function deliver(ctx: Ctx, e: OutboxRec): Promise<void> {
 }
 function enqueue(ctx: Ctx, peer: string, server: string, deviceId: string): void {
   if (!peers(ctx).get(peer)) return
-  let e = outbox(ctx).list().find((x) => x.peer === peer && x.server === server && x.deviceId === deviceId)
+  let e = outbox(ctx).list().find((x) => !x.release && x.peer === peer && x.server === server && x.deviceId === deviceId)
   if (!e) e = outbox(ctx).put({ id: uid(), peer, server, deviceId, tries: 0 }) // durable first: a crash or an offline peer cannot lose it
   track(ctx, deliver(ctx, e))
 }
 
-/** After rows were revoked here: tell the origin of a mesh-issued row, tell every peer an origin row joined, and release links that were dropped. `except` is the peer that told us (no echo). */
-export function notifyRevoked(ctx: Ctx, revoked: DeviceRow[], except?: string): void {
-  const sid = selfRow(ctx).serverId
-  for (const rec of dropLinkedPeers(ctx, revoked.map((r) => r.id))) if (rec.id !== except) track(ctx, peerCall(ctx, rec, 'DELETE', '/api/devices/me').then((r) => r?.res.body?.cancel())) // the far side forgets our token too
+/** Undoing a link is no word about the computer: a new link code from here still works. */
+function unlink(ctx: Ctx, linkRowId: string): DeviceRow[] {
+  const { revoked } = revokeTree(ctx, linkRowId, 'owner'), row = rows(ctx).get(linkRowId)
+  if (row) rows(ctx).put({ ...row, left: true })
+  return revoked
+}
+
+/** After rows were revoked here: tell the origin of a mesh-issued row, tell every peer an origin row joined, and release links that were dropped. `told`: the peer that told us, and the row it named. That one it knows of; what ended with it, it does not. */
+export function notifyRevoked(ctx: Ctx, revoked: DeviceRow[], told?: { peer: string; row: string }): void {
+  const sid = selfRow(ctx).serverId, knows = (peer: string, r: DeviceRow) => peer === told?.peer && r.id === told.row
+  for (const { info: _i, ...release } of dropLinkedPeers(ctx, revoked.map((r) => r.id))) track(ctx, deliver(ctx, outbox(ctx).put({ id: uid(), peer: release.id, server: release.id, deviceId: '', tries: 0, release })))
   for (const r of revoked) {
-    if (r.meshOrigin && r.meshOrigin.server !== except) enqueue(ctx, r.meshOrigin.server, r.meshOrigin.server, r.meshOrigin.deviceId)
-    for (const p of r.meshIssued ?? []) if (p !== except) enqueue(ctx, p, sid, r.id)
+    if (r.meshOrigin && !knows(r.meshOrigin.server, r)) enqueue(ctx, r.meshOrigin.server, r.meshOrigin.server, r.meshOrigin.deviceId)
+    for (const p of r.meshIssued ?? []) if (!knows(p, r)) enqueue(ctx, p, sid, r.id)
+    const cur = r.meshIssued && rows(ctx).get(r.id)
+    if (cur) rows(ctx).put({ ...cur, meshIssued: undefined }) // it has nothing there any more, whatever signs in under this id later
   }
 }
 
@@ -264,9 +276,9 @@ const asPeer = (ctx: Ctx, c: Context): { via: string; rec?: PeerRec } | undefine
 const FORBID = { error: 'Only a linked server can do that' }
 const peerPublic = (r: PeerRec) => { const { tokenSealed: _t, info: _i, ...rest } = r; return rest }
 
-const issueBody = z.object({ originDeviceId: z.string().min(1).max(200), label: z.string().trim().min(1).max(200), platform: z.enum(APP_PLATFORMS as [Platform, ...Platform[]]), grant: z.literal('owner').optional() })
+const issueBody = z.object({ originDeviceId: machineIdIn, label: z.string().trim().min(1).max(200), platform: z.enum(APP_PLATFORMS as [Platform, ...Platform[]]), grant: z.literal('owner').optional() })
 const helloBody = z.object({
-  server: z.object({ id: z.string().min(1).max(100), name: z.string().min(1).max(200), platform: z.enum(PLATFORMS as [Platform, ...Platform[]]).optional(), main: z.boolean().optional(), addresses: z.array(z.object({ kind: z.enum(['magicdns', 'tailnet', 'serve']), url: z.string().max(500) })).max(10).default([]), computers: z.array(z.any()).max(100).default([]) }),
+  server: z.object({ id: machineIdIn.pipe(z.string().max(100)), name: z.string().min(1).max(200), platform: z.enum(PLATFORMS as [Platform, ...Platform[]]).optional(), main: z.boolean().optional(), addresses: z.array(z.object({ kind: z.enum(['magicdns', 'tailnet', 'serve']), url: z.string().max(500) })).max(10).default([]), computers: z.array(z.any()).max(100).default([]) }),
   urls: z.array(z.string().max(500)).max(10), token: z.string().min(16).max(256), expiresAt: z.number() })
 
 export function meshRoutes(app: Hono, ctx: Ctx): void {
@@ -287,6 +299,7 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
     if (!row || row.revokedAt) throw new HttpError(400, 'Pair this client first')
     if (row.meshOrigin) throw new HttpError(409, 'This token came from another server. Join through the server this client paired with.')
     if (!APP_PLATFORMS.includes(row.platform)) return c.json({ error: 'Only the Tabs app can do that' }, 403)
+    needAsked(ctx, row.id)
     const self = await selfServer(ctx)
     const servers = await Promise.all(peers(ctx).list().map(async (rec): Promise<MeshJoinResult> => {
       const r = await peerCall(ctx, rec, 'POST', '/api/mesh/issue', { originDeviceId: row.id, label: row.label, platform: row.platform, ...(grantOf(row) === 'owner' ? { grant: 'owner' } : {}) }, 5000)
@@ -299,6 +312,7 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
     const ok = servers.filter((s) => s.deviceToken).map((s) => s.id)
     const cur = rows(ctx).get(row.id)
     if (cur && !cur.revokedAt && ok.length) rows(ctx).put({ ...cur, meshIssued: dedupe([...(cur.meshIssued ?? []), ...ok]) })
+    if (cur?.revokedAt) for (const p of ok) enqueue(ctx, p, self.id, row.id) // it left while the others were asked
     ctx.audit.log('mesh_joined', undefined, { deviceId: row.id, issuedBy: ok, failed: servers.length - ok.length }) // ids only
     return c.json({ serverId: self.id, servers: [self, ...servers] } satisfies MeshJoinResponse)
   })
@@ -314,6 +328,9 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
     const a = asPeer(ctx, c)
     if (!a?.rec) return c.json(FORBID, 403)
     const b = issueBody.parse(await c.req.json())
+    if (ended(ctx, a.via)) return c.json(FORBID, 403)
+    const out = keptOut(ctx, [b.originDeviceId]), shut = rows(ctx).list().some((r) => r.shut && r.meshOrigin!.server === a.rec!.id && r.meshOrigin!.deviceId === b.originDeviceId) // the notice of that may not have reached the caller yet
+    if (shut || out === 'removed' || out === 'refused') return c.json({ error: 'The owner of this server said no to that computer. To use this server from it, pair it here with a code.' }, 409)
     const now = Date.now(), token = crypto.randomBytes(32).toString('hex')
     const live = rows(ctx).list().find((r) => !r.revokedAt && r.meshOrigin?.server === a.rec!.id && r.meshOrigin.deviceId === b.originDeviceId)
     const deviceId = live?.id ?? uid() // a re-join rotates the token on the existing row; the old one dies with it
@@ -331,9 +348,9 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
       const row = rows(ctx).get(deviceId)
       if (!row?.meshIssued?.includes(rec.id)) return c.json({ error: 'No such device' }, 404) // a peer revokes only what it holds a token for
       if (row.revokedAt) return c.json({ ok: true })
-      notifyRevoked(ctx, revokeTree(ctx, deviceId, by).revoked, rec.id)
+      endRest(ctx, revokeTree(ctx, deviceId, by).revoked, by, { peer: rec.id, row: deviceId })
     } else if (server === rec.id) {
-      for (const r of rows(ctx).list().filter((x) => !x.revokedAt && x.meshOrigin?.server === rec.id && x.meshOrigin.deviceId === deviceId)) notifyRevoked(ctx, revokeTree(ctx, r.id, by).revoked, rec.id)
+      for (const r of rows(ctx).list().filter((x) => !x.revokedAt && x.meshOrigin?.server === rec.id && x.meshOrigin.deviceId === deviceId)) notifyRevoked(ctx, revokeTree(ctx, r.id, by, false, { notHere: true }).revoked, { peer: rec.id, row: r.id })
     } else return c.json({ error: 'No such server' }, 404)
     return c.json({ ok: true })
   })
@@ -342,6 +359,7 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
     const a = asPeer(ctx, c)
     if (!a) return c.json(FORBID, 403)
     const b = helloBody.parse(await c.req.json())
+    if (ended(ctx, a.via)) return c.json(FORBID, 403)
     if (b.server.id === selfRow(ctx).serverId) throw new HttpError(400, 'That is this server')
     const urls = dedupe([...b.urls.map(validUrl), ...advertised(b.server)].filter((u): u is string => !!u))
     if (!urls.length) throw new HttpError(400, 'No usable address')
@@ -392,6 +410,7 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
     if (peer.id === self.id) return fail(theirToken, 400, 'That address is this server')
     // 3. our side of the link: a mesh-scoped owner row whose token goes to the peer
     const now = Date.now(), ourToken = crypto.randomBytes(32).toString('hex'), via = (principalOf(c) as { via?: string }).via
+    if (ended(ctx, via)) return fail(theirToken, 400, 'This computer was removed here')
     const linkRowId = uid(), platform = peer.platform && PLATFORMS.includes(peer.platform) ? peer.platform : 'linux'
     rows(ctx).put({ id: linkRowId, label: peer.name, platform, tokenHash: sha(ourToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, grant: 'owner', scope: 'mesh', ...(via ? { parentDeviceId: via } : {}) })
     const hr = await call('POST', '/api/mesh/hello', theirToken, { server: self, urls: dedupe([...(reverse ? [reverse] : []), ...self.addresses.map((x) => x.url)]), token: ourToken, expiresAt: now + TOKEN_TTL_MS }).catch(() => undefined)
@@ -402,7 +421,7 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
     }
     // 4. relinking replaces the old link (and what it issued)
     const old = peers(ctx).get(peer.id)
-    if (old && rows(ctx).get(old.linkRowId)?.revokedAt === undefined) revokeTree(ctx, old.linkRowId, 'owner')
+    if (old && rows(ctx).get(old.linkRowId)?.revokedAt === undefined) unlink(ctx, old.linkRowId)
     const rec: PeerRec = { id: peer.id, name: peer.name, ...(peer.platform ? { platform: peer.platform } : {}), urls: dedupe([url, ...advertised(peer)]), tokenSealed: seal(ctx.cfg.dataRoot, theirToken), linkRowId, main: !!peer.main, lastSeen: now }
     peers(ctx).put(rec)
     ctx.audit.log('mesh_linked', undefined, { peer: peer.id, name: peer.name, linkRowId })
@@ -414,8 +433,8 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
     const rec = peers(ctx).get(c.req.param('id'))
     if (!rec) throw new HttpError(404, 'No such linked server')
     // Revoking our link row cascades to every client token it issued; notifyRevoked drops the record and releases our token on the far side.
-    notifyRevoked(ctx, revokeTree(ctx, rec.linkRowId, 'owner').revoked)
-    for (const e of outbox(ctx).list().filter((x) => x.peer === rec.id)) outbox(ctx).del(e.id)
+    notifyRevoked(ctx, unlink(ctx, rec.linkRowId))
+    for (const e of outbox(ctx).list().filter((x) => x.peer === rec.id && !x.release)) outbox(ctx).del(e.id)
     ctx.audit.log('mesh_unlinked', undefined, { peer: rec.id, name: rec.name })
     await meshIdle(ctx)
     return c.json({ ok: true })

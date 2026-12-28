@@ -20,6 +20,16 @@ export type HeldMsg = { text: string; from: 'owner' | 'bot' | 'system' | 'termin
 /** Every session event: (sessionId, event). Read by the recovery plugin. */
 export const codeBus = new EventEmitter().setMaxListeners(0)
 export const sessions = (ctx: Ctx) => ctx.store<Rec>('claude_code_sessions')
+/** Ids of sessions deleted here, newest 1000: with a linked computer off, an unknown id may be a session of its own, but these are known to be gone. */
+const deleted = (ctx: Ctx) => ctx.store<{ id: string; at: number }>('claude_code_deleted')
+export const wasDeleted = (ctx: Ctx, id: string): boolean => !!deleted(ctx).get(id)
+/** It is on some computer after all (moved here again, or a linked one lists it). `seenAt`: when that was asked, so a list older than the delete does not count. */
+export const forgetDeleted = (ctx: Ctx, id: string, seenAt = Infinity): void => { const d = deleted(ctx).get(id); if (d && d.at < seenAt) deleted(ctx).del(id) }
+export function noteDeleted(ctx: Ctx, id: string, at = Date.now()): void {
+  deleted(ctx).put({ id, at })
+  const all = deleted(ctx).list()
+  if (all.length > 1000) for (const x of all.sort((a, b) => a.at - b.at).slice(0, all.length - 1000)) deleted(ctx).del(x.id)
+}
 export const merges = (ctx: Ctx) => ctx.store<CodeMergeJob>('claude_code_merges')
 const configs = (ctx: Ctx) => ctx.store<CodeConfig & { id: string }>('claude_code_config')
 /** Missing origin on an old record is 'agent'. 'user' is only an explicit hand-open. */

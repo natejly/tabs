@@ -8,10 +8,9 @@ import { test } from 'node:test'
 const dir = fileURLToPath(new URL('.', import.meta.url))
 const src = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8')
 
-test('sec-5-02: the join dialog never pre-ticks "run commands and access files", whatever the host name', () => {
+test('sec-5-02: the join dialog ticks "run commands and access files" only for servers that may do that already, never by host name', () => {
   const s = src('pairing.ts')
-  assert.match(s, /checkboxChecked: false/)
-  assert.ok(!/checkboxChecked: nodes/.test(s), 'the tick is not computed from the addresses')
+  assert.deepEqual(s.match(/checkboxChecked: .*? \}\)/g), ['checkboxChecked: nodes.every((_, i) => now[i]) })'], 'the tick is what the owner allowed before (joinAgain.test.ts), not computed from the addresses')
   assert.ok(!/endsWith\('\.ts\.net'\)/.test(s), 'a .ts.net name proves nothing: anyone can publish a Funnel host under it')
 })
 

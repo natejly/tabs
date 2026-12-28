@@ -23,12 +23,13 @@ export function switchBackend(id: string): { ok: boolean; error?: string } {
   return { ok: true }
 }
 
-/** Removes a remote backend. Removing the active one makes local active, so the app relaunches onto it. */
-export function removeBackendAndSwitch(id: string): { ok: boolean; error?: string } {
+/** Removes a remote backend. Removing the active one makes local active, so the app relaunches onto it, once `last` is done (8 s at most). */
+export async function removeBackendAndSwitch(id: string, last: () => Promise<unknown>): Promise<{ ok: boolean; error?: string }> {
   const wasActive = getBackendState().activeId === id
   if (!removeBackend(id)) return { ok: false, error: 'That backend cannot be removed.' }
+  if (!wasActive) void syncDaemonServers().catch(() => {}) // the daemon leaves that server
+  await Promise.race([last().catch(() => {}), new Promise((r) => setTimeout(r, 8000))])
   if (wasActive) relaunchInto('home')
-  else void syncDaemonServers().catch(() => {}) // the daemon leaves that server
   return { ok: true }
 }
 

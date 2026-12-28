@@ -41,10 +41,19 @@ test('unserve: timeout kills and throws', async () => {
   assert.ok(state.killed)
 })
 
-test('unserve runs serve --https=443 off', async () => {
-  const { deps, calls, asked } = fake({ served: false, err: WARN, code: 0 })
-  const st = await unserve('4000', deps)
-  assert.deepEqual(calls[0], ['serve', '--https=443', 'off'])
-  assert.equal(st.serveUrl, undefined)
-  assert.deepEqual(asked, ['/bin/tailscale', '/bin/tailscale'], 'the status comes from the same CLI, not from whatever this computer has installed')
+const PORTS = JSON.stringify({ TCP: { 443: { HTTPS: true }, 8443: { HTTPS: true } }, Web: { 'mac.tail.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:3000' } } }, 'mac.tail.ts.net:8443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4000' } } } } })
+test('unserve turns off the port this server is on, not another app\'s 443', async () => {
+  for (const [before, port] of [[ON, 443], [PORTS, 8443]] as const) {
+    const { deps, calls } = fake({ served: true, err: WARN, code: 0 })
+    const st = await unserve('4000', { ...deps, run: async (_c, args) => (args[0] === 'status' ? ST : calls.length ? '{}' : before) })
+    assert.deepEqual(calls, [['serve', `--https=${port}`, '--set-path=/', 'off']], 'only its own path: another app may be beside it on that port')
+    assert.equal(st.serveUrl, undefined)
+  }
+})
+test('unserve: still published afterwards is a failure whatever the exit code, and nothing runs when this server is not published', async () => {
+  await assert.rejects(unserve('4000', fake({ served: true, code: 0 }).deps), /tailscale serve/)
+  const off = fake({ served: false, code: 0 })
+  await unserve('4000', off.deps)
+  assert.deepEqual(off.calls, [])
+  assert.ok(off.asked.length && off.asked.every((c) => c === '/bin/tailscale'), 'the status comes from the same CLI, not from whatever this computer has installed')
 })

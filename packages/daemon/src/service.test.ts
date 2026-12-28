@@ -43,6 +43,7 @@ test('systemd unit: restart on failure, quoted ExecStart, after the network', ()
   const u = systemdUnit(s)
   assert.match(u, /^ExecStart="\/opt\/node 22\/bin\/node" --import file:\/\/\/x\/tsx\/dist\/loader\.mjs \/x\/packages\/daemon\/src\/main\.ts$/m)
   assert.match(u, /^Restart=on-failure$/m)
+  assert.match(u, /^\[Service\]\n(?:.+\n)*KillMode=process$/m) // a restart leaves the coding sessions' supervisors alone
   assert.match(u, /^After=network-online\.target$/m)
   assert.equal(unitName(s), 'boathouse-daemon.service')
   assert.equal(unitName({ ...s, label: 'com.boathouse.daemon.abc' }), 'boathouse-daemon-abc.service')
@@ -68,6 +69,9 @@ test('install/uninstall: writes the file, (re)loads it through launchctl or syst
   assert.equal(lin.ok, true)
   assert.deepEqual(calls.slice(0, 3), ['systemctl --user daemon-reload', 'systemctl --user enable boathouse-daemon-t.service', 'systemctl --user restart boathouse-daemon-t.service'])
   assert.ok(!lin.message.includes('enable-linger'))
+  writeFileSync(lin.file!, readFileSync(lin.file!, 'utf8').replace('KillMode=process\n', '')) // from an older version: `start`, `restart` and `update` go through here
+  installService(s, run, 'linux', h)
+  assert.match(readFileSync(lin.file!, 'utf8'), /^KillMode=process$/m)
   const failing: Run = (c) => { if (c === 'systemctl') throw Object.assign(new Error('x'), { stderr: 'Failed to connect to bus' }); return '' }
   assert.match(installService(s, failing, 'linux', h).message, /Failed to connect to bus/)
   assert.equal(installService(s, run, 'win32', h).ok, false)
@@ -81,4 +85,22 @@ test('install/uninstall: writes the file, (re)loads it through launchctl or syst
   assert.equal(readFileSync(lin.file!, 'utf8'), '[Service]\nExecStart=/their/own\n')
   assert.equal(uninstallService(s, run, 'linux', h).ok, false)
   assert.ok(existsSync(lin.file!) && calls.length === 0)
+})
+
+test('the service file carries the server address the owner set, kept by a later install from a shell without it; never the PORT of some project shell', () => {
+  const h = realpathSync(mkdtempSync(join(tmpdir(), 'gb-svcenv-')))
+  const run: Run = () => ''
+  const spec = (env: NodeJS.ProcessEnv) => serviceSpec(join(h, 'data'), { HOME: h, ...env }, cmd)
+  for (const platform of ['linux', 'darwin'] as const) {
+    const file = serviceFile(spec({}), platform, h)!
+    const has = (k: string, v: string) => readFileSync(file, 'utf8').includes(platform === 'linux' ? `Environment=${k}=${v}\n` : `<key>${k}</key><string>${v}</string>`)
+    installService(spec({ TABS_SERVER_URL: 'http://100.64.0.3:4100' }), run, platform, h)
+    assert.ok(has('TABS_SERVER_URL', 'http://100.64.0.3:4100') && has('TABS_DATA_ROOT', join(h, 'data')), platform)
+    installService(spec({ PORT: '3000' }), run, platform, h) // `tabs-daemon restart` in a project that exports its own PORT
+    assert.ok(has('TABS_SERVER_URL', 'http://100.64.0.3:4100') && !readFileSync(file, 'utf8').includes('PORT'), platform)
+    installService(spec({}), run, platform, h)
+    assert.ok(!readFileSync(file, 'utf8').includes('PORT'), platform)
+    installService(spec({ TABS_SERVER_URL: 'http://100.64.0.3:4200' }), run, platform, h)
+    assert.ok(has('TABS_SERVER_URL', 'http://100.64.0.3:4200'), platform)
+  }
 })

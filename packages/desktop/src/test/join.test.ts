@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Backend } from '@tabs/protocol'
-import { encodeJoin, mintJoinBundle, parseJoin } from '../main/join'
+import { encodeJoin, mintJoinBundle, parseJoin, phoneThatPaired, type PhoneWatch } from '../main/join'
 
 const be = (id: string, name: string, url: string, kind: 'local' | 'remote' = 'remote'): Backend => ({ id, name, url, token: kind === 'local' ? '' : `tok-${id}`, kind, pairedAt: 0, lastUsedAt: 0 })
 const nodes4 = [
@@ -64,4 +64,47 @@ test('mintJoinBundle: a local server with no tailnet bind is skipped, and an emp
   const fake = (async (url: string) => (url.endsWith('/api/bind') ? Response.json({ hosts: ['127.0.0.1'] }) : Response.json({}))) as unknown as typeof fetch
   const r = await mintJoinBundle({ backends: [be('local', 'My Mac', 'http://localhost:4000', 'local')], localUrl: 'http://localhost:4000', localToken: () => 't', fetch: fake })
   assert.equal(r.link, ''); assert.equal(r.skipped[0]!.reason, 'Only reachable on this computer')
+})
+
+test('mintJoinBundle: a server published over https is offered at that address when its own listener is off, and the listener wins when both are on', async () => {
+  const run = (hosts: string[], tailnetIp?: string, serveUrl: () => Promise<string | undefined> = async () => 'https://mac.tail1234.ts.net') => mintJoinBundle({
+    backends: [be('local', 'My Mac', 'http://localhost:4000', 'local')], localUrl: 'http://localhost:4000', localToken: () => 't', serveUrl,
+    fetch: (async (url: string, init?: RequestInit) => (url.endsWith('/api/bind') ? Response.json({ hosts, tailnetIp }) : Response.json({ code: '12345678', url: JSON.parse(String(init!.body)).url, expiresAt: 5000 }))) as unknown as typeof fetch,
+  })
+  assert.deepEqual((await run(['127.0.0.1'])).included, [{ name: 'My Mac', url: 'https://mac.tail1234.ts.net' }])
+  assert.deepEqual((await run(['127.0.0.1', '100.99.2.10'], '100.99.2.10')).included, [{ name: 'My Mac', url: 'http://100.99.2.10:4000' }])
+  for (const none of [async () => undefined, async () => { throw new Error('no tailscale') }]) assert.equal((await run(['127.0.0.1'], undefined, none)).skipped[0]!.reason, 'Only reachable on this computer') // never a loopback address in a QR code
+})
+
+test('the phone that paired is found on any server in the code, and one that slipped in before a new code is still told, until the next is added', async () => {
+  const S = { local: 'http://localhost:4000', studio: 'http://100.99.2.50:4000', limited: 'http://100.99.2.52:4000' }
+  const phones: Record<string, { id: string; kind: string; label: string }[]> = { [S.local]: [{ id: 'old', kind: 'phone', label: 'Old' }], [S.studio]: [{ id: 'mac', kind: 'computer', label: 'Mac' }] }
+  let down = false
+  const f = (async (url: string) => {
+    const base = Object.values(S).find((b) => url.startsWith(b))!
+    if (url.endsWith('/api/bind')) return Response.json({ hosts: ['127.0.0.1'] }) // this computer's own server is not open to phones: only studio is in the code
+    if (base === S.limited) return new Response('{}', { status: 403 })
+    if (url.endsWith('/api/devices')) return down ? new Response('{}', { status: 500 }) : Response.json(phones[base])
+    return Response.json({ code: '12345678', expiresAt: 5000 })
+  }) as unknown as typeof fetch
+  const watch: PhoneWatch = { servers: new Map(), told: null }
+  const mint = () => mintJoinBundle({ backends: [be('local', 'Mac', S.local, 'local'), be('a', 'studio', S.studio), be('b', 'limited', S.limited)], localUrl: S.local, localToken: () => 't', fetch: f, watch })
+  const first = await mint()
+  assert.deepEqual([first.included.map((x) => x.name), first.watched], [['studio'], true])
+  assert.equal(await phoneThatPaired(watch, f), null)
+  phones[S.studio]!.push({ id: 'box', kind: 'computer', label: 'Box' })
+  assert.equal(await phoneThatPaired(watch, f), null, 'a computer pairing meanwhile is not the phone')
+  phones[S.studio]!.push({ id: 'p1', kind: 'phone', label: 'iPhone' })
+  await mint() // "New code" pressed before anyone looked
+  const [poll, press] = await Promise.all([phoneThatPaired(watch, f), phoneThatPaired(watch, f)]) // a poll under way as the button is pressed
+  assert.deepEqual([poll, press, await phoneThatPaired(watch, f)], ['iPhone', 'iPhone', 'iPhone']) // an answer the dialog dropped is not lost
+  const next = () => { watch.servers = new Map(); watch.told = null; return mint() } // "Add another phone"
+  await next()
+  assert.equal(await phoneThatPaired(watch, f), null)
+  phones[S.studio]!.push({ id: 'p2', kind: 'phone', label: 'iPad' })
+  const late = phoneThatPaired(watch, f) // still asking as the next one is started
+  await next()
+  assert.deepEqual([await late, await phoneThatPaired(watch, f)], [null, null])
+  watch.servers = new Map(); down = true
+  assert.equal((await mint()).watched, false, 'its list could not be read: nothing can be said about a phone')
 })

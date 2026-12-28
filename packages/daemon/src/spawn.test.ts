@@ -290,7 +290,7 @@ function supervised(root: string, over: Partial<SupervisorHost> = {}) {
   const frames: ResponseFrame[] = [], launched: string[] = []
   const reg = createSpawnRegistry(root, { bootId: 'b1' }), host = createSupervisorHost(root, reg)
   const launch: SupervisorHost['launch'] = (id, srv, spec) => { launched.push(id); return (over.launch ?? host.launch)(id, srv, spec) }
-  const ex = createExecutor({ getSettings: () => base, send: (f) => frames.push(f), undoRoot: join(root, 'undo'), serverKey: 's1', supervisor: { ...host, ...over, launch } })
+  const ex = createExecutor({ getSettings: () => base, send: (f) => frames.push(f), undoRoot: join(root, 'undo'), serverUrls: ['http://127.0.0.1:4000'], supervisor: { ...host, ...over, launch } })
   const run = (requestId: string) => ex.handle({ type: 'spawn', requestId, command: process.execPath, args: ['-e', 'console.log("ran")'], cwd, env: { PATH: process.env.PATH! }, replay: true, authorizedBy: 'standing' } as RequestFrame)
   return { frames, launched, run, out: () => frames.flatMap((f) => (f.type === 'client' && f.stream === 'stdout' ? [f.chunk] : [])).join('') }
 }
@@ -317,7 +317,7 @@ for (const [what, bytes, under] of [['the longest path a socket can have: under 
 test('supervisor: one that comes up after the start was given up runs nothing', { skip: !supervisionAvailable() }, async (t) => {
   const root = rootFor(t, SOCK_MAX), node = join(root, 'slow-node'), ran = join(root, 'ran')
   writeFileSync(node, `#!/bin/sh\nsleep 0.6\nexec '${process.execPath}' "$@"\n`, { mode: 0o755 })
-  const host = createSupervisorHost(root, createSpawnRegistry(root, { bootId: 'b1' }), undefined, { node, upMs: 200 })
+  const host = createSupervisorHost(root, createSpawnRegistry(root, { bootId: 'b1' }), undefined, undefined, { node, upMs: 200 })
   await assert.rejects(host.launch(ID, 's1', { command: '/bin/sh', args: ['-c', `echo x > '${ran}'`], cwd, env: { PATH: process.env.PATH! } }), /did not start/)
   assert.deepEqual(readdirSync(join(root, 'sup')), []) // the config holds the session's variables
   await new Promise((r) => setTimeout(r, 1500))
@@ -326,7 +326,7 @@ test('supervisor: one that comes up after the start was given up runs nothing', 
 
 test('supervisor: one that runs but cannot be reached ends its process when the start is given up', { skip: !supervisionAvailable() }, async (t) => {
   const root = rootFor(t, SOCK_MAX + 20), note = join(root, 'pid') // no socket can be there
-  const host = createSupervisorHost(root, createSpawnRegistry(root, { bootId: 'b1' }), undefined, { upMs: 1500 })
+  const host = createSupervisorHost(root, createSpawnRegistry(root, { bootId: 'b1' }), undefined, undefined, { upMs: 1500 })
   await assert.rejects(host.launch(ID, 's1', { command: '/bin/sh', args: ['-c', `echo $$ > '${note}'; exec sleep 60`], cwd, env: { PATH: process.env.PATH! } }), /did not start/)
   if (!existsSync(note)) return // it ended before its process had begun
   const pid = Number(readFileSync(note, 'utf8')), end = Date.now() + 5000

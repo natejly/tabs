@@ -31,7 +31,7 @@ const COMPUTERS = [
 ]
 const SERVING = { state: 'on', ip: '100.64.0.1', address: 'http://100.64.0.1:4000', reachable: true }
 
-test('Serving lists the computers: one that opted in pairs right there, another asks for its code', async ({ page, env }, info) => {
+test('Serving lists the computers: one that is open to others pairs right there, another asks for its code', async ({ page, env }, info) => {
   await fake(env.app, 'desktop:tailnetComputers', COMPUTERS)
   await fake(env.app, 'desktop:pairWithHome', RESULT)
   await fake(env.app, 'desktop:localServing', { ...SERVING, autoPair: true })
@@ -67,17 +67,18 @@ test('a refused pairing says why, and saying no to the confirmation is not an er
   await expect(sec.getByRole('alert')).toHaveCount(0)
 })
 
-test('the Serving switch turns pairing without a code on, and says what to do next', async ({ page, env }, info) => {
+test('the Serving switch turns pairing by itself on, and says what that does', async ({ page, env }, info) => {
   await fake(env.app, 'desktop:tailnetComputers', [])
   await fake(env.app, 'desktop:localServing', { ...SERVING, autoPair: false })
   await fake(env.app, 'desktop:localAutoPair', { ...SERVING, autoPair: true })
   await openSettingsPage(page, 'backends')
-  const sw = page.getByRole('switch', { name: 'Pair my Tailscale computers without a code' })
+  const sw = page.getByRole('switch', { name: 'Pair my computers automatically' })
   await expect(sw).not.toBeChecked()
+  await fake(env.app, 'desktop:localServing', { ...SERVING, autoPair: true }) // the page asks again after a change
   await sw.click()
   await expect(sw).toBeChecked()
   expect(await calls(env.app, 'desktop:localAutoPair')).toEqual([true])
-  await expect(page.getByText(/press Pair next to this one/)).toBeVisible()
+  await expect(page.getByText(/Your computers on the same Tailscale account pair by themselves/)).toBeVisible()
   await page.screenshot({ path: info.outputPath('serving.png') })
 })
 
