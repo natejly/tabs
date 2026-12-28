@@ -9,6 +9,7 @@ import { swr, type Swr } from '../../swr.js'
 import { forgetProbes } from './caps.js'
 import { onEngineChange } from './clistate.js'
 import { registeredEngines } from './engines.js'
+import { defaultModel, withDefault } from './defaultmodel.js'
 import { engineView, engineViews, isShortList, ownerEnv, TOO_SLOW, type EngineView } from './ownerstart.js'
 import { isServerMachine } from './machines.js'
 import { peerForMachine, relayJson } from './peers.js'
@@ -65,11 +66,20 @@ export function checkStartEngines(ctx: Ctx, force = false): void {
 /** Something that changes the answer happened: serve the old list as stale and refresh now. */
 export function invalidateStartEngines(ctx: Ctx): void { entries.get(ctx)?.cache.invalidate() }
 
+/** A start on Default runs what the owner set before Claude Code's own default, so its row names that one, and a project that runs another is listed with it. Read at each ask: it can change without the list changing. */
+function asSet(ctx: Ctx, e: EngineView): EngineView {
+  if (e.id !== 'claude-code') return e
+  const agentId = ctx.agents.list().find((a) => a.isMain)?.id // the Bot that hosts the owner's sessions
+  const models = withDefault(e.models, defaultModel(ctx, { agentId })), all = models.find((m) => m.id === 'default')?.resolved
+  const runs = config(ctx).repos.filter((r) => !r.machineId).flatMap((r) => { const m = withDefault(e.models, defaultModel(ctx, { agentId, repoId: r.id, cwd: r.path })).find((x) => x.id === 'default')?.resolved; return m && m !== all ? [[r.path, m] as const] : [] })
+  return { ...e, models, ...(runs.length ? { defaultIn: Object.fromEntries(runs) } : {}) }
+}
+
 export async function startEngines(ctx: Ctx): Promise<StartEnginesRes> {
   const e = entry(ctx)
   checkStartEngines(ctx)
   const r = await e.cache.get()
-  return { engines: r.value, at: r.at, stale: r.stale }
+  return { engines: r.value.map((v) => asSet(ctx, v)), at: r.at, stale: r.stale }
 }
 
 /** Boot and a timer: warm the cache, keep it fresh, and listen for the events above. Returns the stop function. */
