@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useAppOptional } from '../context'
 import { ModelPicker, type ModelPickerOption } from './ModelPicker'
 import { t } from '../../../shared/i18n'
-import { listedName } from '../lib/modelDisplay'
+import { listedName, namesOf } from '../lib/modelDisplay'
 
 /** The server's name, set once the app learns it (context.tsx). */
 const host = { name: 'the server' }
@@ -30,32 +30,38 @@ export function routeOf(o: ModelPickerOption): string {
 }
 
 /** One row per model. A model on both the plan and a key is listed once, under the plan. */
+/** Every model's name, by id, the same in lists, buttons and reports. Same names are told apart within a provider (another provider's row says whose it is). */
+const named = new WeakMap<ProviderInfo[], Map<string, string>>()
+function listNames(list: ProviderInfo[]): Map<string, string> {
+  let all = named.get(list)
+  if (!all) named.set(list, all = new Map(list.flatMap((p) => [...namesOf([...p.models, ...(p.unavailable ?? [])], (m) => listedName(m.id, m.label))]).reverse())) // reversed: the first provider that lists an id names it
+  return all
+}
+
 export function groupModels(list: ProviderInfo[], price = false): { label: string; options: ModelPickerOption[] }[] {
   const buckets: Record<Pay, ModelPickerOption[]> = { plan: [], claude: [], cursor: [], grok: [], key: [], local: [] }
   const seen = new Set<string>()
-  const take = (p: ProviderInfo, id: string, raw: string, group: Pay, priceText?: string) => {
+  const names = listNames(list)
+  const take = (id: string, group: Pay, priceText?: string) => {
     if (!id || seen.has(id)) return
     seen.add(id)
-    const nice = listedName(id, raw), label = nice !== raw && p.models.some((m) => m.id !== id && listedName(m.id, m.label) === nice) ? raw : nice // two of one provider that read the same keep their ids
+    const label = names.get(id)!
     buckets[group].push({ id, label: price && priceText ? `${label} · ${priceText}` : label, tag: PAY[group].tag })
   }
-  for (const p of list) for (const m of p.models) if (m.pays === 'plan') take(p, m.id, m.label, p.id === 'claude-cli' ? 'claude' : 'plan', m.price)
+  for (const p of list) for (const m of p.models) if (m.pays === 'plan') take(m.id, p.id === 'claude-cli' ? 'claude' : 'plan', m.price)
   for (const p of list) {
     if (p.id !== 'local' && !p.connected && !p.custom) continue // a custom provider's hand-added models stay pickable when its list cannot be read
     if (p.id === 'local' && !p.connected) continue
     for (const m of p.models) {
       if (m.pays === 'plan') continue
-      take(p, m.id, m.label, p.id === 'cursor' ? 'cursor' : p.id === 'grok' ? 'grok' : p.id === 'local' || m.pays === 'local' ? 'local' : 'key', m.price)
+      take(m.id, p.id === 'cursor' ? 'cursor' : p.id === 'grok' ? 'grok' : p.id === 'local' || m.pays === 'local' ? 'local' : 'key', m.price)
     }
   }
   return (['plan', 'claude', 'cursor', 'grok', 'key', 'local'] as const).filter((g) => buckets[g].length).map((g) => ({ label: PAY[g].label, options: buckets[g] }))
 }
 
 /** Friendly name for a stored id, including models the owner cannot use right now (for "(not connected)"). */
-export const modelName = (list: ProviderInfo[]) => (id: string): string | undefined => {
-  const m = list.flatMap((p) => [...p.models, ...(p.unavailable ?? [])]).find((x) => x.id === id)
-  return m && listedName(m.id, m.label)
-}
+export const modelName = (list: ProviderInfo[]) => (id: string): string | undefined => listNames(list).get(id)
 
 /** Plain names for the compact picker. Prices only when Dev mode asks for them. */
 export function modelOptions(list: ProviderInfo[], price = false): ModelPickerOption[] {
@@ -85,7 +91,7 @@ export function modelLine(list: ProviderInfo[] | null, value: string): string {
   const full = value.includes(':') ? value : `anthropic:${value}`
   for (const p of list ?? []) {
     const m = p.models.find((x) => x.id === full)
-    if (m) return `${listedName(m.id, m.label)} · ${p.name}`
+    if (m) return `${listNames(list!).get(m.id)!} · ${p.name}`
   }
   return full.slice(full.indexOf(':') + 1)
 }

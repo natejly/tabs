@@ -48,7 +48,8 @@ const FIXED: Route[] = [
 ]
 interface Row { id: string; label: string; route: string; /** A Claude model with a newer one of its family in the list. */ older?: boolean }
 /** Provider is named on the rail, so rows drop a leading "Claude " (search still matches the full label). */
-const short = (r: Row) => r.label.replace(/^Claude\s+/i, '')
+const brandless = (label: string) => label.replace(/^Claude\s+/i, '')
+const short = (r: Row) => brandless(r.label)
 const full = (id: string) => (id && !id.includes(':') ? `anthropic:${id}` : id)
 
 /** Which route a row from groupModels belongs to; availability itself stays groupModels' job. */
@@ -220,9 +221,8 @@ export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string
   }, [])
   const pickRoute = (k: string) => { setRoute(k); setQ(''); setActive(0) }
 
-  const name = dead
-    ? modelDisplay(prefs?.model ?? '')
-    : modelDisplay(current, curRow ? curRow.label : list ? modelName(list)(current) : undefined)
+  const said = curRow?.label ?? (list ? modelName(list)(current) : undefined)
+  const name = dead ? modelDisplay(prefs?.model ?? '') : said ? brandless(said) : modelDisplay(current) // the row's own words, so the button and the list never disagree
   const tipText = `${dead ? 'Unavailable: ' : ''}${cur?.title ?? 'Model'} · ${name}${hasEffort && !dead ? ` · ${lvl.label}` : ''}${picked ? ' · this chat' : ''}`
   const sub = shown?.pays
   const fullLabel = (r: Row) => r.label
@@ -264,13 +264,14 @@ export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string
                   {s.title && (s.fold
                     ? <button type="button" className="mp-sec-head fold" aria-expanded={olderOpen} onClick={() => setOlderOpen((o) => !o)}><Icon name="chevron" size={12} />{s.title}</button>
                     : <div className="mp-sec-head">{s.title}</div>)}
-                  {s.rows.map((r) => { i++; const k = i; const fav = favs.includes(r.id); const chips = caps[r.id] ? capChips(caps[r.id]!, devMode) : []; const size = chips.find((c) => c.key === 'window'); const notes = chips.filter((c) => c !== size && (devMode || c.state !== 'yes')); return (
-                    <div key={`${s.key}:${r.id}`} id={`${uid}-o${k}`} role="option" aria-selected={r.id === current} aria-label={`${fullLabel(r)}${fav ? ', favorite' : ''}`} aria-keyshortcuts="Shift+Enter" title={fullLabel(r)} className={`mp-opt${k === active ? ' act' : ''}`} onClick={() => pick(r.id)} onPointerMove={() => setActive(k)}>
+                  {s.rows.map((r) => { i++; const k = i; const fav = favs.includes(r.id); const chips = caps[r.id] ? capChips(caps[r.id]!, devMode) : []; const size = chips.find((c) => c.key === 'window'); const notes = chips.filter((c) => c !== size && (devMode || c.state !== 'yes'))
+                    const via = needle || s.rows.some((o) => o.route !== r.route && short(o) === short(r)) ? routes.find((x) => x.key === r.route)?.tip : undefined // Favorites mixes providers: whose it is, when the names do not say
+                    return (
+                    <div key={`${s.key}:${r.id}`} id={`${uid}-o${k}`} role="option" aria-selected={r.id === current} aria-label={`${fullLabel(r)}${via ? `, ${via}` : ''}${fav ? ', favorite' : ''}`} aria-keyshortcuts="Shift+Enter" title={[fullLabel(r), via, size?.tip].filter(Boolean).join(' · ')} className={`mp-opt${k === active ? ' act' : ''}`} onClick={() => pick(r.id)} onPointerMove={() => setActive(k)}>
                       <span className={`mp-radio${r.id === current ? ' on' : ''}`} aria-hidden="true">{r.id === current && <Icon name="check" size={12} />}</span>
-                      <span className="mp-opt-text"><span className="mp-opt-name">{short(r)}</span>{notes.length > 0 && <span className="mp-chips">{notes.map((c) => <span key={c.key} className={`mp-chip ${c.state}`} title={c.tip}>{c.text}</span>)}</span>}</span>
+                      <span className="mp-opt-text"><span className="mp-opt-name">{short(r)}</span>{via && <span className="mp-via">{via}</span>}{notes.length > 0 && <span className="mp-chips">{notes.map((c) => <span key={c.key} className={`mp-chip ${c.state}`} title={c.tip}>{c.text}</span>)}</span>}</span>
                       {r.id === defaultId && <span className="mp-def">{t('Default')}</span>}
                       {size && <span className="mp-size tnum">{size.text}</span>}
-                      {needle && <span className="mp-via">{routes.find((x) => x.key === r.route)?.tip}</span>}
                       <button type="button" className={`mp-star${fav ? ' on' : ''}`} aria-label={`${fav ? 'Remove from' : 'Add to'} favorites: ${short(r)}`} aria-hidden="true" tabIndex={-1} onClick={(e) => { e.stopPropagation(); toggleFav(r.id) }}><Star on={fav} /></button>
                     </div>
                   ) })}

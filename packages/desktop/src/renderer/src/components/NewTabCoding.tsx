@@ -38,7 +38,7 @@ import { linkRepo, linkText, takeStartLink, type StartLink } from '../lib/startL
 import type { OpenItem } from '../lib/stage'
 import { t } from '../../../shared/i18n'
 import '../plugins/claude-code/tab/tab.css'
-import { modelName, modelRows, type ModelRow } from '../plugins/claude-code/modelNames'
+import { engineIn, modelName, modelRows, type ModelRow } from '../plugins/claude-code/modelNames'
 import { ProviderLogo } from './ProviderLogo'
 import './modelpicker.css'
 import './newtabcoding.css'
@@ -110,12 +110,11 @@ function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, o
   const every = useMemo(() => modelRows(engines, engine.id), [engines, engine.id])
   const rows = every.filter((m) => !needle || m.name.toLowerCase().includes(needle) || m.id.toLowerCase().includes(needle))
   const more = engines.some((e) => !e.ready)
-  const cur = engine.models.find((m) => m.id === model)
   const toggle = () => { setQ(''); setOpen(!open) }
   const pick = (m: ModelRow) => { onPick(m.engine, m.id); setOpen(false) }
   const isOn = (m: ModelRow) => (m.engine === engine.id && m.id === model) || extras.some((x) => samePick(x, { engine: m.engine as CodeEngineId, model: m.id }))
   const act = (m: ModelRow, also: boolean) => (also ? onExtra(m.engine as CodeEngineId, m.id) : pick(m))
-  const name = modelName(engine, cur, engine.models)
+  const name = modelName(engine, model, engine.models)
   const label = `${name}${effort ? ` · ${cap(effort)}` : ''}${extras.length ? ` and ${extras.length} more` : ''}`
   return (
     <span className="mp">
@@ -300,6 +299,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
     const t = setInterval(() => void codeApi.setupView(setupId).then((v) => { if (v) setSetup(v) }).catch(() => undefined), 500)
     return () => clearInterval(t)
   }, [setupId])
+  const listed = useMemo(() => (engines ?? []).map((e) => engineIn(e, repo?.path)), [engines, repo?.path]) // Default is what this project runs
   const lastModel = engine ? prefs.models?.[engine.id] : undefined
   const [modelTouched, setModelTouched] = useState(false) // a model picked in this box beats the project's default
   const projModel = engine?.id === 'claude-code' && !modelTouched ? repo?.defaults?.model : undefined
@@ -530,7 +530,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
           {engine?.decides
             ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="cshell-txt cshell-perm ncs-decides" data-testid="ncs-decides" aria-label={t('Agent decides what to ask')}><span className="mode-text">{t('Agent decides')}</span></Button></Tip>
             : <ModeChip mode={mode} open={modeOpen} setOpen={setModeOpen} onMode={(m) => void pickMode(m)} />}
-          {engine && <EnginePicker engines={engines} engine={engine} model={model} effort={effort} open={engineOpen} setOpen={setEngineOpen} onPick={(e, m) => { setModelTouched(true); set({ engine: e, engineBot: agent.id, models: { ...prefs.models, [e]: m } }) }} onEffort={(e) => set({ efforts: { ...prefs.efforts, [engine.id]: e as StartEffort } })} onSetup={() => navigate('settings:models')} extras={extras} onExtra={(e, m) => setExtras((x) => toggleExtra(x, { engine: engine.id, model }, { engine: e, model: m }))} />}
+          {engine && <EnginePicker engines={listed} engine={engineIn(engine, repo?.path)} model={model} effort={effort} open={engineOpen} setOpen={setEngineOpen} onPick={(e, m) => { setModelTouched(true); set({ engine: e, engineBot: agent.id, models: { ...prefs.models, [e]: m } }) }} onEffort={(e) => set({ efforts: { ...prefs.efforts, [engine.id]: e as StartEffort } })} onSetup={() => navigate('settings:models')} extras={extras} onExtra={(e, m) => setExtras((x) => toggleExtra(x, { engine: engine.id, model }, { engine: e, model: m }))} />}
         </>}
         send={<>
           {dictOn && <DictateButton target={DICTATE_ID} disabled={busy} />}

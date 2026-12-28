@@ -1,12 +1,15 @@
 // The New tab's cached engine list: served at once, refreshed in the background, invalidated by what changes the answer, never waits on a slow probe once cached.
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
 import { Hono } from 'hono'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { engineChanged } from './clistate.js'
 import { registerEngine, type EngineStatus } from './engines.js'
 import { FakeQuery, Gate, init } from './fakesdk.js'
-import { probeLimit, setClaudeCliState } from './ownerstart.js'
+import { ownerEnv, probeLimit, setClaudeCliState } from './ownerstart.js'
 import { modelsOf } from './caps.js'
 import { config, saveConfig } from './store.js'
 import { checkStartEngines, startEngines, startEnginesRoutes, watchStartEngines } from './startengines.js'
@@ -126,18 +129,33 @@ test('the route is owner only and returns the list with when it was measured', (
   assert.ok(j.engines.length >= 2 && j.at > 0 && typeof j.stale === 'boolean')
 }))
 
-test('Default names the model a start on it runs: what the owner set for coding goes before Claude Code\'s own, and a change shows at the next ask', () => world(async (ctx) => {
-  const def = async () => (await startEngines(ctx)).engines.find((e) => e.id === 'claude-code')!.models.find((m) => m.id === 'default')?.resolved
-  const own = await def()
-  const n = S.calls
-  saveConfig(ctx, { ...config(ctx), model: 'sonnet' })
-  assert.equal(await def(), 'sonnet')
-  ctx.agents.update(ctx.agents.ensureMain().id, { codingModel: 'fable' }) // the Bot that hosts the owner's sessions
-  assert.equal(await def(), 'fable')
-  ctx.agents.update(ctx.agents.ensureMain().id, { codingModel: '' })
-  saveConfig(ctx, { ...config(ctx), model: undefined })
-  assert.equal(await def(), own)
-  assert.equal(S.calls, n, 'nothing was probed again')
+test('Default names the model a start on it runs, in the runner\'s order, and a change shows at the next ask', () => world(async (ctx) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-default-')), was = process.env.CLAUDE_CONFIG_DIR, model = process.env.ANTHROPIC_MODEL, fake = ownerEnv.fake, app = path.join(dir, 'app')
+  const put = (at: string, j: unknown) => { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, JSON.stringify(j)) }
+  process.env.CLAUDE_CONFIG_DIR = dir; delete process.env.ANTHROPIC_MODEL; ownerEnv.fake = false
+  try {
+    const claude = async () => (await startEngines(ctx)).engines.find((e) => e.id === 'claude-code')!
+    const def = async () => (await claude()).models.find((m) => m.id === 'default')?.resolved
+    const own = await def(), n = S.calls
+    assert.equal((await claude()).defaultIn, undefined)
+    put(path.join(dir, 'settings.json'), { model: 'haiku' }) // the owner's own Claude Code settings: its list still says the built-in default
+    assert.equal(await def(), 'haiku')
+    saveConfig(ctx, { ...config(ctx), model: 'sonnet', repos: [{ id: 'app', label: 'app', path: app, base: 'main' }, { id: 'far', label: 'far', path: '/far', base: 'main', machineId: 'm2' }] })
+    assert.equal(await def(), 'sonnet')
+    const host = ctx.agents.ensureMain().id // the Bot that hosts the owner's sessions
+    ctx.agents.update(host, { codingModel: 'fable' })
+    assert.equal(await def(), 'fable') // a scratch folder: the Bot's before the Coding settings'
+    assert.deepEqual((await claude()).defaultIn, { [app]: 'sonnet' }) // a project: all projects' default first
+    saveConfig(ctx, { ...config(ctx), repos: config(ctx).repos.map((r) => (r.id === 'app' ? { ...r, defaults: { model: 'claude-opus-5-5' } } : r)) })
+    assert.deepEqual((await claude()).defaultIn, { [app]: 'claude-opus-5-5' })
+    ctx.agents.update(host, { codingModel: '' })
+    saveConfig(ctx, { ...config(ctx), model: undefined, repos: config(ctx).repos.map(({ defaults: _d, ...r }) => r) })
+    put(path.join(app, '.claude', 'settings.json'), { model: 'opus' })
+    assert.deepEqual([await def(), (await claude()).defaultIn], ['haiku', { [app]: 'opus' }]) // the project's own Claude Code settings
+    fs.rmSync(path.join(dir, 'settings.json')); fs.rmSync(app, { recursive: true })
+    assert.deepEqual([await def(), (await claude()).defaultIn], [own, undefined])
+    assert.equal(S.calls, n, 'nothing was probed again')
+  } finally { ownerEnv.fake = fake; if (model !== undefined) process.env.ANTHROPIC_MODEL = model; if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = was; fs.rmSync(dir, { recursive: true, force: true }) }
 }))
 
 test('a row keeps the exact model its short name stands for', () => {
