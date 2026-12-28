@@ -60,7 +60,8 @@ test('first post-rename install: both zips with the same stamp survive', () => {
 })
 
 test('appPids: whole copies of the app only, not its helper processes, another copy, or a command that names it', () => {
-  const bin = '/w/release/Tabs.app/Contents/MacOS/Tabs'
-  const ps = [`  11 ${bin} --user-data-dir=/tmp/x`, `12 ${bin} --type=renderer --lang=en`, `  13 ${bin} -e const fs = require('fs')`, `14 ${bin}`, `15 ${bin}2`, '16 /Applications/Tabs.app/Contents/MacOS/Tabs', `17 grep ${bin}`, ''].join('\n')
-  assert.deepEqual(appPids(ps, bin), [11, 13, 14])
+  const app = '/w/release/Tabs.app/Contents', bin = `${app}/MacOS/Tabs`, helper = `${app}/Frameworks/Tabs Helper.app/Contents/MacOS/Tabs Helper`
+  const ps = [`  11 ${bin} --user-data-dir=/tmp/x`, `12 ${helper} --type=renderer --lang=en`, `  13 ${bin} -e const fs = require('fs')`, `14 ${bin}`, `15 ${bin}2`, '16 /Applications/Tabs.app/Contents/MacOS/Tabs', `17 grep ${bin}`,
+    `18 ${helper} -e const fs = require('fs')`, `19 ${helper} (Renderer) --type=renderer`, `20 ${app}/Frameworks/Electron Framework.framework/Helpers/chrome_crashpad_handler --monitor-self`, ''].join('\n')
+  assert.deepEqual(appPids(ps, [bin, helper]), [11, 13, 14, 18])
 })

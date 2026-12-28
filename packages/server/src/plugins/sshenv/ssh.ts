@@ -49,10 +49,12 @@ export function realRunner(controlDir: string): Runner {
 export const exec = (run: Runner, controlDir: string, t: Target, cmd: string, o: RunOpts = {}): Promise<RunResult> =>
   run([...baseArgs(controlDir, o.batch ?? !o.askpass, true), ...targetArg(t), cmd], o)
 
+const NO_CURL = 'Tabs needs curl to ask you for the password or host key. Install curl and try again.'
+
 /** The first line of ssh's stderr that explains a failure, without the banner noise. */
 export const sshError = (r: RunResult): string => {
-  const line = r.stderr.split('\n').map((l) => l.trim()).filter((l) => l && !/^(Warning: Permanently added|\*\*)/.test(l)).pop()
-  return line ?? `ssh exited ${r.code}`
+  const lines = r.stderr.split('\n').map((l) => l.trim()).filter((l) => l && !/^(Warning: Permanently added|\*\*)/.test(l))
+  return lines.find((l) => l === NO_CURL) ?? lines.pop() ?? `ssh exited ${r.code}` // ssh's own line after it says only that the sign-in failed
 }
 
 /**
@@ -65,11 +67,13 @@ export function writeAskpass(dir: string, port: number): { script: string; envFo
   const secret = randomBytes(24).toString('hex')
   const script = join(dir, 'askpass.sh')
   writeFileSync(script, `#!/bin/sh
-command -v curl >/dev/null || { echo 'Tabs needs curl to ask you for this. Install curl and try again.' >&2; exit 1; }
-answer=$(printf 'header = "x-askpass-secret: %s"\\n' "$BH_ASKPASS_SECRET" | curl -q -fs -m 200 --noproxy '*' -K - \\
+command -v curl >/dev/null || { echo '${NO_CURL}' >&2; exit 1; }
+# exec: ssh ends its helper with a signal, which must reach curl
+exec curl -q -fs -m 200 --noproxy '*' -K - \\
   --data-urlencode "id=$BH_ASKPASS_ID" --data-urlencode "prompt=$1" --data-urlencode "confirm=$SSH_ASKPASS_PROMPT" \\
-  "http://127.0.0.1:$BH_ASKPASS_PORT/api/ssh/askpass") || exit 1
-printf '%s\\n' "$answer"
+  "http://127.0.0.1:$BH_ASKPASS_PORT/api/ssh/askpass" <<END
+header = "x-askpass-secret: $BH_ASKPASS_SECRET"
+END
 `)
   chmodSync(script, 0o700)
   return { script, secret, envFor: (id) => ({ BH_ASKPASS_PORT: String(port), BH_ASKPASS_SECRET: secret, BH_ASKPASS_ID: id }) }

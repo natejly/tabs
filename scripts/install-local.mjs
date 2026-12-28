@@ -125,7 +125,7 @@ try {
   } finally {
     kids.reverse().forEach(killTree)
     await sleep(1000)
-    second = appPids(out('ps', ['-axww', '-o', 'pid=,command=']), bin)
+    second = appPids(out('ps', ['-axww', '-o', 'pid=,command=']), [bin, `${built}/Contents/Frameworks/Tabs Helper.app/Contents/MacOS/Tabs Helper`]) // on a Mac the server and daemon run as the helper
     for (const pid of second) { try { process.kill(pid, 'SIGTERM') } catch { /* it just ended */ } }
     // The app's helper processes can still be writing (a graphics shader cache). A leftover temp folder is no reason to stop an install.
     try { rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch (e) { console.warn(`could not remove ${tmp}: ${e.message}`) }

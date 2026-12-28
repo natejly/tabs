@@ -13,7 +13,7 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import sshenv, { hooks, joinCommand } from './index.js'
 import { discoverHosts, parseKnownHosts, parseSshConfig, validHost } from './hosts.js'
 import { updateRemote, probe, type UpdateStage } from './runtime.js'
-import { Prompts, targetArg, type Runner } from './ssh.js'
+import { Prompts, sshError, targetArg, type Runner } from './ssh.js'
 import { startRelay, tunnelArgs } from './tunnel.js'
 
 test('ssh config: concrete aliases with user, port and HostName; patterns and Match blocks are skipped; Include is followed', () => {
@@ -205,11 +205,15 @@ test('a password ssh asks for: its helper asks this server, the owner answers, s
       assert.deepEqual([p.text, p.kind], [text, kind])
       assert.equal((await own('POST', `/api/ssh/prompts/${p.id}`, { value })).status, 200)
       await done
-      assert.deepEqual(asked.pop(), { code: value === null ? 1 : 0, out: want, err: '' })
+      assert.deepEqual(asked.pop(), { code: value === null ? 22 : 0, out: want, err: '' })
     }
     await ask(q, { BH_ASKPASS_SECRET: 'guess' })
-    assert.deepEqual(asked.pop(), { code: 1, out: '', err: '' })
+    assert.deepEqual(asked.pop(), { code: 22, out: '', err: '' })
     await ask(q, { PATH: join(root, 'nothing') })
-    assert.match(asked.pop()!.err, /needs curl/)
+    assert.match(sshError({ code: 255, stdout: '', stderr: `${asked.pop()!.err}ana@box: Permission denied (password).\n` }), /needs curl/) // ssh's own line comes last
+    const p = spawn(script, [q], { env: { PATH: process.env.PATH!, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }), closed = new Promise((r) => p.on('close', r))
+    await prompt()
+    p.kill() // ssh no longer needs the answer (a security key was touched): nothing may stay and hold its output open
+    await closed
   } finally { over(); hooks.runner = hooks.build = undefined; await new Promise((r) => setTimeout(r, 50)); server.close(); cleanup() }
 })
