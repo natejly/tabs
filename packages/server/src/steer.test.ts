@@ -505,7 +505,7 @@ test('steer: a call that is not a wait keeps the Bot working (no watching line)'
   const plugin = {
     id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: ['acme_busy', 'acme_watch'], outbound: [], defaultEnabled: false,
     tools: [
-      { name: 'acme_busy', description: 'busy', required: [], properties: {}, readOnly: true, summary: () => 'b', run: async () => { while (seen.length < 10) { await new Promise((r) => setTimeout(r, 20)); if (watching) seen.push(look()) } busyOver(); return 'done' } },
+      { name: 'acme_busy', description: 'busy', required: [], properties: {}, readOnly: true, summary: () => 'b', run: async () => { for (let i = 0; i < 500 && seen.length < 10; i++) { await new Promise((r) => setTimeout(r, 20)); if (watching) seen.push(look()) } busyOver(); return 'done' } },
       { name: 'acme_watch', description: 'watches', required: [], properties: {}, readOnly: true, summary: () => 'w', watches: () => 'Watching', run: async () => { watching = true; await over; return 'settled' } },
     ],
   }
@@ -517,7 +517,7 @@ test('steer: a call that is not a wait keeps the Bot working (no watching line)'
     look = () => ctx.agents.get(main.id)!.watching
     await send(ctx, main.id, 'a', 'go')
     await ctx.loop.idle(main.id)
-    assert.deepEqual([...new Set(seen)], [undefined]) // a busy call alongside: still working
+    assert.deepEqual(seen, Array(10).fill(undefined)) // a busy call alongside: still working
   } finally {
     cleanup()
   }
