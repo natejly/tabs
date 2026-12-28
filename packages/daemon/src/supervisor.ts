@@ -147,6 +147,8 @@ export function connectSup(path: string, timeoutMs = 3000): Promise<{ child: Sup
 }
 
 export interface SupervisorHost {
+  /** The system takes a socket at this spawn's path. Not in a data folder with a long path: its spawns run as plain children, which end with the daemon. */
+  fits(id: string): boolean
   /** Start `command` under a new supervisor and connect to it. */
   launch(id: string, srv: string, spec: { command: string; args: string[]; cwd: string; env: Record<string, string> }): Promise<{ child: SupChild; base: number }>
   /** Supervised spawns a previous daemon left for server `srv`: connected again, ids dropped from the registry when their supervisor is gone. */
@@ -155,6 +157,8 @@ export interface SupervisorHost {
   done(id: string): void
 }
 
+/** The longest path a unix socket can have, in bytes. */
+const SOCK_MAX = process.platform === 'darwin' ? 103 : 107
 /** Whether supervisors can run here (not Windows: unix sockets and process groups). */
 export const supervisionAvailable = (env: NodeJS.ProcessEnv = process.env): boolean => process.platform !== 'win32' && env.TABS_DAEMON_NO_SUPERVISOR !== '1'
 
@@ -163,6 +167,7 @@ export function createSupervisorHost(root: string, reg: SpawnRegistry, log: (m: 
   const sockOf = (id: string): string => join(dir, `${id.replace(/[^\w-]/g, '').slice(0, 24)}.sock`)
   const ready = (): void => { mkdirSync(dir, { recursive: true, mode: 0o700 }); chmodSync(dir, 0o700) }
   return {
+    fits: (id) => Buffer.byteLength(sockOf(id)) <= SOCK_MAX,
     async launch(id, srv, spec) {
       ready()
       const sock = sockOf(id)

@@ -7,6 +7,8 @@ import { test } from 'node:test'
 import { SPAWN_GAP, SPAWN_UNKNOWN, SPAWN_WINDOW, type RequestFrame, type ResponseFrame } from '@tabs/protocol'
 import { ptyModule, type PtyLike } from './pty.js'
 import { createExecutor, HALTED, type DaemonSettings } from './executor.js'
+import { createSpawnRegistry } from './spawnreg.js'
+import { createSupervisorHost, supervisionAvailable, type SupervisorHost } from './supervisor.js'
 
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'spawn-home-')))
 const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'spawn-cwd-')))
@@ -281,4 +283,31 @@ test('two sessions never share fate: stopping one, or the link dropping, leaves 
   r.ex.setLink(true)
   await r.ctl('s2', { op: 'kill' })
   await Promise.all([p1, p2])
+})
+
+/** An executor as the daemon has it: its sessions run under supervisors, whose sockets are in `root`. */
+function supervised(root: string, over: Partial<SupervisorHost> = {}) {
+  const frames: ResponseFrame[] = [], launched: string[] = []
+  const reg = createSpawnRegistry(root, { bootId: 'b1' }), host = createSupervisorHost(root, reg)
+  const launch: SupervisorHost['launch'] = (id, srv, spec) => { launched.push(id); return (over.launch ?? host.launch)(id, srv, spec) }
+  const ex = createExecutor({ getSettings: () => base, send: (f) => frames.push(f), undoRoot: join(root, 'undo'), serverKey: 's1', supervisor: { ...host, ...over, launch } })
+  const run = (requestId: string) => ex.handle({ type: 'spawn', requestId, command: process.execPath, args: ['-e', 'console.log("ran")'], cwd, env: { PATH: process.env.PATH! }, replay: true, authorizedBy: 'standing' } as RequestFrame)
+  return { frames, launched, run, out: () => frames.flatMap((f) => (f.type === 'client' && f.stream === 'stdout' ? [f.chunk] : [])).join('') }
+}
+
+test('spawn: a data folder with a path too long for a socket runs a session as a plain child; a short one runs it under a supervisor', { skip: !supervisionAvailable() }, async () => {
+  for (const [name, under] of [['d', true], ['a-folder-with-a-long-name-'.repeat(4), false]] as const) {
+    const root = join(realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sup-'))), name)
+    const r = supervised(root)
+    await r.run('00000000-0000-4000-8000-000000000001')
+    assert.equal(r.out(), 'ran\n')
+    assert.equal(r.launched.length, under ? 1 : 0, name)
+    assert.equal((r.frames.find((f) => f.type === 'control' && f.event === 'exit') as { exitCode?: number }).exitCode, 0)
+  }
+})
+
+test('spawn: a session whose supervisor does not start is refused with the reason, not left without an answer', { skip: !supervisionAvailable() }, async () => {
+  const r = supervised(realpathSync(mkdtempSync(join(tmpdir(), 'sup-'))), { fits: () => true, launch: async () => { throw new Error('the process supervisor did not start') } })
+  await r.run('x')
+  assert.equal(refusal(r.frames, 'x'), 'Could not start this process on this computer: the process supervisor did not start')
 })
