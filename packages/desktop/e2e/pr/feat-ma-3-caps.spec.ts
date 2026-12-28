@@ -81,15 +81,15 @@ async function run(page: Page, env: { url: string; token: string }, theme: strin
   // Model details: the long id and its seven tri-state selects
   await openSettingsPage(page, 'advanced/engines')
   await page.getByRole('button', { name: 'Edit model details' }).click()
-  await expect.poll(async () => page.getByLabel('Model to describe').locator('option', { hasText: 'mystery-model' }).count()).toBeGreaterThan(0)
-  await page.getByLabel('Model to describe').selectOption({ label: await page.getByLabel('Model to describe').locator('option', { hasText: 'a-very-long-model-name' }).first().innerText() })
+  await expect.poll(async () => page.getByLabel('Model to describe').locator('option', { hasText: 'Mystery Model' }).count()).toBeGreaterThan(0)
+  await page.getByLabel('Model to describe').selectOption({ label: await page.getByLabel('Model to describe').locator('option', { hasText: 'A Very Long Model Name' }).first().innerText() })
   const details = page.locator('[data-setting="models.model-details"]')
   await details.scrollIntoViewIfNeeded()
   await page.screenshot({ path: shotPath('ma-3', `details-${theme}-${width}.png`) })
   const spill = () => details.evaluate((el) => [...el.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > el.getBoundingClientRect().right + 1).map((e) => e.className || e.tagName).slice(0, 5))
   expect(await spill(), 'nothing in Model details spills past its card').toEqual([])
   // the "Now:" lines with their source, for the long id (images known) and for the model with no modalities ("unknown")
-  for (const [name, tag] of [['a-very-long-model-name', 'long'], ['mystery-model', 'unknown']] as const) {
+  for (const [name, tag] of [['A Very Long Model Name', 'long'], ['Mystery Model', 'unknown']] as const) {
     const sel = page.getByLabel('Model to describe')
     await sel.selectOption({ label: await sel.locator('option', { hasText: name }).first().innerText() })
     const now = details.locator('p.hint', { hasText: 'Now:' })
