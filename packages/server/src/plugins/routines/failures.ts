@@ -3,6 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { NotStarted } from '../claude-code/routinerun.js'
 import { doneEvents, holdOf, setResume } from './hold.js'
+import { listRuns } from './runs.js'
 import type { Notifier, Stored } from './triggers.js'
 
 /** Why an unattended run did not happen, in the kinds the owner can act on. By-design skips (off, quiet hours, nothing to do, rate limit) never come here. `budget` is historical: a card a spending limit left behind, cleared like the rest. `off` is no failure: errors paused the routine and no other card says so. */
@@ -213,7 +214,28 @@ export function releaseBudgetHolds(ctx: Ctx): void {
   }
 }
 
-/** Boot: keep the items of routines that still exist; items of deleted routines are retracted by core. */
+/** When this routine last ran well, as far as is on record; 0 when it is not. */
+function lastGood(ctx: Ctx, r: Stored): number {
+  const runs = listRuns(ctx, r.id)
+  const good = runs.find((x) => x.status === 'ok' || x.status === 'queued')
+  if (good) return good.endedAt ?? 0
+  // The record is short, and a gate script that often says no fills it with skips: the row still knows. Not with any other run on record: a crew's row says `quiet` before its run is over.
+  return runs.every((x) => x.status === 'skipped') && (r.lastResult?.outcome === 'quiet' || r.lastResult?.outcome === 'reported') ? r.lastResult.at : 0
+}
+
+/**
+ * Is this a routine's own card that a good run should have taken away? An older version could not close one that had come back more than fifty times.
+ * The last result alone does not tell: a slot missed while the app was closed, or an approval nobody answered, puts a card up beside a good result.
+ */
+function outlived(ctx: Ctx, card: InboxItem): boolean {
+  const [who, why] = card.id.slice(PREFIX.length).split(':') as [string, Why]
+  const r = ctx.scheduler.get(who) as Stored | undefined
+  if (!r || autoPaused(r) || holdOf(ctx, who)?.events.length) return false
+  if (Number(kvGet(ctx.db, countKey(who, why)) ?? 1) > 1) return false // it was updated in place, so it was never lost, and may be newer than it looks
+  return card.createdAt < lastGood(ctx, r)
+}
+
+/** Boot: keep the items of routines that still exist, unless what they say is over; items of deleted routines are retracted by core. */
 export function liveItems(ctx: Ctx): InboxPublish[] {
-  return ctx.inbox.list({ includeArchived: true }).filter((i) => i.pluginId === 'routines' && i.id.startsWith(PREFIX) && onCard(ctx, i).some((x) => ctx.scheduler.get(x)))
+  return ctx.inbox.list({ includeArchived: true }).filter((i) => i.pluginId === 'routines' && i.id.startsWith(PREFIX) && onCard(ctx, i).some((x) => ctx.scheduler.get(x)) && !outlived(ctx, i))
 }

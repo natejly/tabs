@@ -583,6 +583,62 @@ test('update: of the shared cards an older version could not close, the start le
   }
 })
 
+/** The Inbox of an older version: past a notice's first fifty cards it neither found nor closed one. Returns the update to this version. */
+const oldInbox = (ctx: Ctx) => {
+  const inbox = ctx.inbox as unknown as { cards: (id: string) => { last?: { entryId: string }; next: number } }
+  const cardsNow = inbox.cards
+  inbox.cards = (id) => { const c = cardsNow.call(inbox, id); return c.next > 50 ? { ...c, last: ctx.tx.get(`${c.last!.entryId.slice(0, 26)}-49`) } : c }
+  return () => { inbox.cards = cardsNow }
+}
+
+test('update: a card of one routine that an older version could not close goes at the start once a run went well, and the next failure is news', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  type Run = (how: 'good' | 'bad' | 'unanswered', event?: string) => Promise<void>
+  const cases: [string, (run: Run, ctx: Ctx, r: Routine) => unknown, string[]][] = [
+    ['the last run was good', () => {}, []],
+    ['the owner paused it since', (_run, ctx, r) => ctx.scheduler.update(r.id, { paused: true }), []],
+    ['a run was skipped since', (_run, _ctx, r) => putRun(_ctx, r.id, r.agentId, { id: 'skip', startedAt: Date.now(), endedAt: Date.now(), status: 'skipped' }), []],
+    ['so many were skipped since that no other run is on record', (_run, ctx, r) => { for (let i = 0; i < 60; i++) putRun(ctx, r.id, r.agentId, { id: `skip${i}`, startedAt: Date.now(), endedAt: Date.now(), status: 'skipped' }) }, []],
+    ['it failed again', (run) => run('bad'), ['failed']],
+    ['it failed again, and a run for another event was good', async (run) => { await run('bad', 'a'); await run('good', 'b') }, ['failed']],
+    ['errors paused it, and a run by hand got no answer', async (run, ctx, r) => { for (let i = 0; i < 5; i++) await run('bad'); doneEvents(ctx, r.id, holdOf(ctx, r.id)!.events.map((e) => e.ref)); await run('unanswered') }, ['approval', 'failed']],
+  ]
+  for (const [name, since, left] of cases) {
+    await setup(async ({ ctx, r, pushes }) => {
+      const run: Run = async (how, event = '{}') => {
+        t.mock.timers.tick(3_600_000) // past the hourly limit on runs
+        ctx.loop.runIsolated = (async (o: { onExpired: (l: string[]) => void }) => { if (how === 'bad') throw new Error('nope'); if (how === 'unanswered') o.onExpired(['Send mail']); return '' }) as never
+        await ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: event }, { manual: true })
+        t.mock.timers.tick(1000)
+      }
+      const update = oldInbox(ctx)
+      for (let i = 0; i < 53; i++) { await run('bad'); await run('good') }
+      assert.equal(items(ctx).length, 3, name)
+      await since(run, ctx, r)
+      update()
+      for (let i = 0; i < 2; i++) await boot(ctx)
+      assert.deepEqual(cards(ctx, r), left, name)
+      if (left.length) return
+      const told = pushes.length
+      await run('bad')
+      assert.deepEqual([pushes.length - told, items(ctx).map((i) => i.summary)], [1, ['nope']], name)
+    })
+  }
+})
+
+test('restart: a card that still holds stays, also when an earlier or a half-done run is on record as good', async () => {
+  await setup(async ({ ctx, main, r }) => {
+    const daily = ctx.scheduler.create(main, { name: 'Brief', prompt: 'brief me', cron: '0 9 * * *' })
+    await ctx.triggers.fireRoutine(daily.id)
+    await new Promise((res) => setTimeout(res, 5))
+    ctx.triggers.missed(ctx.scheduler.get(daily.id) as Stored)
+    ctx.loop.runIsolated = (async (o: { onExpired: (l: string[]) => void }) => { o.onExpired(['Send mail']); return '' }) as never
+    for (let i = 0; i < 2; i++) { await fire(ctx, r.id); await new Promise((res) => setTimeout(res, 5)) }
+    await boot(ctx)
+    assert.deepEqual([cards(ctx, daily), cards(ctx, r)], [['missed'], ['approval']])
+  })
+})
+
 test('update: a spending limit card of a routine that holds nothing goes at the next start, and its count with it', async () => {
   await setup(async ({ ctx, main, r, runs }) => {
     const daily = ctx.scheduler.create(main, { name: 'Brief', prompt: 'brief me', cron: '0 9 * * *' })
