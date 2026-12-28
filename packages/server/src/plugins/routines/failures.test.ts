@@ -98,6 +98,23 @@ test('repeated failures keep one item with a count, a good run retracts it', asy
   })
 })
 
+test('an outage that came and went 60 times: the next one is still one card and one push, and a good run takes it away', async () => {
+  await setup(async ({ ctx, r, script, pushes }) => {
+    let now = Date.now()
+    ctx.triggers.now = () => now
+    ctx.triggers.retryMs = 0
+    const run = (down: boolean) => { now += 3_600_000 /* past the hourly limit on runs */; script(() => { if (down) throw blip(); return '' }); return fire(ctx, r.id) }
+    for (let i = 0; i < 60; i++) { await run(true); await run(false) }
+    assert.deepEqual([pushes.length, items(ctx).length], [60, 0], 'each outage was told once, and is over')
+    for (let i = 0; i < 3; i++) await run(true)
+    assert.deepEqual(items(ctx).map((i) => i.id), ['routine-fail:all:unreachable'])
+    assert.match(items(ctx)[0]!.summary, /3 times in a row/)
+    assert.equal(pushes.length, 61)
+    await run(false)
+    assert.equal(items(ctx).length, 0)
+  })
+})
+
 test('used up computer time surfaces; a halted server and a paused routine stay silent', async () => {
   await setup(async ({ ctx, main, r, script }) => {
     ctx.usage.pause(main)
