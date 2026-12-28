@@ -210,6 +210,10 @@ test('settings for one worktree that git leaves out stop a command that can turn
   git(s.mine, 'config', '--file', file, 'filter.x.clean', s.program('filter', 'cat'))
   for (const c of ['git sparse-checkout set docs', 'git sparse-checkout set docs && git add -A', 'git sparse-checkout init --cone; git status', 'git config extensions.worktreeConfig true && git add -A']) await stopped(s, c, s.mine, why)
   git(s.mine, 'config', 'extensions.worktreeConfig', 'false'); await stopped(s, 'git sparse-checkout set docs', s.mine, why); git(s.mine, 'config', '--unset', 'extensions.worktreeConfig')
+  // turned on, but git goes by that only in a repository that has a version
+  const config = path.join(s.mine, '.git/config'), was = fs.readFileSync(config, 'utf8'), on = (version: string): void => { fs.writeFileSync(config, was.replace(/^\s*repositoryformatversion.*\n/m, version)); git(s.mine, 'config', '--file', config, 'extensions.worktreeConfig', 'true') }
+  for (const v of ['', '\trepositoryformatversion = -1\n']) { on(v); for (const c of ['git sparse-checkout set docs', 'git init -q; git status']) await stopped(s, c, s.mine, why) }
+  fs.writeFileSync(config, was)
   await go('git status'); await go('git add -A && git commit -qm next') // git does not read the file there
   // in use, the settings were read and are off, and git keeps its own in that file
   git(s.mine, 'config', 'extensions.worktreeConfig', 'true'); fs.writeFileSync(path.join(s.mine, 'docs/a.md'), 'again'); await go('git sparse-checkout set docs && git add -A')

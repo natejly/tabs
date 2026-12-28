@@ -273,8 +273,7 @@ async function repositorySettings(home: string, at: string[], env: Env, sources:
     const linked = fs.existsSync(path.join(dir, 'commondir')) && !may.perWorktree && !settings.some((s) => PER_WORKTREE.test(s.key)) // then git leaves the setting out: it is that of the repository, as in a submodule, and not of this worktree
     const tree = linked ? undefined : settings.filter((s) => s.key === 'core.worktree').at(-1)?.value
     all.set(dir, settings)
-    const perWorktree = /^(?:true|yes|on|[1-9]\d*)$/i.test(settings.filter((s) => s.key === 'extensions.worktreeconfig').at(-1)?.value ?? '')
-    if (may.roam && !perWorktree && fs.existsSync(path.join(dir, 'config.worktree'))) throw new Error(`The repository ${nameOf(dir)} has settings in the file config.worktree that git leaves out now, and this command can make git use them, so nothing was run. Remove that file and ask again.`) // `git sparse-checkout` turns them on by itself
+    if (may.roam && !settings.some((s) => s.scope === 'worktree') && fs.statSync(path.join(dir, 'config.worktree'), { throwIfNoEntry: false })?.size) throw new Error(`The repository ${nameOf(dir)} has settings in the file config.worktree that git leaves out now, and this command can make git use them, so nothing was run. Remove that file and ask again.`) // `git sparse-checkout` turns them on by itself
     const stop = inTheWay(dir, may, (file) => without(dir, new Unreadable(`${path.relative(home, file)} could not be read, so nothing was run. ${andAsk(home, 'Make it readable', dir)}`)))
     if (stop) throw new Error(`The repository ${nameOf(dir)} ${stop}, so nothing was run.`)
     if (may.roam) await noOtherNames(dir, home, env).catch((e) => without(dir, e))
