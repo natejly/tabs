@@ -6,14 +6,14 @@ import { encodeJoin } from '@tabs/protocol/joinlink'
 
 export interface ServingDeps {
   localUrl: string
-  localToken(): string
+  localToken(): string | Promise<string>
   fetch: typeof fetch
   tailscaleIp(): Promise<{ installed: boolean; ip?: string }>
   reachable(ip: string): Promise<boolean>
 }
 
 const call = async <T>(d: ServingDeps, method: string, path: string, body?: unknown): Promise<T> => {
-  const r = await d.fetch(`${d.localUrl}${path}`, { method, headers: { authorization: `Bearer ${d.localToken()}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(8000) })
+  const r = await d.fetch(`${d.localUrl}${path}`, { method, headers: { authorization: `Bearer ${await d.localToken()}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(8000) })
   const j = (await r.json().catch(() => null)) as (T & { error?: string }) | null
   if (!r.ok || !j) throw new Error(j?.error ?? `The local server said no (${r.status})`)
   return j

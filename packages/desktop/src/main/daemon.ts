@@ -11,7 +11,7 @@ import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
 import { getBackendState } from './local-settings'
 import { buildServers, sameServers, touchRemotes } from './mesh'
 import { desktopEntries, standaloneOwner, writeHandoff } from './handoff'
-import { readLocalToken, serverUrl } from './server'
+import { localToken, serverUrl } from './server'
 import { lifecycle } from './state'
 
 export function machineId(): string {
@@ -36,7 +36,7 @@ type Live = { pid?: number; kill(): unknown; post(m: DaemonServersIpcMessage): v
 let current: Live | null = null
 let sent: DaemonServer[] = [] // what the running daemon was last told
 const minted = new Map<string, string>() // credentials by backend; a mint replaces the server's copy, so each is made once
-const mintDeps = (stale?: ReadonlySet<string>) => ({ backends: getBackendState().backends, localToken: readLocalToken, machineId: machineId(), label: hostname(), fetch, cache: minted, ...(stale ? { stale } : {}), log: (m: string) => console.warn('[desktop]', m) })
+const mintDeps = (stale?: ReadonlySet<string>) => ({ backends: getBackendState().backends, localToken, machineId: machineId(), label: hostname(), fetch, cache: minted, ...(stale ? { stale } : {}), log: (m: string) => console.warn('[desktop]', m) })
 
 /** The daemon serves every server in the list. Call after a server is added or removed (and with `stale` when one rejected its credential): it mints what is missing and tells the daemon, which connects or drops without a restart. */
 export async function syncDaemonServers(stale?: ReadonlySet<string>): Promise<void> {
