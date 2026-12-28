@@ -13,6 +13,7 @@ import { engineFor, registeredEngine, type EngineStatus } from './engines.js'
 import { CODE_ATTACH_LIMITS, SCRATCH_REPO } from '@tabs/protocol'
 import { REF_OK } from './git.js'
 import { beginSetup, SETUP_ID } from './wtsetup.js'
+import { ownerEnv } from './claudemodel.js'
 import { create, defaultWorkspace, liveRec, save } from './runner.js'
 import { approveSkipped } from './prompts.js'
 import { control } from './sessionctl.js'
@@ -34,8 +35,7 @@ import { validateCc } from './ccopts.js'
 import { isClaudeModel } from './intent.js'
 import { EFFORTS } from './modelswitch.js'
 
-/** Test seam, read once like runner.ts's `env`: the fake provider stands in for a signed-in Claude Code. */
-export const ownerEnv = { fake: process.env.TABS_FAKE_PROVIDER === '1' }
+export { ownerEnv }
 
 export type EngineView = CodeEngineView
 
