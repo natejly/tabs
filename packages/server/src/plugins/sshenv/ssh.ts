@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { validHost, validUser, type Target } from './hosts.js'
@@ -49,25 +49,32 @@ export function realRunner(controlDir: string): Runner {
 export const exec = (run: Runner, controlDir: string, t: Target, cmd: string, o: RunOpts = {}): Promise<RunResult> =>
   run([...baseArgs(controlDir, o.batch ?? !o.askpass, true), ...targetArg(t), cmd], o)
 
+const NO_CURL = 'Tabs needs curl to ask you for the password or host key. Install curl and try again.'
+
 /** The first line of ssh's stderr that explains a failure, without the banner noise. */
 export const sshError = (r: RunResult): string => {
-  const line = r.stderr.split('\n').map((l) => l.trim()).filter((l) => l && !/^(Warning: Permanently added|\*\*)/.test(l)).pop()
-  return line ?? `ssh exited ${r.code}`
+  const lines = r.stderr.split('\n').map((l) => l.trim()).filter((l) => l && !/^(Warning: Permanently added|\*\*)/.test(l))
+  return lines.find((l) => l === NO_CURL) ?? lines.pop() ?? `ssh exited ${r.code}` // ssh's own line after it says only that the sign-in failed
 }
 
-/** The helper ssh calls for a password or host-key question. It asks this server over loopback with a one-run secret, so nothing sensitive sits in argv. */
+/**
+ * The helper ssh calls for a password or host-key question. It asks this server over loopback with a one-run secret, so nothing sensitive sits in argv (curl reads the secret from stdin).
+ * A shell script with curl, not a script for `process.execPath`: that is the packaged app itself, which runs no script (the RunAsNode fuse is off) but opens a second Tabs.
+ */
 export function writeAskpass(dir: string, port: number): { script: string; envFor(id: string): Record<string, string>; secret: string } {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
+  rmSync(join(dir, 'askpass.mjs'), { force: true }) // what it ran before
   const secret = randomBytes(24).toString('hex')
-  const js = join(dir, 'askpass.mjs'), script = join(dir, 'askpass.sh')
-  writeFileSync(js, `const [,, prompt = ''] = process.argv
-try {
-  const r = await fetch('http://127.0.0.1:' + process.env.BH_ASKPASS_PORT + '/api/ssh/askpass', { method: 'POST', headers: { 'content-type': 'application/json', 'x-askpass-secret': process.env.BH_ASKPASS_SECRET }, body: JSON.stringify({ id: process.env.BH_ASKPASS_ID, prompt, confirm: process.env.SSH_ASKPASS_PROMPT === 'confirm' }), signal: AbortSignal.timeout(200000) })
-  if (!r.ok) process.exit(1)
-  process.stdout.write(((await r.json()).value ?? '') + '\\n')
-} catch { process.exit(1) }
-`, { mode: 0o600 })
-  writeFileSync(script, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "${process.execPath.replace(/(["\\$`])/g, '\\$1')}" "${js}" "$@"\n`)
+  const script = join(dir, 'askpass.sh')
+  writeFileSync(script, `#!/bin/sh
+command -v curl >/dev/null || { echo '${NO_CURL}' >&2; exit 1; }
+# exec: ssh ends its helper with a signal, which must reach curl
+exec curl -q -fs -m 200 --noproxy '*' -K - \\
+  --data-urlencode "id=$BH_ASKPASS_ID" --data-urlencode "prompt=$1" --data-urlencode "confirm=$SSH_ASKPASS_PROMPT" \\
+  "http://127.0.0.1:$BH_ASKPASS_PORT/api/ssh/askpass" <<END
+header = "x-askpass-secret: $BH_ASKPASS_SECRET"
+END
+`)
   chmodSync(script, 0o700)
   return { script, secret, envFor: (id) => ({ BH_ASKPASS_PORT: String(port), BH_ASKPASS_SECRET: secret, BH_ASKPASS_ID: id }) }
 }

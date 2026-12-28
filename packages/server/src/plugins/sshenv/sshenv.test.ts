@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { spawnSync } from 'node:child_process'
+import type net from 'node:net'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { joinCommand } from './index.js'
+import { serve } from '@hono/node-server'
+import { ensureToken } from '../../config.js'
+import { createApp } from '../../http.js'
+import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
+import sshenv, { hooks, joinCommand } from './index.js'
 import { discoverHosts, parseKnownHosts, parseSshConfig, validHost } from './hosts.js'
 import { updateRemote, probe, type UpdateStage } from './runtime.js'
-import { Prompts, targetArg, type Runner } from './ssh.js'
+import { Prompts, sshError, targetArg, type Runner } from './ssh.js'
 import { startRelay, tunnelArgs } from './tunnel.js'
 
 test('ssh config: concrete aliases with user, port and HostName; patterns and Match blocks are skipped; Include is followed', () => {
@@ -162,4 +167,53 @@ test('sec-5-05: the join command carries no code; the code reaches the daemon th
   const calls = readFileSync(log, 'utf8').trim().split('\n')
   assert.equal(calls.length, 2) // --service failed, so --start ran
   for (const c of calls) { assert.ok(c.startsWith('48151623|join http://127.0.0.1:47123 --label '), c); assert.ok(!c.split('|')[1]!.includes('48151623')) }
+})
+
+test('a password ssh asks for: its helper asks this server, the owner answers, ssh reads exactly that; Cancel gives it nothing, and a wrong secret is refused', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]), undefined, [sshenv])
+  ctx.settings.put({ plugins: { sshenv: { enabled: true } } }, 'owner')
+  const server = serve({ fetch: createApp(ctx, ensureToken(root)).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`
+  ctx.cfg.port = Number(new URL(base).port)
+  const own = (method: string, p: string, body?: unknown) => fetch(base + p, { method, headers: { authorization: `Bearer ${ensureToken(root)}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
+  const asked: { code: number | null; out: string; err: string }[] = []
+  let script = '', env: Record<string, string> = {}
+  const ask = (prompt: string, more: Record<string, string> = {}) => new Promise<void>((done) => { // as ssh calls it: the question is the one argument
+    const p = spawn(script, [prompt], { env: { PATH: process.env.PATH!, http_proxy: 'http://127.0.0.1:9', ...env, ...more }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = '', err = ''
+    p.stdout.on('data', (d) => { out += d }); p.stderr.on('data', (d) => { err += d })
+    p.on('close', (code) => { asked.push({ code, out, err }); done() })
+  })
+  const prompt = async () => { for (;;) { const [p] = ((await (await own('GET', '/api/ssh/state')).json()) as { prompts: { id: string; text: string; kind: string }[] }).prompts; if (p) return p; await new Promise((r) => setTimeout(r, 20)) } }
+  let over!: () => void
+  const ended = new Promise<void>((r) => { over = r })
+  hooks.runner = () => async (_argv, o) => { ({ script, env } = o!.askpass!); await ended; return { code: 255, stdout: '', stderr: 'Permission denied' } }
+  hooks.build = async () => ({ dir: root, version: '1' }) as never
+  try {
+    assert.equal((await own('POST', '/api/ssh/envs', { host: 'box.example' })).status, 200)
+    await waitFor(() => !!script)
+    assert.doesNotMatch(readFileSync(script, 'utf8'), new RegExp(env.BH_ASKPASS_SECRET!)) // not in a file either
+    assert.ok(!readFileSync(script, 'utf8').includes(process.execPath)) // the packaged app's own program runs no script
+    const secret = ` p&ss=w%rd+"it's" $HOME \\n ünï `, q = `ana@box's "password" & co=100%: `
+    for (const [text, more, kind, value, want] of [
+      [q, {}, 'password', secret, `${secret}\n`], ['@/etc/hostname', {}, 'password', 'x', 'x\n'],
+      ['Are you sure you want to continue connecting (yes/no/[fingerprint])? ', {}, 'confirm', 'yes', 'yes\n'], ['Allow use of key?', { SSH_ASKPASS_PROMPT: 'confirm' }, 'confirm', 'yes', 'yes\n'],
+      [q, {}, 'password', null, ''],
+    ] as const) {
+      const done = ask(text, more), p = await prompt()
+      assert.deepEqual([p.text, p.kind], [text, kind])
+      assert.equal((await own('POST', `/api/ssh/prompts/${p.id}`, { value })).status, 200)
+      await done
+      assert.deepEqual(asked.pop(), { code: value === null ? 22 : 0, out: want, err: '' })
+    }
+    await ask(q, { BH_ASKPASS_SECRET: 'guess' })
+    assert.deepEqual(asked.pop(), { code: 22, out: '', err: '' })
+    await ask(q, { PATH: join(root, 'nothing') })
+    assert.match(sshError({ code: 255, stdout: '', stderr: `${asked.pop()!.err}ana@box: Permission denied (password).\n` }), /needs curl/) // ssh's own line comes last
+    const p = spawn(script, [q], { env: { PATH: process.env.PATH!, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }), closed = new Promise((r) => p.on('close', r))
+    await prompt()
+    p.kill() // ssh no longer needs the answer (a security key was touched): nothing may stay and hold its output open
+    await closed
+  } finally { over(); hooks.runner = hooks.build = undefined; await new Promise((r) => setTimeout(r, 50)); server.close(); cleanup() }
 })

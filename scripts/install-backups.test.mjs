@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { backupsToPrune, cleanupAfterInstall, isLegacyBackupApp, linuxRestorePlan, macRestorePlan, smokeHealthMismatch, waitEnd } from './install-backups.mjs'
+import { appPids, backupsToPrune, cleanupAfterInstall, isLegacyBackupApp, linuxRestorePlan, macRestorePlan, smokeHealthMismatch, waitEnd } from './install-backups.mjs'
 
 test('backups are pruned only after the new app is healthy', () => {
   const names = ['Tabs-backup-20261118-0900.zip', 'Tabs-backup-20261120-1000.zip', 'Tabs-backup-20261119-0800.app']
@@ -57,4 +57,11 @@ test('legacy .app backups are detected, zips are not', () => {
 test('first post-rename install: both zips with the same stamp survive', () => {
   assert.deepEqual(backupsToPrune(['Boathouse-backup-20261120-1000.zip', 'Tabs-backup-20261120-1000.zip']), [])
   assert.deepEqual(backupsToPrune(['Boathouse-backup-20261120-1000.zip', 'Tabs-backup-20261120-1000.zip', 'Tabs-backup-20261119-1000.zip', 'Boathouse-backup-20261101-1000.zip']), ['Tabs-backup-20261119-1000.zip', 'Boathouse-backup-20261101-1000.zip'])
+})
+
+test('appPids: whole copies of the app only, not its helper processes, another copy, or a command that names it', () => {
+  const app = '/w/release/Tabs.app/Contents', bin = `${app}/MacOS/Tabs`, helper = `${app}/Frameworks/Tabs Helper.app/Contents/MacOS/Tabs Helper`
+  const ps = [`  11 ${bin} --user-data-dir=/tmp/x`, `12 ${helper} --type=renderer --lang=en`, `  13 ${bin} -e const fs = require('fs')`, `14 ${bin}`, `15 ${bin}2`, '16 /Applications/Tabs.app/Contents/MacOS/Tabs', `17 grep ${bin}`,
+    `18 ${helper} -e const fs = require('fs')`, `19 ${helper} (Renderer) --type=renderer`, `20 ${app}/Frameworks/Electron Framework.framework/Helpers/chrome_crashpad_handler --monitor-self`, ''].join('\n')
+  assert.deepEqual(appPids(ps, [bin, helper]), [11, 13, 14, 18])
 })

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
 import { promisify } from 'node:util'
 import { SPAWN_RETAIN } from '@tabs/protocol'
+import { helperNode } from './node.js'
 import { mayRunOn, serverKey } from './servers.js'
 import { createSpawnRegistry, type SpawnRec, type SpawnRegistry } from './spawnreg.js'
 
@@ -14,7 +15,7 @@ import { createSpawnRegistry, type SpawnRec, type SpawnRegistry } from './spawnr
  * death or restart never signals it): the supervisor starts the child in a process group of its own, owns its pipes, keeps the output the server has not committed yet, and listens on a unix
  * socket. The daemon talks to the child through that socket; a restarted daemon connects again (the registry says where), the server attaches at its committed offset and the turn goes on,
  * the same pid, nothing lost. Only an explicit stop (the server's `kill`) or the child's own exit ends it.
- * Plain CommonJS run with `process.execPath -e` (like the watchdog): the packaged daemon has no sibling script to run. Protocol: one JSON object per line.
+ * Plain CommonJS run with `node -e` (like the watchdog, and with the same helperNode): the packaged daemon has no sibling script to run. Protocol: one JSON object per line.
  *   daemon -> supervisor: stdin {d: base64}, eof, kill {sig}, commit {off}, bye
  *   supervisor -> daemon: hello {pid, total, base}, out {s: 'o'|'e', off, d: base64}, exit {code, sig}, taken (another daemon connected: this connection is over, the child is not)
  */
@@ -173,8 +174,8 @@ async function killSupervised(sock: string): Promise<boolean> {
 export interface SupervisorHost {
   /** The system takes a socket at this spawn's path. Not in a data folder with a long path: its spawns run as plain children, which end with the daemon. */
   fits(id: string): boolean
-  /** Start `command` for the server `srv` (the app's entry `bid`) under a new supervisor and connect to it. */
-  launch(id: string, srv: string, spec: { command: string; args: string[]; cwd: string; env: Record<string, string> }, bid?: string): Promise<{ child: SupChild; base: number }>
+  /** Start `command` for the server `srv` (the app's entry `bid`) under a new supervisor and connect to it. Undefined: nothing was started, this computer has no Node to run a supervisor. */
+  launch(id: string, srv: string, spec: { command: string; args: string[]; cwd: string; env: Record<string, string> }, bid?: string): Promise<{ child: SupChild; base: number } | undefined>
   /** Supervised spawns a previous daemon left for a server: connected again, ids dropped from the registry when their supervisor is gone. The app's entry a spawn was started for decides (`bid`), or the server's own address (the first of `srv`) when it has no entry; one filed without, or under an entry that is no more, goes by any of its addresses. */
   adopt(srv: readonly string[], bid?: string): Promise<{ id: string; child: SupChild; base: number }[]>
   /** This process is finished with the spawn. `left`: it runs on for the next daemon (or connection), so its socket stays. */
@@ -194,7 +195,7 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const BUSY_MS = 30_000 // how long a supervisor that is there may take to answer: a computer that swaps heavily stalls for seconds
 
 /** `entryOf`: the entry a `bid` stands for in the app's list now (undefined: none). The rest is for tests. */
-export function createSupervisorHost(root: string, reg: SpawnRegistry, log: (m: string) => void = () => {}, entryOf: (bid: string) => string | undefined = (bid) => bid, o: { busyMs?: number; node?: string; upMs?: number } = {}): SupervisorHost {
+export function createSupervisorHost(root: string, reg: SpawnRegistry, log: (m: string) => void = () => {}, entryOf: (bid: string) => string | undefined = (bid) => bid, o: { busyMs?: number; node?: ReturnType<typeof helperNode>; upMs?: number } = {}): SupervisorHost {
   const dir = join(root, 'sup')
   const sockOf = (id: string): string => join(dir, `${id.replace(/[^\w-]/g, '').slice(0, 24)}.sock`)
   const held = new Set<string>() // connected from this process: a second connection would take a running session away from the first
@@ -223,13 +224,15 @@ export function createSupervisorHost(root: string, reg: SpawnRegistry, log: (m: 
   return {
     fits: (id) => Buffer.byteLength(sockOf(id)) <= SOCK_MAX,
     async launch(id, srv, spec, bid) {
+      const node = await (o.node ?? helperNode())
+      if (!node) return void log(`spawn ${id}: no Node.js 18 or newer on this computer, so it ends when this process does`)
       ready()
       const sock = sockOf(id)
       held.add(id) // a sweep or another connection must not take it for one whose supervisor is gone while it starts
       reg.supervised(id, sock, srv, bid) // BEFORE exec: a boot reconcile must never mistake this child for an orphan
       const cfg = join(dir, `${id.replace(/[^\w-]/g, '').slice(0, 24)}.cfg`)
       writeFileSync(cfg, JSON.stringify({ ...spec, sock, retain: SPAWN_RETAIN }), { mode: 0o600 })
-      const c = spawn(o.node ?? process.execPath, ['-e', SUPERVISOR_SOURCE, cfg], { detached: true, stdio: 'ignore', cwd: spec.cwd, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+      const c = spawn(node, ['-e', SUPERVISOR_SOURCE, cfg], { detached: true, stdio: 'ignore', cwd: spec.cwd })
       let gone = false
       c.unref(); c.on('error', () => { gone = true }); c.on('exit', () => { gone = true })
       for (const end = Date.now() + (o.upMs ?? UP_MS); !gone && Date.now() < end;) { // the socket appears once the supervisor listens

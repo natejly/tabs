@@ -229,12 +229,13 @@ export function createExecutor(o: ExecutorOpts) {
       let sp!: Spawned
       const supervise = !!o.supervisor && !!o.serverUrls?.[0] && f.replay === true && !f.pty && supervisionAvailable() && o.supervisor.fits(id)
       try {
+        let sup: Awaited<ReturnType<SupervisorHost['launch']>>
         if (supervise) { // a coding session's claude: its own supervisor, so a daemon restart does not end it
           const env: Record<string, string> = { ...(f.env ?? {}), TABS_SPAWN_ID: id }
           if (!env.PATH) env.PATH = process.env.PATH ?? '/usr/bin:/bin'
-          const sup = await o.supervisor!.launch(id, urlKey(o.serverUrls![0]!), { command, args: f.args, cwd, env }, o.serverId)
-          sp = startSpawn({ ...f, cwd }, command, send, o.spawnGuard, sup)
-        } else sp = startSpawn({ ...f, cwd }, command, send, o.spawnGuard)
+          sup = await o.supervisor!.launch(id, urlKey(o.serverUrls![0]!), { command, args: f.args, cwd, env }, o.serverId)
+        }
+        sp = startSpawn({ ...f, cwd }, command, send, o.spawnGuard, sup)
       } catch (e) { // without an answer the server waits 40 s and calls this computer offline
         o.spawnGuard?.exited(id)
         const { code, message } = e as NodeJS.ErrnoException

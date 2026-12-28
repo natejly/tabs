@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
-import { cleanupAfterInstall, linuxRestorePlan, macRestorePlan, smokeHealthMismatch, waitEnd } from './install-backups.mjs'
+import { appPids, cleanupAfterInstall, linuxRestorePlan, macRestorePlan, smokeHealthMismatch, waitEnd } from './install-backups.mjs'
 import { APPARMOR_FILE, ICON_SIZES, apparmorProfile, desktopEntry, linuxPaths, sandboxFix, sandboxReady } from './install-linux.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -94,6 +94,7 @@ try {
   const [port, dbg] = [await freePort(), await freePort()]
   const env = { ...process.env, HOME: tmp, TABS_DATA_ROOT: tmp, PORT: String(port) }
   const kids = []
+  let second = []
   try {
     // No source server: TABS_E2E_SPAWN_SERVER=1 (temp data folder only, see spawnGuard.ts) makes the packaged app start its OWN packaged server on PORT.
     // never launch without TABS_E2E=1 and the temp HOME: production mode can start colima in HOME
@@ -124,9 +125,13 @@ try {
   } finally {
     kids.reverse().forEach(killTree)
     await sleep(1000)
+    second = appPids(out('ps', ['-axww', '-o', 'pid=,command=']), [bin, `${built}/Contents/Frameworks/Tabs Helper.app/Contents/MacOS/Tabs Helper`]) // on a Mac the server and daemon run as the helper
+    for (const pid of second) { try { process.kill(pid, 'SIGTERM') } catch { /* it just ended */ } }
     // The app's helper processes can still be writing (a graphics shader cache). A leftover temp folder is no reason to stop an install.
     try { rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch (e) { console.warn(`could not remove ${tmp}: ${e.message}`) }
   }
+  // The app started its own program for a helper of its own: with the RunAsNode fuse off that opens a second Tabs, which stays (daemon/src/node.ts).
+  if (second.length) fail(`smoke test: closing the app left ${second.length} more of it running (stopped now)`)
   console.log('smoke test passed')
   if (noInstall) ok = true
   else if (!mac) {

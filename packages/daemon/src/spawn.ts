@@ -24,21 +24,24 @@ process.on('exit', () => { for (const pid of live) try { process.kill(-pid, 'SIG
 const SCRIPT_BINS = ['/usr/bin/script', '/bin/script', '/usr/local/bin/script']
 const executable = (p: string): boolean => { try { accessSync(p, constants.X_OK); return statSync(p).isFile() } catch { return false } }
 
-/** Where a bare command name may live: the usual installer dirs first, then PATH, then the login shell (GUI-started daemons get a minimal PATH). */
+/** Every program with this bare name, best first: the usual installer dirs, then PATH. */
+export const installed = (cmd: string, env: Record<string, string> = {}, home = homedir()): string[] =>
+  [...new Set([join(home, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', join(home, '.claude/local'), ...(env.PATH ?? process.env.PATH ?? '').split(':')])].filter(Boolean).map((d) => join(d, cmd)).filter(executable)
+
+/** What the owner's login shell runs for it (GUI-started daemons get a minimal PATH). */
+export const inLoginShell = (cmd: string): Promise<string | undefined> => new Promise((res) => {
+  execFile(process.env.SHELL || '/bin/sh', ['-ilc', `command -v ${cmd}`], { timeout: 3000, killSignal: 'SIGKILL', encoding: 'utf8' }, (_e, out) => { // an interactive shell ignores SIGTERM: one stuck in its profile would never be answered for
+    const p = String(out ?? '').trim().split('\n').pop() ?? ''
+    res(isAbsolute(p) && executable(p) ? p : undefined)
+  })
+})
+
+/** Where a bare command name lives: installed, else in the login shell. */
 export async function resolveCommand(cmd: string, env: Record<string, string> = {}, home = homedir()): Promise<string | undefined> {
   if (cmd === '$SHELL') return [process.env.SHELL, '/bin/zsh', '/bin/bash', '/bin/sh'].find((c) => c && isAbsolute(c) && executable(c)) // the owner's login shell here
   if (isAbsolute(cmd)) return executable(cmd) ? cmd : undefined
   if (!/^[\w.+-]+$/.test(cmd)) return undefined // a name, never a path or shell text
-  const dirs = [join(home, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', join(home, '.claude/local'), ...(env.PATH ?? process.env.PATH ?? '').split(':')]
-  const hit = dirs.filter(Boolean).map((d) => join(d, cmd)).find(executable)
-  if (hit) return hit
-  const sh = process.env.SHELL || '/bin/sh'
-  return new Promise((res) => {
-    execFile(sh, ['-ilc', `command -v ${cmd}`], { timeout: 3000, killSignal: 'SIGKILL', encoding: 'utf8' }, (_e, out) => { // an interactive shell ignores SIGTERM: one stuck in its profile would never be answered for
-      const p = String(out ?? '').trim().split('\n').pop() ?? ''
-      res(isAbsolute(p) && executable(p) ? p : undefined)
-    })
-  })
+  return installed(cmd, env, home)[0] ?? inLoginShell(cmd)
 }
 
 /** `pty`: node-pty. `script`: a pty through script(1), no resize. `line`: no terminal possible, plain pipes (the owner is told). `pipe`: a plain spawn. */

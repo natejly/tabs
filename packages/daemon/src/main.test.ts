@@ -134,7 +134,7 @@ test('a session of a server the owner said no to while no daemon ran is stopped 
   const NO = 'http://100.99.2.50:4000', AWAY = 'http://100.99.2.51:4000'
   writeFileSync(join(root, 'settings.json'), JSON.stringify({ backends: [{ id: 'n', kind: 'remote', url: 'https://no.tail.ts.net', routes: [NO], token: 't-n', noServe: true }, { id: 'a', kind: 'remote', url: 'https://away.tail.ts.net', was: [AWAY], token: 't-a' }] }))
   const reg = createSpawnRegistry(root, { bootId: 'before' }), host = createSupervisorHost(root, reg)
-  const run = async (id: string, srv: string) => { reg.intent(id); const { child } = await host.launch(id, srv, { command: '/bin/cat', args: [], cwd: root, env: { PATH: '/bin' } }); const pid = child.pid!; child.detach(); return pid }
+  const run = async (id: string, srv: string) => { reg.intent(id); const { child } = (await host.launch(id, srv, { command: '/bin/cat', args: [], cwd: root, env: { PATH: '/bin' } }))!; const pid = child.pid!; child.detach(); return pid }
   const refused = await run('no1', NO), away = await run('away1', AWAY)
   const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
   const { p } = daemon(root, nobody.port, ['--supervised'])
@@ -270,7 +270,7 @@ test('a list lost with a damaged settings.json stops nothing that ran before', {
   list(root, [remote('x', x.url), remote('off', 'http://100.99.2.50:4000')])
   const reg = createSpawnRegistry(root, { bootId: 'before' }), host = createSupervisorHost(root, reg)
   reg.intent('off1')
-  const { child } = await host.launch('off1', 'http://100.99.2.50:4000', { command: '/bin/cat', args: [], cwd: root, env: { PATH: '/bin' } })
+  const { child } = (await host.launch('off1', 'http://100.99.2.50:4000', { command: '/bin/cat', args: [], cwd: root, env: { PATH: '/bin' } }))!
   const off = child.pid!
   child.detach()
   const { p } = daemon(root, nobody.port, ['--supervised'])
@@ -316,7 +316,7 @@ test('a session started while the background service takes over from the app\'s 
 async function leftBehind(root: string, id: string, srv: string, bid?: string): Promise<number> {
   const reg = createSpawnRegistry(root, { bootId: 'before' })
   reg.intent(id)
-  const { child } = await createSupervisorHost(root, reg).launch(id, srv, { command: '/bin/cat', args: [], cwd: root, env: { PATH: '/bin' } }, bid)
+  const { child } = (await createSupervisorHost(root, reg).launch(id, srv, { command: '/bin/cat', args: [], cwd: root, env: { PATH: '/bin' } }, bid))!
   child.detach()
   return child.pid!
 }
