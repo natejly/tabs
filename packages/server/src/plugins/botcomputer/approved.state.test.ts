@@ -198,9 +198,23 @@ test('a worktree of a submodule works in its own folder, whatever the submodule 
   git(sub, 'config', 'core.worktree', '../../../lib'); assert.equal(top(), fs.realpathSync(sub)); for (const [c, cwd] of [['git status', wt], ['npm --version', s.app]] as const) await stopped(s, c, cwd, why)
   git(sub, 'config', '--file', 'config', '--unset', 'core.worktree'); await all(); git(sub, 'config', '--file', 'worktrees/subwt/config.worktree', 'core.worktree', path.join(s.mine, '.git')); await stopped(s, 'npm --version', s.app, why)
   // or from the moment that the command says so
-  fs.rmSync(path.join(sub, 'worktrees/subwt/config.worktree')); git(sub, 'config', '--file', 'config', '--unset', 'extensions.worktreeConfig'); git(sub, 'config', '--file', 'config', 'core.worktree', '../../../lib'); await all()
+  for (const d of ['', 'worktrees/subwt']) fs.rmSync(path.join(sub, d, 'config.worktree')); git(sub, 'config', '--file', 'config', '--unset', 'extensions.worktreeConfig'); git(sub, 'config', '--file', 'config', 'core.worktree', '../../../lib'); await all()
   await stopped(s, 'git config extensions.worktreeConfig true && git checkout -- .', wt, why)
   await go('git rm -qf lib'); await go('git commit -qm "no lib"'); await all()
+})
+
+test('settings for one worktree that git leaves out stop a command that can turn them on', async (t) => {
+  const s = await clones(t), file = path.join(s.mine, '.git/config.worktree'), why = /The repository mine has settings in the file config\.worktree that git leaves out now, and this command can make git use them, so nothing was run\. Remove that file and ask again\./
+  const go = async (c: string, cwd = s.mine): Promise<void> => { const r = await s.approve(c, cwd); assert.equal(r.status, 'done', `${c}: ${r.result}`); assert.deepEqual(s.ran(), [], c) }
+  fs.writeFileSync(path.join(s.mine, '.gitattributes'), '* filter=x\n'); fs.writeFileSync(path.join(s.mine, 'docs/a.md'), 'changed')
+  git(s.mine, 'config', '--file', file, 'filter.x.clean', s.program('filter', 'cat'))
+  for (const c of ['git sparse-checkout set docs', 'git sparse-checkout set docs && git add -A', 'git sparse-checkout init --cone; git status', 'git config extensions.worktreeConfig true && git add -A']) await stopped(s, c, s.mine, why)
+  git(s.mine, 'config', 'extensions.worktreeConfig', 'false'); await stopped(s, 'git sparse-checkout set docs', s.mine, why); git(s.mine, 'config', '--unset', 'extensions.worktreeConfig')
+  await go('git status'); await go('git add -A && git commit -qm next') // git does not read the file there
+  // in use, the settings were read and are off, and git keeps its own in that file
+  git(s.mine, 'config', 'extensions.worktreeConfig', 'true'); fs.writeFileSync(path.join(s.mine, 'docs/a.md'), 'again'); await go('git sparse-checkout set docs && git add -A')
+  git(s.mine, 'config', '--unset', 'extensions.worktreeConfig'); fs.rmSync(file); git(s.mine, 'reset', '-q', '--hard')
+  for (const c of ['git sparse-checkout set docs', 'git sparse-checkout list', 'git sparse-checkout disable', 'npm --version']) await go(c)
 })
 
 test('what is left of a submodule and cannot be read stops only what can come to it', async (t) => {
