@@ -32,7 +32,7 @@ import { api } from '../api'
 import { tunnelMoves, type TunnelMove } from '../lib/previewTunnel'
 import { Favicon } from './Favicon'
 import { GroupBubble } from './GroupBubble'
-import { addToGroup, bandShift, editGroup, groupOf, groupSlot, moveGroup, newGroup, placeBeforeGroup, placeInGroup, dropGroup, pruneGroups, removeFromGroup, runs, tabGroups, useTabGroups, type TabGroup, groupColumns } from '../lib/tabGroups'
+import { addToGroup, bandShift, editGroup, groupOf, groupSlot, isBare, moveGroup, newGroup, placeBeforeGroup, placeInGroup, dropGroup, pruneGroups, removeFromGroup, runs, tabGroups, useTabGroups, type TabGroup, groupColumns } from '../lib/tabGroups'
 import { LayerPortal } from './BotWebHost'
 import { Icon, type IconName } from './icons'
 import { popOutApp } from '../lib/popout'
@@ -279,7 +279,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
     const units = [...(list.current?.querySelectorAll<HTMLElement>('.bs-list > *') ?? [])].flatMap((el) => {
       const drawn = [el, ...el.querySelectorAll<HTMLElement>('[data-tab-id]')].flatMap((e) => e.dataset.tabId ?? []), gid = el.dataset.gid, r = el.getBoundingClientRect()
       const own = groups.find((g) => g.id === gid)?.tabs ?? drawn, lead = mine.find((t) => own.includes(t.id))?.id // a group sits where its first tab is, even one drawn in a split elsewhere
-      return lead ? [{ left: r.left, right: r.right, first: lead, pinned: isPinnedTab(lead), gid, split: !!first && drawn.includes(first), bare: !drawn.length }] : []
+      return lead ? [{ left: r.left, right: r.right, first: lead, pinned: isPinnedTab(lead), gid, split: !!first && drawn.includes(first), bare: isBare(lead, drawn, isPinnedTab) }] : []
     })
     const right = list.current?.getBoundingClientRect().right ?? x
     return groupSlot(units, units.findIndex((u) => u.gid === gid), x >= right ? Infinity : x) // past the scroller is past the tabs scrolled out of it too
@@ -299,7 +299,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
     if (!c?.moved || !g) return // a press that slipped a little: groupEnd takes it as the click it was
     carry.current = null
     const to = slotOf(g.id, e.clientX)
-    if (to) { settle(); setOrder(moveGroup(ids, g, to.before, pair, groups)) }
+    if (to) { settle(); setOrder(moveGroup(ids, g, to.before, pair, groups, new Set(theirs.map((t) => t.id)))) }
   }
   const groupEnd = (g: TabGroup, e: DragEvent<HTMLElement>) => {
     const c = carry.current
