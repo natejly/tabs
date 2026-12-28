@@ -93,7 +93,7 @@ function AddressesDialog({ b, onClose, onSaved }: { b: BackendView; onClose(): v
           return (
             <li key={a} className="row gap-3">
               <span className="grow mono">{a}</span>
-              {p && <span className={`badge ${p.ok ? 'ok' : 'bad'}`}>{p.ok ? `${p.rttMs} ms` : t('No answer')}{best === a ? t(' · used') : ''}</span>}
+              {p && <span className={`badge ${p.ok ? 'ok' : 'bad'}`}>{p.ok ? `${p.rttMs} ms` : p.stranger ? t('Answers, but not as this server') : t('No answer')}{best === a ? t(' · used') : ''}</span>}
               <Button size="sm" variant="ghost" aria-label={`Move ${a} up`} disabled={i === 0} onClick={() => setAddrs(moveItem(addrs, i, -1))}>{t('Up')}</Button>
               <Button size="sm" variant="ghost" aria-label={`Move ${a} down`} disabled={i === addrs.length - 1} onClick={() => setAddrs(moveItem(addrs, i, 1))}>{t('Down')}</Button>
               <Button size="sm" variant="ghost" aria-label={`Remove ${a}`} disabled={addrs.length === 1} onClick={() => setAddrs(addrs.filter((x) => x !== a))}>{t('Remove')}</Button>

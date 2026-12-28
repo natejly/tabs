@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createHash, createHmac } from 'node:crypto'
-import { diagnose, raceRoutes, verifyDevice, type DiagDeps } from './connection'
+import { shownError } from '../renderer/src/lib/visibility'
+import { checkAddresses, diagnose, raceRoutes, verifyDevice, type DiagDeps } from './connection'
 import { cleanRoutes, setRoutes, toViews } from './backends'
 import type { Backend } from '@boathouse/protocol'
 
@@ -79,6 +80,22 @@ test('sec-5-03: a route is chosen only if it proves it issued the token; a faste
   const verify = async (u: string) => u !== 'https://stranger'
   const r = await raceRoutes(['https://home', 'https://stranger'], probe, 3000, verify)
   assert.equal(r.best, 'https://home')
-  assert.equal(r.probes.find((p) => p.url === 'https://stranger')!.ok, false)
+  assert.deepEqual([r.probes.find((p) => p.url === 'https://stranger')!.ok, r.probes.find((p) => p.url === 'https://stranger')!.stranger], [false, true]) // Test speed says so instead of a time
   assert.equal((await raceRoutes(['https://stranger'], probe, 3000, verify)).best, undefined)
+})
+
+test('saving addresses: a new one that answers without the proof is refused, a silent one may wait in the list but not lead it', async () => {
+  const b = { url: 'http://100.99.2.50:4000', routes: ['https://box.tail1.ts.net'] }, asked: string[] = []
+  const says: Record<string, 'proved' | 'stranger' | 'silent'> = { 'https://box.tail1.ts.net': 'proved', 'http://100.99.2.77:4000': 'stranger', 'http://100.99.2.78:4000': 'silent', 'http://100.99.2.79:4000': 'proved' }
+  const check = (...l: string[]) => checkAddresses(b, l, async (u) => { asked.push(u); return says[u]! })
+  assert.equal(await check(b.url, ...b.routes), undefined)
+  assert.deepEqual(asked, [], 'nothing new: nothing asked')
+  assert.equal(await check('https://box.tail1.ts.net', b.url), undefined, 'a saved one moves to the top once it proved itself')
+  assert.deepEqual(asked, ['https://box.tail1.ts.net'])
+  assert.match((await check('http://100.99.2.77:4000', b.url))!, /^100\.99\.2\.77:4000 answers, but not as this server/)
+  assert.match((await check(b.url, 'http://100.99.2.77:4000'))!, /not as this server/)
+  assert.match((await check('http://100.99.2.78:4000', b.url))!, /can't be the first address/)
+  assert.equal(await check(b.url, 'http://100.99.2.78:4000'), undefined)
+  assert.equal(await check('http://100.99.2.79:4000'), undefined)
+  for (const first of ['stranger', 'silent'] as const) { const m = (await checkAddresses(b, [`https://${'x'.repeat(63)}.tail1234ab.ts.net`], async () => first))!; assert.equal(shownError(m, false), m) }
 })

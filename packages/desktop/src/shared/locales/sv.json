@@ -3645,7 +3645,6 @@
  "This app view is not available: {err}": "Den här appvyn är inte tillgänglig: {err}",
  "This cannot be undone.": "Det går inte att ångra.",
  "This chat's model ({model}) is no longer connected, so {name} is using its own model. Pick another from the model chip.": "Den här chattens modell ({model}) är inte längre ansluten, så {name} använder sin egen modell. Välj en annan i modellchippet.",
- "This code expired before a computer used it. Get a new code.": "Koden gick ut innan en dator använde den. Hämta en ny kod.",
  "This commit changed no files.": "Den här committen ändrade inga filer.",
  "This computer": "Den här datorn",
  "This computer's app (watch and take over)": "Den här datorns app (titta och ta över)",

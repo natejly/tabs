@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -71,4 +72,21 @@ test('dataRootId: 12 hex, stable, path-normalised, differs per root', () => {
   assert.match(dataRootId('/a/b'), /^[0-9a-f]{12}$/)
   assert.equal(dataRootId('/a/b'), dataRootId('/a/b/../b'))
   assert.notEqual(dataRootId('/a/b'), dataRootId('/a/c'))
+})
+
+test('a unit test that names no data root gets a folder of its own process, never the owner\'s data; whoever names one, or a home, gets that', () => {
+  const home = mk()
+  touch(home, '.grokbot-clone', 'server.db')
+  const mod = JSON.stringify(new URL('../dataroot.ts', import.meta.url).href)
+  const ask = (env: Record<string, string>) => {
+    const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(BOATHOUSE_|GROKBOT_|NODE_TEST_CONTEXT$|NODE_OPTIONS$)/.test(k)))
+    const r = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), '--input-type=module', '-e', `const { resolveDataRoot: f } = await import(${mod}); console.log(JSON.stringify([f(), f(process.env, '/h'), f({ ...process.env }), f() === f()]))`], { encoding: 'utf8', env: { ...base, HOME: home, ...env } })
+    return JSON.parse(r.stdout) as [string, string, string, boolean]
+  }
+  const old = join(home, '.grokbot-clone')
+  const [root, given, copied, same] = ask({ NODE_TEST_CONTEXT: 'child-v8' })
+  assert.ok(root.startsWith(join(tmpdir(), 'boathouse-test-')) && same, root)
+  assert.deepEqual([given, copied], ['/h/.boathouse', old])
+  assert.equal(ask({ NODE_TEST_CONTEXT: 'child-v8', BOATHOUSE_DATA_ROOT: '/mine' })[0], '/mine')
+  assert.equal(ask({})[0], old, 'anything but a test')
 })

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
-import type { Hono } from 'hono'
+import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { COMMANDS_SETTINGS, isTailnetBindHost, PLATFORMS } from '@boathouse/protocol'
+import { COMMANDS_SETTINGS, isTailnetBindHost, isTailnetIpv4, PLATFORMS } from '@boathouse/protocol'
 import type { PairScope, CommandsSetting, Device, DeviceCommands, Machine, DeviceRefreshResponse, Entry, PairCompleteResponse, PairGrant, PairStartResponse, Platform, Principal } from '@boathouse/protocol'
 import { bindView, listenExtra, writeExtraBind } from '../../bind.js'
 import { appOwner, fromSshRelay, clientKey, isCli, closeSessions, isLoopback, isTailnet, ownerOnly, tailscaleLogin } from '../../auth.js'
@@ -11,12 +11,14 @@ import { HttpError, uid } from '../../util.js'
 import { instanceInfo } from '../../instance.js'
 import { DEFAULT_SERVER, post } from '../notify/push.js'
 import type { PluginManifest } from '../types.js'
+import { aloneRoutes, autoPair, autoPairTold, keptOut, letBack } from './alone.js'
 import { pairBackRoutes } from './pairback.js'
 import { Pairing } from './pairing.js'
 import { closeForwards, tunnelRoutes, tunnelUpgrades } from './ports.js'
 import { dropLinkedPeers, meshRoutes, notifyRevoked, selfAddresses, startMesh, phoneAddress } from './mesh.js'
 import { phoneClick, pingReason } from './rules.js'
 import { callerAt } from './tailnetid.js'
+import { callerIp, isJson, nonceRoute, plainTailnet, vouched, vouchRoute } from './vouch.js'
 import { CtxWeakMap, rawCtx } from '../../rawctx.js'
 
 export interface DeviceRow { id: string; label: string; platform: Platform; tokenHash: string; createdAt: number; lastSeenAt: number; pairedVia?: string; revokedAt?: number
@@ -35,13 +37,21 @@ export interface DeviceRow { id: string; label: string; platform: Platform; toke
   /** Issued for another linked server's client: that server and the client's device id there. Revoking either side revokes both (mesh.ts). */
   meshOrigin?: { server: string; deviceId: string }
   /** Origin rows only: the linked servers this device joined, so revoking it tells them. */
-  meshIssued?: string[] }
+  meshIssued?: string[]
+  /** Paired without a code and its token not used yet: that computer may never have got it (it quit, or the answer was lost), so it may ask again. */
+  unused?: true
+  /** Paired by itself, with no code. `news`: the owner was not told yet. */
+  alone?: true; news?: true
+  /** Revoked by its own app (its owner took this server off the list there), not by the owner here: it may come back. */
+  left?: true
+  /** What Tailscale calls the computer it is on (address, DNS name, node id), as far as known: revoked, it stays out under another machine id too. */
+  names?: string[] }
 
 export const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
 const TOUCH_MS = 60_000
 export const TOKEN_TTL_MS = 30 * 86_400_000
 export const REFRESH_GRACE_MS = 24 * 3_600_000 // the rotated-out token stays valid while its successor is unacknowledged
-const expiryOf = (d: DeviceRow) => d.expiresAt ?? d.lastSeenAt + TOKEN_TTL_MS
+export const expiryOf = (d: DeviceRow) => d.expiresAt ?? d.lastSeenAt + TOKEN_TTL_MS
 /** An owner-grant device acting as the owner. */
 const isViaDevice = (p: Principal | undefined) => p?.kind === 'owner' && !!p.via
 export const grantOf = (d: DeviceRow): PairGrant => d.grant ?? 'device'
@@ -70,7 +80,7 @@ function newPhoneTopic(): string {
   for (let i = 0; i < bits.length; i += 5) out += B32[parseInt(bits.slice(i, i + 5).padEnd(5, '0'), 2)]
   return out
 }
-const settings = (ctx: Ctx) => ctx.store<{ id: string; topicSealed?: string; origin?: string; on?: boolean }>('device_settings')
+const settings = (ctx: Ctx) => ctx.store<{ id: string; topicSealed?: string; origin?: string }>('device_settings')
 export function serveOrigin(ctx: Ctx): string | undefined {
   return settings(ctx).get('serve')?.origin
 }
@@ -134,29 +144,41 @@ export function mintPairCode(ctx: Ctx, url: string, label: string): string {
 
 const completeBody = z.object({ code: z.string().min(1).max(64), label: z.string().min(1).max(200), platform: z.enum(PLATFORMS as [Platform, ...Platform[]]), machineId: z.string().min(1).max(200).optional() })
 
-/** Test seam: who a tailnet caller is (tailnetid.ts asks tailscaled). */
-export const tailnetSeam = { callerAt }
-const autoPairOn = (ctx: Ctx): boolean => settings(ctx).get('tailnet-pair')?.on === true
+/** Test seam: who a tailnet caller is (tailnetid.ts asks tailscaled), and whether the Tabs there asked (vouch.ts asks it). */
+export const tailnetSeam = { callerAt, vouched }
+/** The Tailscale address a request comes from, itself or through `tailscale serve` here. */
+const placeOf = (c: Context): string[] => { const ip = clientKey(c).replace(/^::ffff:/i, ''); return isTailnetIpv4(ip) ? [ip] : [] }
+/** This server's own computer. */
+export const homeId = (ctx: Ctx): string | undefined => ctx.bridge.listMachines().find((m) => m.home)?.machineId
+const asked = new CtxWeakMap<Map<string, { own: Promise<boolean>; until: number }>>()
+/** Is that the owner's own computer? Kept for half a minute: every one of them looks here every minute. */
+function ownNow(ctx: Ctx, ip: string): Promise<boolean> {
+  const m = asked.get(ctx) ?? (asked.set(ctx, new Map()), asked.get(ctx)!), now = Date.now()
+  for (const [k, x] of m) if (x.until <= now) m.delete(k)
+  const x = m.get(ip) ?? { own: tailnetSeam.callerAt(ip).then((w) => typeof w === 'object'), until: now + 30_000 }
+  m.set(ip, x)
+  return x.own
+}
 
 type Enrolling = Omit<z.infer<typeof completeBody>, 'code'>
 /** Why this machine id cannot be paired now, if so. */
 function refusePaired(ctx: Ctx, b: Enrolling): string | undefined {
-  // A machine id the server already knows (hello or credential) is replaceable only when its own device row is revoked or expired; a credential-only machine is never claimable here.
+  // A machine id the server already knows (hello or credential) is replaceable only when its own device row is revoked, expired, or never used (that computer paired by itself and may not have got its token); a credential-only machine is never claimable here.
   const existing = b.machineId ? rows(ctx).get(b.machineId) : undefined
-  const replaceable = !!existing && (!!existing.revokedAt || Date.now() > expiryOf(existing))
+  const replaceable = !!existing && (!!existing.revokedAt || Date.now() > expiryOf(existing) || !!existing.unused)
   if (b.machineId && (ctx.bridge.isHome(b.machineId) || (existing && !replaceable))) return 'That computer is already paired.'
   if (b.machineId && !existing && ctx.bridge.known(b.machineId)) return 'This server already knows that computer from a connection that was not paired. Remove it in Settings › Serving first, then pair again.'
   return undefined
 }
 
 /** Makes the device row and its token. The caller has checked the code (or the tailnet identity) and `refusePaired`. */
-function enroll(ctx: Ctx, b: Enrolling, m: { grant: PairGrant; secrets: boolean; label?: string; by?: string; scope?: PairScope }, login?: string, via?: 'tailnet'): PairCompleteResponse {
+function enroll(ctx: Ctx, b: Enrolling, m: { grant: PairGrant; secrets: boolean; label?: string; by?: string; scope?: PairScope }, names: string[], login?: string, via?: 'tailnet'): PairCompleteResponse {
   const { grant, secrets, label: named, by, scope } = m
   const deviceToken = crypto.randomBytes(32).toString('hex')
   const deviceId = b.machineId ?? uid()
   const now = Date.now()
   const label = named ?? b.label // the minter may name the device (`pnpm pair --label`)
-  rows(ctx).put({ id: deviceId, label, platform: b.platform, tokenHash: sha(deviceToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, ...(login ? { pairedVia: login } : {}), ...(grant === 'owner' ? { grant } : {}), ...(scope ? { scope } : {}), ...(by ? { parentDeviceId: by } : {}) })
+  rows(ctx).put({ id: deviceId, label, platform: b.platform, tokenHash: sha(deviceToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, ...(login ? { pairedVia: login } : {}), ...(grant === 'owner' ? { grant } : {}), ...(scope ? { scope } : {}), ...(by ? { parentDeviceId: by } : {}), ...(names.length && b.platform !== 'ios' ? { names } : {}), ...(via ? { unused: true as const, alone: true as const, news: true as const } : {}) })
   // A re-pair starts from nothing: the old credential and secrets flag go first, then the flag is exactly what the code carried. Secrets need a machine id to name the machine; a code that cannot be tied to one grants none.
   if (b.machineId) ctx.bridge.revokeCredential(deviceId)
   const secretsGranted = secrets && !!b.machineId && b.platform !== 'ios'
@@ -184,7 +206,10 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
       if (d.revokedAt || now > expiryOf(d)) continue
       for (const h of [d.tokenHash, ...(d.prevTokenHash && (d.prevValidUntil ?? 0) > now ? [d.prevTokenHash] : [])]) if (h.startsWith(k)) return c.json({ proof: crypto.createHmac('sha256', h).update(nonce).digest('hex') })
     }
-    return c.json({ error: 'Unknown' }, 404)
+    // Its owner removed it here: said with the same kind of proof, so that computer ends what it runs for this server instead of waiting for it to come back. One that was away too long hears that too, so it can ask for a new token without giving up one that still works.
+    const why = (word: string, l: DeviceRow[]) => { const h = l.flatMap((d) => [d.tokenHash, d.prevTokenHash ?? '']).find((x) => x.startsWith(k)); return h && { [word]: crypto.createHmac('sha256', h).update(`${word}:${nonce}`).digest('hex') } }
+    const all = rows(ctx).list()
+    return c.json({ error: 'Unknown', ...(why('revoked', all.filter((d) => d.revokedAt)) ?? why('expired', all.filter((d) => !d.revokedAt && now > expiryOf(d)))) }, 404)
   })
   app.post('/pair/complete', async (c) => {
     const login = tailscaleLogin(c)
@@ -195,7 +220,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     if (!isLoopback(c) && !isTailnet(c) && !login && !viaRelay) return c.json({ error: 'Pair from the same computer or over Tailscale.' }, 403)
     const ip = clientKey(c)
     if (!p.allow(ip)) return c.json({ error: 'Too many attempts. Wait a minute and try again.' }, 429)
-    if (!(c.req.header('content-type') ?? '').toLowerCase().startsWith('application/json')) return c.json({ error: 'Send JSON' }, 415) // text/plain is a no-preflight "simple" request any web page can fire
+    if (!isJson(c)) return c.json({ error: 'Send JSON' }, 415) // text/plain is a no-preflight "simple" request any web page can fire
     const b = completeBody.parse(await c.req.json())
     const replay = p.replayOf(b.code, { label: b.label, platform: b.platform, machineId: b.machineId, ip })
     if (replay) {
@@ -213,30 +238,43 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     // `ios` is what grants phone powers (ownerOrPhone), and the redeemer says what it is: only a code minted as a phone code (the Settings > Serving code, `pnpm pair --phone`) may make one.
     if (b.platform === 'ios' && !minted.phone) return c.json({ error: 'That code cannot pair a phone. Show a pairing code in Settings > Serving, on the computer that runs the server.' }, 403)
     p.complete(b.code, ip)
-    const out = enroll(ctx, b, minted, login)
+    const names = placeOf(c), out = enroll(ctx, b, minted, names, login)
+    if (b.platform !== 'ios') letBack(ctx, out.deviceId, names)
     p.remember(b.code, { label: b.label, platform: b.platform, machineId: b.machineId, ip }, out) // a lost response can be retried with the same request
     return c.json(out)
   })
-  // Opt-in, off by default: the owner's other computers on the same Tailscale account pair without a code. Only a direct tailnet socket counts (no proxy, no header), and tailscaled here says whose machine it is.
-  app.get('/pair/tailnet', (c) => c.json({ on: isTailnet(c) && autoPairOn(ctx) }))
+  // The owner's other computers on the same Tailscale account pair without a code. Only a direct tailnet socket counts (no proxy, no header), tailscaled here says whose machine it is, and the Tabs there says that it asked.
+  // `machineId`: so the app that looks here knows a computer it has already, or that its owner removed, at whatever address. Only for the owner's own computers.
+  app.get('/pair/tailnet', async (c) => {
+    if (!plainTailnet(c)) return c.json({ on: false }, 403)
+    const on = autoPair(ctx) === 'on', id = on && (await ownNow(ctx, callerIp(c))) ? homeId(ctx) : undefined
+    return c.json({ on, ...(id ? { machineId: id } : {}) })
+  })
+  vouchRoute(app, ctx, (ip) => pairing(ctx).allow(ip))
   app.post('/pair/tailnet', async (c) => {
     const no = { error: 'This server does not pair without a code. Get a code on the computer that runs it.' }
-    if (!isTailnet(c) || !autoPairOn(ctx)) return c.json(no, 403)
-    const ip = clientKey(c)
+    if (!isTailnet(c) || autoPair(ctx) !== 'on') return c.json(no, 403)
+    const ip = callerIp(c)
     if (!pairing(ctx).allow(ip)) return c.json({ error: 'Too many attempts. Wait a minute and try again.' }, 429)
-    // A web page open on one of those computers must not be able to ask: no Origin, JSON only, and the Host is a tailnet address, not a name (DNS rebinding).
-    if (c.req.header('origin') !== undefined || !isTailnetBindHost((c.req.header('host') ?? '').replace(/:\d+$/, ''))) return c.json(no, 403)
-    if (!(c.req.header('content-type') ?? '').toLowerCase().startsWith('application/json')) return c.json({ error: 'Send JSON' }, 415)
-    const b = completeBody.omit({ code: true }).required({ machineId: true }).parse(await c.req.json())
+    if (!plainTailnet(c)) return c.json(no, 403)
+    if (!isJson(c)) return c.json({ error: 'Send JSON' }, 415)
+    const { nonce, ...b } = completeBody.omit({ code: true }).required({ machineId: true }).extend({ nonce: z.string().max(100).optional() }).parse(await c.req.json())
     if (b.platform === 'ios') return c.json(no, 403)
-    const refuse = (why: string, error: string, status: 403 | 409 | 503) => { ctx.audit.log('tailnet_pair_refused', undefined, { ip, why }); return c.json({ error }, status) }
-    const who = await tailnetSeam.callerAt(ip.replace(/^::ffff:/i, ''))
+    const refuse = (why: string, error: string, status: 403 | 409 | 503, reason?: 'removed') => { ctx.audit.log('tailnet_pair_refused', undefined, { ip, why }); return c.json({ error, ...(reason ? { reason } : {}) }, status) }
+    if (!nonce) return refuse('no vouch', 'Update Tabs on the computer you are pairing from, or use a code.', 403)
+    const who = await tailnetSeam.callerAt(ip)
     if (who === 'unknown') return refuse('tailscale did not answer', 'That computer could not ask Tailscale who is calling. Open Tailscale there and try again, or use a code.', 503)
-    if (who !== 'own') return refuse('not an own computer', no.error, 403)
-    if (!autoPairOn(ctx)) return c.json(no, 403) // turned off while Tailscale was asked
-    const taken = rows(ctx).get(b.machineId)?.revokedAt ? 'That computer was removed from this server. Pair it with a code.' : refusePaired(ctx, b)
-    if (taken) return refuse('already known or removed', taken, 409)
-    return c.json(enroll(ctx, b, { grant: 'owner', secrets: false }, undefined, 'tailnet')) // the same power as an Add a computer code
+    if (who === 'other') return refuse('not an own computer', no.error, 403)
+    const said = await tailnetSeam.vouched(ip, nonce, b.machineId)
+    if (said === 'silent') return refuse('nothing there vouches', 'That computer could not reach Tabs on this one. Check that a firewall or Tailscale\'s "Allow incoming connections" here is not in the way, or use a code.', 403) // the app asks only while its server is open
+    if (said !== 'yes') return refuse('not asked by Tabs there', 'That computer could not check that Tabs on this one asked. Try again, or use a code.', 403)
+    if (autoPair(ctx) !== 'on') return c.json(no, 403) // turned off while the others were asked
+    const names = [...new Set([...who.names, ip])], out = keptOut(ctx, [b.machineId, ...names])
+    if (out === 'removed') return refuse('removed', 'That computer removed this one. To pair again, use a code from there.', 409, 'removed')
+    if (out) return refuse(out, out === 'unsure' ? "That computer can't tell this one from one its owner said no to. To pair, use a code from there." : 'Its owner chose there that this computer may not run things on that one. To pair, use a code from there.', 409)
+    const taken = refusePaired(ctx, b)
+    if (taken) return refuse('already known', taken, 409)
+    return c.json(enroll(ctx, b, { grant: 'owner', secrets: false, label: who.name }, names, undefined, 'tailnet')) // the same power as an Add a computer code; the name is Tailscale's, not the caller's claim
   })
 }
 
@@ -270,23 +308,26 @@ function routes(app: Hono, ctx: Ctx): void {
   // What this server is (its name, platform and zone), so clients say "sliger-ubuntu" instead of "this Mac". Any signed-in client may ask.
   app.get('/api/instance', async (c) => c.json({ ...instanceInfo(ctx.settings.get().instanceName), ...((c.get('principal' as never) as Principal | undefined)?.kind === 'owner' ? { addresses: await selfAddresses(ctx) } : {}) }))
   app.use('/api/bind', ownerOnly)
-  app.get('/api/bind', (c) => c.json(bindView(ctx)))
+  const bind = () => ({ ...bindView(ctx), autoPair: autoPair(ctx) })
+  app.get('/api/bind', (c) => c.json(bind()))
   app.put('/api/bind', async (c) => {
     const b = z.object({ host: z.string().max(64).nullable() }).parse(await c.req.json())
     const host = b.host === null ? null : b.host.trim()
     if (host !== null && !isTailnetBindHost(host)) throw new HttpError(400, 'host must be an IPv4 address in 100.64.0.0/10')
+    if (host !== null) autoPairTold(ctx) // where it is opened says what else that does
     writeExtraBind(ctx, host)
     await listenExtra(host)
-    return c.json(bindView(ctx))
+    return c.json(bind())
   })
   // Before the owner gate on purpose: the app checks its own token here at launch.
   app.get('/api/devices/me', (c) => {
     const p = c.get('principal' as never) as Principal | undefined
     const id = deviceIdOf(p)
     if (!id) return c.json({ kind: 'owner' })
-    const d = rows(ctx).get(id)
-    // `online` (computers only; a phone's shape is unchanged): whether its daemon is connected now, so `boathouse-daemon join` can confirm the pairing from the server's side.
-    return c.json({ deviceId: id, label: d?.label ?? '', expiresAt: d ? expiryOf(d) : 0, ...(d && d.platform !== 'ios' ? { online: ctx.bridge.isOnline(id) } : {}), ...(p?.kind === 'owner' ? { grant: 'owner' } : {}) })
+    const d = rows(ctx).get(id), at = placeOf(c)
+    if (d && d.platform !== 'ios' && at.length && !d.names?.includes(at[0]!)) rows(ctx).put({ ...d, names: [...(d.names ?? []).filter((n) => !isTailnetIpv4(n)), ...at] }) // paired before names were kept, or its address changed
+    // Computers only; a phone's shape is unchanged. `online`: whether its daemon is connected now, so `boathouse-daemon join` can confirm the pairing from the server's side. `server`: which computer this is, so the app knows it at another address.
+    return c.json({ deviceId: id, label: d?.label ?? '', expiresAt: d ? expiryOf(d) : 0, ...(d && d.platform !== 'ios' ? { online: ctx.bridge.isOnline(id), server: homeId(ctx) } : {}), ...(p?.kind === 'owner' ? { grant: 'owner' } : {}) })
   })
   // Rotates the caller's token. Same pre-gate spot as /me: a device manages only itself.
   app.post('/api/devices/me/refresh', (c) => {
@@ -310,17 +351,17 @@ function routes(app: Hono, ctx: Ctx): void {
     ctx.audit.log('device_token_refreshed', undefined, { deviceId: d.id }) // never the token
     return c.json({ deviceId: d.id, deviceToken, expiresAt: now + TOKEN_TTL_MS } satisfies DeviceRefreshResponse)
   })
-  // A phone forgetting a server: revokes only its own token (revoking others is DELETE /api/devices/:id below).
-  app.delete('/api/devices/me', (c) => {
+  // A device forgetting this server: revokes only its own token (revoking others is DELETE /api/devices/:id below).
+  const forget = (c: Context, added: boolean) => {
     const id = deviceIdOf(c.get('principal' as never) as Principal | undefined)
     if (!id) throw new HttpError(400, 'Only a paired device can forget itself')
     const d = rows(ctx).get(id)
     if (d && !d.revokedAt) {
       let reset = false
-      const tree = [id, ...descendants(ctx, id)]
+      const tree = [id, ...(added ? descendants(ctx, id) : [])]
       for (const x of tree) {
         const row = rows(ctx).get(x)!
-        rows(ctx).put({ ...row, revokedAt: Date.now() })
+        rows(ctx).put({ ...row, revokedAt: Date.now(), ...(added ? {} : { left: true as const }) })
         ctx.bridge.revokeCredential(x)
         if (!ctx.bridge.isHome(x)) ctx.bridge.machines.del(x) // a computer leaving (`boathouse-daemon remove`) leaves no offline ghost in the list
         closeSessions(ctx, x)
@@ -331,7 +372,10 @@ function routes(app: Hono, ctx: Ctx): void {
       if (reset) return c.json({ ok: true, phoneTopicReset: true })
     }
     return c.json({ ok: true })
-  })
+  }
+  app.delete('/api/devices/me', (c) => forget(c, true))
+  // The app took this server off its list. What it added here stays: a phone paired from that computer uses this server on its own.
+  app.post('/api/devices/me/leave', (c) => forget(c, false))
   // Only the owner or a paired phone (iOS) may list/revoke devices; other device tokens (e.g. the Chrome side panel) stay out.
   const notPhone = (p: Principal | undefined) => p?.kind === 'device' && rows(ctx).get(p.deviceId)?.platform !== 'ios'
   const PHONE_ONLY = { error: 'Only the home device or a paired phone can do that' }
@@ -429,17 +473,12 @@ function routes(app: Hono, ctx: Ctx): void {
     if (wait) ctx.hub.publish('pairrequest', wait)
     return c.json({ ...out, ...(needsApproval ? { pendingApproval: true } : {}) } satisfies PairStartResponse)
   })
-  // Pairing without a code for the owner's own Tailscale computers. Only the app on the home device may change it, as with approving a code.
-  app.get('/api/devices/pair/tailnet', (c) => c.json({ on: autoPairOn(ctx) }))
-  app.put('/api/devices/pair/tailnet', async (c) => {
-    const p = c.get('principal' as never) as Principal | undefined
-    if (!appOwner(p) || p?.kind !== 'owner' || p.via) return c.json({ error: 'Only the home device, in the app, can change this' }, 403)
-    const { on } = z.object({ on: z.boolean() }).parse(await c.req.json())
-    settings(ctx).put({ id: 'tailnet-pair', on })
-    ctx.audit.log('tailnet_pair_set', undefined, { on })
-    return c.json({ on })
+  aloneRoutes(app, ctx, (gone) => notifyRevoked(ctx, gone)) // pairing without a code for the owner's own Tailscale computers
+  nonceRoute(app, ctx)
+  pairBackRoutes(app, ctx, async (ip, machineId) => {
+    const who = autoPair(ctx) === 'on' ? await tailnetSeam.callerAt(ip) : 'other'
+    return typeof who === 'object' && !keptOut(ctx, [machineId, ip, ...who.names])
   })
-  pairBackRoutes(app, ctx, async (ip) => autoPairOn(ctx) && (await tailnetSeam.callerAt(ip)) === 'own')
   // The owner's answer to a code the `tabs` command asked for. Only the app's own owner token: the command's token, a Bot's shell and a paired device are refused.
   app.get('/api/devices/pair/requests', (c) => { const w = pairing(ctx).awaiting(); return c.json(w ? [w] : []) })
   app.post('/api/devices/pair/requests/:id', async (c) => {
@@ -474,9 +513,9 @@ const devices: PluginManifest = {
     // The current token seen on a touching request is the client's ack of a refresh: drop the old token now. A stream's re-check (touch false) never writes, so it does not ack; the next real request will.
     const touching = opts?.touch !== false
     if (touching && h === d.tokenHash && d.prevTokenHash) {
-      const { prevTokenHash: _a, prevValidUntil: _b, pendingTokenSealed: _c, pendingExpiresAt: _d, ...rest } = d
+      const { prevTokenHash: _a, prevValidUntil: _b, pendingTokenSealed: _c, pendingExpiresAt: _d, unused: _e, ...rest } = d
       rows(ctx).put({ ...rest, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS })
-    } else if (touching && now - d.lastSeenAt > TOUCH_MS) rows(ctx).put({ ...d, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS }) // sliding idle expiry rides the existing touch; a stream's periodic re-check passes `touch: false`
+    } else if (touching && (d.unused || now - d.lastSeenAt > TOUCH_MS)) rows(ctx).put({ ...d, unused: undefined, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS }) // sliding idle expiry rides the existing touch; a stream's periodic re-check passes `touch: false`
     // The one place a token becomes a principal: an owner grant resolves to the owner, carrying the device so the audit trail can name it. Revoked or expired rows returned above.
     if (d.grant === 'owner') return { kind: 'owner', via: d.id, ...(d.scope ? { scope: d.scope } : {}) }
     return { kind: 'device', deviceId: d.id, platform: d.platform, ...(d.scope ? { scope: d.scope } : {}) }

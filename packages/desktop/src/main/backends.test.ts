@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Backend } from '@boathouse/protocol'
-import { fallbackChoices, instanceNameOf, LOCAL_ID, nameForUrl, readBackends, removeBackend, renameBackend, toViews, upsertRemote } from './backends'
+import { keepOut, fallbackChoices, instanceNameOf, LOCAL_ID, nameForUrl, namesOf, otherAddresses, readBackends, refusedBefore, removeBackend, removedAfter, renameBackend, servable, setRoutes, toViews, upsertRemote } from './backends'
 
 const L = { url: 'http://localhost:4000', name: 'Mac (local)' }
 let n = 0
@@ -128,6 +128,10 @@ test('local-settings: migrate on first read, write back, mirror remoteServer to 
   assert.ok(ls.setActiveBackend(added))
   assert.ok(ls.removeBackend(added))
   assert.equal(ls.getBackendState().activeId, LOCAL_ID)
+  ls.addRemovedComputer(['m-b', '100.99.2.60'])
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).removedComputers, [['two.example.com'], ['m-b', '100.99.2.60']]) // both survive a restart
+  ls.removeBackend(ls.addBackend({ url: 'http://100.99.2.60:4000', token: 'T4', name: 'three' })) // paired by hand and removed again
+  assert.deepEqual(ls.getRemovedComputers(), [['two.example.com'], ['100.99.2.60']])
   assert.equal(ls.removeBackend(LOCAL_ID), false)
   assert.equal(ls.renameBackend(LOCAL_ID, 'Desk'), true)
   assert.equal(ls.getBackendState().backends[0]!.name, 'Desk')
@@ -151,4 +155,81 @@ test('Serving, the palette entry are everyday surfaces: none is gated on Dev mod
   const r = join(import.meta.dirname, '../renderer/src')
   for (const f of ['lib/backends.ts', 'lib/palette.ts']) assert.doesNotMatch(readFileSync(join(r, f), 'utf8'), /devMode|useDevMode/, f)
   assert.match(readFileSync(join(r, 'lib/useCommands.ts'), 'utf8'), /window\.desktop\.listBackends\) add\(SWITCH_BACKEND/) // gated on the API, not on Dev mode
+})
+
+test('an address taken off the list is remembered (a session may be filed under it) but not shown, and survives a read', () => {
+  const l = [readBackends({}, L).backends[0]!, remote({ id: 'a', url: 'http://100.99.2.50:4000', routes: ['https://a.tail1.ts.net'] })]
+  const next = readBackends({ backends: setRoutes(l, 'a', ['https://a.tail1.ts.net'])! }, L).backends
+  const a = next.find((b) => b.id === 'a')!
+  assert.deepEqual([a.url, a.routes, a.was], ['https://a.tail1.ts.net', undefined, ['http://100.99.2.50:4000']])
+  assert.deepEqual(otherAddresses(a, next), { was: ['http://100.99.2.50:4000'] }, 'apart from the ones to connect to')
+  assert.ok(!JSON.stringify(toViews(next, 'a', 'a')).includes('100.99.2.50'))
+  assert.equal(setRoutes(next, 'a', ['https://a.tail1.ts.net', 'http://100.99.2.50:4000'])!.find((b) => b.id === 'a')!.was, undefined, 'put back')
+  assert.deepEqual(otherAddresses(a, [...next, remote({ id: 'b', url: 'http://100.99.2.50:4000/', token: 'U' })]), {}, 'another server has that number now')
+})
+
+test('the same computer at a new address updates its entry and keeps the owner\'s no; a proven extra address is added', () => {
+  const l = [readBackends({}, L).backends[0]!, remote({ id: 'a', url: 'https://a.tail1.ts.net', noServe: true, machineId: 'm-a' })]
+  const moved = upsertRemote(l, { url: 'http://100.64.0.9:4000', token: 'T2', name: 'a', machineId: 'm-a' }, 5, id)
+  assert.equal(moved.id, 'a')
+  const a = moved.backends.find((b) => b.id === 'a')!
+  assert.deepEqual([moved.backends.length, a.url, a.token, a.routes, a.noServe], [2, 'http://100.64.0.9:4000', 'T2', ['https://a.tail1.ts.net'], true])
+  assert.equal(upsertRemote(l, { url: 'http://100.64.0.9:4000', token: 'T2', name: 'c', machineId: 'm-c' }, 5, id).backends.length, 3)
+  const T = l[1]!.token, also = upsertRemote(l, { url: 'http://100.64.0.9:4000', token: T, name: 'a' }, 5, id)
+  const b = also.backends.find((x) => x.id === 'a')!
+  assert.deepEqual([also.backends.length, b.url, b.routes], [2, 'https://a.tail1.ts.net', ['http://100.64.0.9:4000']], 'the same pairing: the address the token was given at stays first')
+  assert.equal(upsertRemote(l, { url: 'https://a.tail1.ts.net/', token: T, name: 'a' }, 5, id).backends.find((x) => x.id === 'a')!.routes, undefined)
+})
+
+test('pairing again at another address of a server in the list does not list it twice: the pairing (token) is what it is known by', () => {
+  const A = 'http://100.64.0.9:4000', NAME = 'https://a.tail1.ts.net', l = [readBackends({}, L).backends[0]!, remote({ id: 'a', url: NAME, routes: [A], token: 'T' })]
+  const again = upsertRemote(l, { url: A, token: 'T', name: 'x', noServe: false }, 5, id)
+  assert.deepEqual([again.id, again.backends.length, again.backends[1]!.url, again.backends[1]!.routes], ['a', 2, NAME, [A]])
+})
+
+test('servable: one entry per pairing, at the addresses of both when an older version listed it twice; a no at either holds', () => {
+  const A = 'http://100.64.0.9:4000', NAME = 'https://a.tail1.ts.net', local = readBackends({}, L).backends[0]!
+  const one = remote({ id: 'a', url: NAME, token: 'T' }), two = remote({ id: 'b', url: A, token: 'T' }), other = remote({ id: 'c', url: 'https://c.tail1.ts.net', token: 'U' })
+  assert.deepEqual(servable([local, one, two, other]).map((b) => [b.id, b.routes]), [[LOCAL_ID, undefined], ['a', [A]], ['c', undefined]])
+  assert.deepEqual(otherAddresses(servable([one, two])[0]!, [one, two]), { also: [A] })
+  assert.deepEqual(servable([local, one, { ...two, noServe: true }, other]).map((b) => b.id), [LOCAL_ID, 'c'])
+})
+
+test('refusedBefore: a computer the owner said no to is known by its id or address; one that never said its id may be it', () => {
+  const offer = { url: 'http://100.64.0.9:4000', machineId: 'm-a' }
+  const list = (o: Partial<Backend>) => [remote({ id: 'x', url: 'https://a.tail1.ts.net', noServe: true, ...o })]
+  assert.equal(refusedBefore(list({ machineId: 'm-a' }), offer), 'no')
+  assert.equal(refusedBefore(list({ url: 'http://100.64.0.9:4000/' }), offer), 'no')
+  assert.equal(refusedBefore(list({}), offer), 'unsure')
+  assert.equal(refusedBefore(list({ machineId: 'm-other' }), offer), undefined)
+  assert.equal(refusedBefore(list({ noServe: undefined }), offer), undefined)
+  for (const at of [{ routes: ['http://100.64.0.9:4000/'] }, { was: ['http://100.64.0.9:4000'] }]) assert.equal(refusedBefore(list({ machineId: 'm-before-it-was-set-up-again', ...at }), offer), 'unsure')
+})
+
+test('a computer taken off the list is remembered by every name it had, until it is in the list again', () => {
+  const r = (id: string, url: string, more: object = {}) => ({ id, name: id, url, token: id, kind: 'remote' as const, pairedAt: 0, lastUsedAt: 0, ...more })
+  const box = r('b', 'https://Box.t1.ts.net', { machineId: 'm-b', routes: ['http://100.64.0.3:4000'] }), mac = r('m', 'http://100.64.0.4:4000')
+  assert.deepEqual(namesOf(box), ['m-b', 'box.t1.ts.net', '100.64.0.3'])
+  const gone = removedAfter(undefined, [box, mac], [mac])
+  assert.deepEqual(gone, [namesOf(box)])
+  assert.deepEqual(removedAfter(gone, [mac], [mac]), gone) // any other change keeps it
+  assert.deepEqual(removedAfter(gone, [mac], [mac, r('n', 'http://100.64.0.3:4000')]), []) // paired by hand, at one of its addresses
+  assert.deepEqual(removedAfter(gone, [mac], [mac, r('n', 'https://new.example', { machineId: 'm-b' })]), [])
+  assert.deepEqual(removedAfter([], [box, r('b2', 'http://100.64.0.3:4000')], [r('b2', 'http://100.64.0.3:4000')]), []) // listed twice: it is still here
+  assert.deepEqual(removedAfter(['junk', [1], [], ['ok']], [], []), [['ok']])
+})
+
+test('what the server here keeps out: the removed and the refused, and what only it still knows, until that one is in the list again', () => {
+  const local = readBackends({}, L).backends[0]!, no = remote({ id: 'a', url: 'https://a.tail1.ts.net', noServe: true, machineId: 'm-a' }), none = { removed: [], refused: [], unsure: false }
+  assert.deepEqual(keepOut([local, no], [['m-x']], none), { removed: [['m-x']], refused: [['m-a', 'a.tail1.ts.net']], unsure: false })
+  assert.equal(keepOut([local, { ...no, machineId: undefined }], [], none).unsure, true)
+  const there = { removed: [['m-x']], refused: [['m-a', 'a.tail1.ts.net']], unsure: true }
+  assert.deepEqual(keepOut([local], [], there), { removed: [['m-x'], ['m-a', 'a.tail1.ts.net']], refused: [], unsure: false }) // the list here started over
+  assert.deepEqual(keepOut([local, { ...no, noServe: undefined }, remote({ id: 'x', url: 'https://x.tail1.ts.net', machineId: 'm-x' })], [], there), none)
+})
+
+test('pairing by itself with one that is in the list keeps its entry, whatever address and id it has now', () => {
+  const l = [readBackends({}, L).backends[0]!, remote({ id: 'a', url: 'https://a.tail1.ts.net' })]
+  const r = upsertRemote(l, { id: 'a', url: 'http://100.64.0.9:4000', token: 'T2', name: 'x', machineId: 'm-new' }, 5, id)
+  assert.deepEqual([r.id, r.backends.length, r.backends[1]!.token], ['a', 2, 'T2'])
 })

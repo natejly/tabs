@@ -149,7 +149,10 @@ test('sec-5-03: /device-proof answers only for a live device token, and only wit
     assert.equal((await ask(key.slice(0, 12), 'nothex')).status, 400)
     assert.equal((await ask(key.slice(0, 12), 'ab'.repeat(2))).status, 400) // too short a nonce
     await fetch(`${r.base}/api/devices/${paired.deviceId}`, { method: 'DELETE', headers: r.owner })
-    assert.equal((await ask(key.slice(0, 12))).status, 404) // revoked: no proof
+    const gone = await ask(key.slice(0, 12))
+    assert.equal(gone.status, 404) // revoked: no proof
+    assert.equal(((await gone.json()) as { revoked?: string }).revoked, createHmac('sha256', key).update(`revoked:${nonce}`).digest('hex'), 'but it says so, in a way only this server can')
+    assert.equal(((await (await ask('0'.repeat(12))).json()) as { revoked?: string }).revoked, undefined)
   } finally { r.close() }
 })
 

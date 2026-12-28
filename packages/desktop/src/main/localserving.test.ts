@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { enableServing, localComputers, mintComputerCode, servingStatus, type ServingDeps } from './localserving'
 import { parseJoin } from '@boathouse/protocol/joinlink'
 
-function rig(o: { ts?: { installed: boolean; ip?: string }; bind?: { hosts: string[]; tailnetIp?: string; restartRequired?: boolean } | 'down'; reachable?: boolean } = {}) {
+function rig(o: { ts?: { installed: boolean; ip?: string }; bind?: { hosts: string[]; tailnetIp?: string; restartRequired?: boolean; taken?: boolean } | 'down'; reachable?: boolean } = {}) {
   const calls: { m: string; url: string; auth: string; body?: any }[] = []
   let bind = o.bind ?? { hosts: ['127.0.0.1'] }
   const d: ServingDeps = {
@@ -29,6 +29,7 @@ test('servingStatus: every state', async () => {
   assert.equal((await servingStatus(rig({ bind: 'down' }).d)).state, 'server-down')
   assert.equal((await servingStatus(rig().d)).state, 'off')
   assert.equal((await servingStatus(rig({ bind: { hosts: ['127.0.0.1'], tailnetIp: '100.64.0.9', restartRequired: true } }).d)).state, 'restart')
+  assert.equal((await servingStatus(rig({ bind: { hosts: ['127.0.0.1'], tailnetIp: '100.64.0.9', restartRequired: true, taken: true } }).d)).state, 'taken')
   assert.deepEqual(await servingStatus(rig({ bind: { hosts: ['127.0.0.1', '100.64.0.9'], tailnetIp: '100.64.0.9' } }).d), { state: 'on', ip: '100.64.0.9', address: 'http://100.64.0.9:4000', reachable: true })
 })
 

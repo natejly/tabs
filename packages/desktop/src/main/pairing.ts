@@ -1,59 +1,112 @@
-import { hostname } from 'node:os'
+import { hostname, networkInterfaces } from 'node:os'
 import { BrowserWindow, dialog } from 'electron'
-import type { JoinResult, PairBack, PairBackOffer, PairGrant } from '@boathouse/protocol'
+import type { Backend, JoinResult, PairBack, PairBackOffer, PairGrant, TailnetComputer } from '@boathouse/protocol'
 import { machineId, syncDaemonServers } from './daemon'
-import { addBackend, getBackendState, renameBackend, setBackendMachine } from './local-settings'
-import { mintJoinBundle, parseJoin } from './join'
-import { readLocalToken, serverToken, serverUrl } from './server'
-import { reusablePairing } from './handoff'
+import { addBackend, addRemovedComputer, getBackendState, getRemovedComputers, keepOutLists, renameBackend, setBackendMachine, setBackendRoutes } from './local-settings'
+import { mintJoinBundle, parseJoin, phoneThatPaired, type PhoneWatch } from './join'
+import { ownServerToken, serverToken, serverUrl } from './server'
+import { dropDeadJoin, heldPairing, joinedInTerminal, reusablePairing } from './handoff'
 import { dataRoot } from './paths'
-import { instanceNameOf, nameForUrl } from './backends'
-import type { ServingDeps } from './localserving'
+import { AutoPair, type Answer, type At } from './autopair'
+import { instanceNameOf, MAX_ROUTES, namesOf, nameForUrl, refusedBefore } from './backends'
+import { deviceProof } from './connection'
+import { endAccess, ownPairing, toldOwner, vouch, type Own, type ServingDeps } from './localserving'
 import { nativeNote } from './notify'
-import { claimOffers, pairBack } from './pairback'
+import { claimOffers, machineOf, pairBack } from './pairback'
 import * as tailscale from './tailscale'
-import { switchBackend } from './workspaceMain'
+import { removeBackendAndSwitch, switchBackend } from './workspaceMain'
 import { pairRequestText } from './pairtext'
-import { pairFailure, pairTarget } from './pairaddress'
+import { alreadyPaired, isOwnAddress, pairFailure, pairTarget } from './pairaddress'
 import { isPairableUrl, LOCAL_URL } from './remote'
+import { provenAddress, smallJson } from '@boathouse/protocol/proof'
 
 /** Native yes/no before this computer is paired with another server; the renderer cannot answer it. What the code grants is not known until it is redeemed, so the result says it afterwards. */
 export async function confirmServerSwitch(url: string): Promise<boolean> {
   let host = url
   try { host = new URL(url).host } catch { /* show raw */ }
-  const opts = { type: 'question' as const, message: `Pair this computer with ${host}?`, detail: `${url}\n\nThe two computers can then use each other: each can run Bots, commands and coding sessions on the other. The other direction needs "Let other computers use this server" to be on here. Only continue if you set this up yourself.`, buttons: ['Pair', 'Cancel'], defaultId: 1, cancelId: 1 }
+  const opts = { type: 'question' as const, message: `Pair this computer with ${host}?`, detail: `${url}\n\nThe two computers can then use each other: each can run Bots, commands and coding sessions on the other. It can open this computer's own server only while "Let other computers use this server" is on here. Only continue if you set this up yourself.`, buttons: ['Pair', 'Cancel'], defaultId: 1, cancelId: 1 }
   const win = BrowserWindow.getFocusedWindow()
   return (await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))).response === 0
 }
 
+/** What a 409 to a code means here (pairaddress.ts), after a look whether the address is this computer's own server. */
+async function taken(url: string, said?: string): Promise<string> {
+  const ips = Object.values(networkInterfaces()).flatMap((l) => l ?? []).map((a) => a.address)
+  const { serveUrl } = await tailscale.status().catch(() => ({ serveUrl: undefined }))
+  const mine = isOwnAddress(url, { localUrl: LOCAL_URL, ips, ...(serveUrl ? { serveUrl } : {}) }) && (await ownServerToken().then(() => true, () => false)) // a tunnel can hold the port
+  return alreadyPaired(said, mine)
+}
+
+let last: Promise<void> = Promise.resolve()
+/** One pairing at a time, from asking to saved: the owner's press, an offer and pairing by itself may reach for the same computer at once, and the later one then finds what the earlier one saved. Resolves to what ends the turn. */
+function turn(): Promise<() => void> {
+  let done!: () => void
+  const before = last
+  last = new Promise<void>((r) => { done = r })
+  return before.then(() => done)
+}
+
+/** The servers named in a question the owner has not answered yet: pairing by itself waits for the answer. */
+const questions = new Set<string[]>()
+async function asking<T>(urls: readonly string[], ask: () => Promise<T>): Promise<T> {
+  const names = urls.flatMap((url) => namesOf({ url }))
+  questions.add(names)
+  try { return await ask() } finally { questions.delete(names) }
+}
+
+interface Got { token: string; grant: PairGrant; secrets: boolean }
+/** This computer's sign-in at the server at `url`: the one it holds already (then nothing is spent), else what `proof` gets there: a code, or a nonce that says Tabs here asks (devices/vouch.ts). `alone`: nobody pressed anything, so a limited pairing stays as it is. */
+async function redeem(url: string, proof: () => { code: string } | Promise<{ nonce: string }>, alone = false): Promise<Got | { error: string; status: number; reason?: string }> {
+  const reuse = await reusablePairing(dataRoot(), url, machineId())
+  if (reuse) return { token: reuse.token, grant: reuse.grant, secrets: false } // the code stays unspent
+  const held = await heldPairing(getBackendState().backends, url, machineId())
+  if (held && (alone || held.grant === 'owner')) return { token: held.token, grant: held.grant ?? 'device', secrets: held.secrets === true } // paired already, and the server takes one pairing per computer; a limited one asks, so the answer says why it stays limited
+  const p = await proof()
+  const r = await fetch(`${url}/pair/${'nonce' in p ? 'tailnet' : 'complete'}`, {
+    method: 'POST',
+    ...('nonce' in p ? { redirect: 'error' as const } : {}),
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...p, label: hostname(), platform: process.platform, machineId: machineId() }),
+    signal: AbortSignal.timeout(20_000), // that server asks Tailscale, then this computer, before it answers
+  })
+  const j = (await smallJson(r)) as { deviceToken?: string; error?: string; message?: string; reason?: string; grant?: PairGrant; secrets?: boolean } | null
+  if (!r.ok || !j?.deviceToken) return { error: j?.error ?? j?.message ?? (r.ok ? 'Pairing failed' : `Pairing failed (${r.status})`), status: r.status, ...(j?.reason ? { reason: j.reason } : {}) }
+  await dropDeadJoin(dataRoot(), url, j.deviceToken)
+  return { token: j.deviceToken, grant: j.grant === 'owner' ? 'owner' : 'device', secrets: j.secrets === true } // the grant is the server's answer, shown after the fact; the code's minter chose it
+}
+
+/** Saves a sign-in before anything uses it (a server gives it once). The daemon then serves that server too, no relaunch. */
+function save(url: string, got: Got, name: string, more: { id?: string; noServe?: boolean; machineId?: string } = {}): string {
+  const id = addBackend({ url, ...got, name, ...more })
+  void syncDaemonServers().catch(() => {})
+  return id
+}
+/** Gives a server that was just saved as `name` the name it has for itself, unless the owner's list had one for it. */
+async function callIt(id: string, url: string, token: string, name: string): Promise<string> {
+  const its = await nameOf(url, token)
+  if (its === new URL(url).host) return name // it did not say
+  if (its !== name && getBackendState().backends.find((b) => b.id === id)?.name === name) renameBackend(id, its)
+  return its
+}
+
 /** Redeems a pairing code; on success the server is added to the backends list with this desktop's own device token (the same URL updates its token), then the owner is asked whether to switch to it now. */
 export async function pairWithHome(s: { url: string; code?: string }): Promise<{ ok: boolean; error?: string; grant?: PairGrant; secrets?: boolean; backendId?: string; name?: string; back?: PairBack }> {
-  const n = await pairTarget(String(s?.url ?? ''), tailscale.ipOf)
+  const n = await pairTarget(String(s?.url ?? ''), tailscale.ipOf), { code } = s
   if ('error' in n) return { ok: false, error: n.error }
-  if (!(await confirmServerSwitch(n.url))) return { ok: false, error: 'Cancelled' }
+  if (code === undefined && !(await own())?.open) return { ok: false, error: 'Turn on "Let other computers use this server" here first, or use a code.' } // that server asks this one whether Tabs asked
+  if (!(await asking([n.url], () => confirmServerSwitch(n.url)))) return { ok: false, error: 'Cancelled' }
+  const free = await turn()
   try {
-    const reuse = await reusablePairing(dataRoot(), n.url, machineId())
-    let j: { deviceToken?: string; error?: string; message?: string; grant?: PairGrant; secrets?: boolean } | null
-    if (reuse) j = { deviceToken: reuse.token, grant: reuse.grant, secrets: false } // the code stays unspent
-    else {
-      const r = await fetch(`${n.url}/pair/${s.code === undefined ? 'tailnet' : 'complete'}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...(s.code === undefined ? {} : { code: String(s.code).trim() }), label: hostname(), platform: process.platform, machineId: machineId() }),
-        signal: AbortSignal.timeout(15_000),
-      })
-      j = (await r.json().catch(() => null)) as typeof j
-      if (!r.ok || !j?.deviceToken) return { ok: false, error: j?.error ?? j?.message ?? `Pairing failed (${r.status})` }
-    }
-    if (!j?.deviceToken) return { ok: false, error: 'Pairing failed' }
-    const grant = j.grant === 'owner' ? 'owner' as const : 'device' as const // the grant is the server's answer, shown after the fact; the code's minter chose it
-    const name = await nameOf(n.url, j.deviceToken)
-    const backendId = addBackend({ url: n.url, token: j.deviceToken, name, grant, secrets: j.secrets === true, noServe: false }) // the question above said both ways, so an earlier unticked join link no longer holds
-    void syncDaemonServers().catch(() => {}) // the daemon serves this server too, no relaunch
+    const got = await redeem(n.url, () => (code === undefined ? vouch(serving, n.url, machineId()) : { code: String(code).trim() }))
+    if ('error' in got) return { ok: false, error: got.status === 409 ? await taken(n.url, got.error) : got.error }
+    const { grant, secrets } = got, host = new URL(n.url).host
+    const backendId = save(n.url, got, host, { noServe: false, ...auto.known(n.url) }) // the question above said both ways, so an earlier unticked join link no longer holds
+    free() // the questions below take as long as the owner does
+    const name = await callIt(backendId, n.url, got.token, host)
     const back = letItUseThis(backendId) // the other direction, while the question below is open
     await offerSwitch(name, backendId)
-    return { ok: true, grant, secrets: j.secrets === true, backendId, name, back: await back }
-  } catch (e) { return { ok: false, error: pairFailure(e, n.url) } }
+    return { ok: true, grant, secrets, backendId, name, back: await back }
+  } catch (e) { return { ok: false, error: pairFailure(e, n.url) } } finally { free() }
 }
 
 /** The address of a pair link the owner said yes to, for the form to start from. The code in the link is dropped: it is typed by hand. */
@@ -63,12 +116,22 @@ export const takePairAddress = (): string | null => { const u = linkAddress; lin
 
 /** What that server calls itself: its /health says nothing over a network, so it is asked with the token it just gave. */
 async function nameOf(url: string, token: string): Promise<string> {
-  const ask = (path: string, headers: Record<string, string> = {}) => fetch(`${url}${path}`, { headers, signal: AbortSignal.timeout(3000) }).then((r) => r.json()).catch(() => null)
+  const ask = (path: string, headers: Record<string, string> = {}) => fetch(`${url}${path}`, { headers, signal: AbortSignal.timeout(3000) }).then((r) => smallJson(r)).catch(() => null)
   return instanceNameOf(await ask('/api/instance', { authorization: `Bearer ${token}` })) ?? nameForUrl(url, await ask('/health'))
 }
 
 /** This computer's own server, whichever one is active. */
-export const serving: ServingDeps = { localUrl: LOCAL_URL, localToken: readLocalToken, fetch, tailscaleIp: tailscale.tailscaleIp, reachable: (ip) => tailscale.reachable(ip, new URL(LOCAL_URL).port || String(process.env.PORT ?? 4000)) }
+export const serving: ServingDeps = { localUrl: LOCAL_URL, localToken: ownServerToken, fetch, tailscaleIp: tailscale.tailscaleIp, reachable: (ip) => tailscale.reachable(ip, new URL(LOCAL_URL).port || String(process.env.PORT ?? 4000)) }
+
+/** "Pair both ways" pressed on a paired computer: it hands over full control of this one's server, so main asks. (Pairing by code asked already, and calls letItUseThis itself.) */
+export async function askPairBack(backendId: string): Promise<PairBack | 'cancelled'> {
+  const b = getBackendState().backends.find((x) => x.id === backendId && x.kind === 'remote')
+  if (!b) return 'failed'
+  const opts = { type: 'question' as const, message: `Give ${b.name} full control of this computer?`, detail: `${b.url}\n\nIt can then open this computer's Tabs server as you: run Bots, commands and coding sessions, and read your chats. Only continue if it is your own computer.`, buttons: ['Pair both ways', 'Cancel'], defaultId: 1, cancelId: 1 }
+  const win = BrowserWindow.getFocusedWindow()
+  if ((await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))).response !== 0) return 'cancelled'
+  return letItUseThis(backendId)
+}
 
 /** Lets a paired computer use this one as well (pairback.ts). Remembers which computer it is, and its name when the list only has an address. */
 export async function letItUseThis(backendId: string): Promise<PairBack> {
@@ -90,22 +153,123 @@ export async function takeOffers(): Promise<void> {
 async function takeOffer(o: PairBackOffer): Promise<void> {
   if (!isPairableUrl(o.url)) return
   const say = (title: string, body: string) => nativeNote({ title, body }).show()
-  if (o.ask) {
+  const before = refusedBefore(getBackendState().backends, o), its = namesOf(o), ask = o.ask || before === 'unsure' || getRemovedComputers().some((r) => r.some((x) => its.includes(x))) // the owner said no to a server that may be this one, or removed it: the switch alone does not overrule that
+  if (ask) {
     const opts = { type: 'question' as const, message: `Let this computer and ${o.name} use each other?`, detail: `${o.url}\n\n${o.name} is paired with this computer. Say yes and this one can use ${o.name} too, and ${o.name} can run Bots, commands and coding sessions here. Only continue if you set this up yourself.`, buttons: ['Pair', 'Cancel'], defaultId: 1, cancelId: 1 }
     const win = BrowserWindow.getFocusedWindow()
-    if ((await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))).response !== 0) return
+    if ((await asking([o.url], () => (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts)))).response !== 0) return
   }
+  const free = await turn()
   try {
     const r = await fetch(`${o.url}/pair/complete`, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: o.code, label: hostname(), platform: process.platform, machineId: machineId() }), signal: AbortSignal.timeout(15_000) })
-    const j = (await r.json().catch(() => null)) as { deviceToken?: string; error?: string; grant?: PairGrant } | null
+    const j = (await smallJson(r)) as { deviceToken?: string; error?: string; grant?: PairGrant } | null
     if (!r.ok || !j?.deviceToken) { if (r.status !== 409) say(`Could not pair with ${o.name}`, j?.error ?? `It answered ${r.status}.`); return } // 409: already paired, nothing to do
-    addBackend({ url: o.url, token: j.deviceToken, name: o.name, grant: j.grant === 'owner' ? 'owner' : 'device', machineId: o.machineId })
+    await dropDeadJoin(dataRoot(), o.url, j.deviceToken)
+    addBackend({ url: o.url, token: j.deviceToken, name: o.name, grant: j.grant === 'owner' ? 'owner' : 'device', machineId: o.machineId, ...(ask ? { noServe: false } : before === 'no' && { noServe: true }) }) // a yes to the question above replaces an earlier no
     void syncDaemonServers().catch(() => {})
-    say(`Paired with ${o.name}`, `This computer and ${o.name} can now use each other. Remove it in Settings > Serving.`)
-  } catch { say(`Could not pair with ${o.name}`, "Its server can't be reached from here.") }
+    say(`Paired with ${o.name}`, `${before === 'no' && !ask ? `This computer can now use ${o.name}. It still may not run commands here, as you chose before.` : `This computer and ${o.name} can now use each other.`} Remove it in Settings > Serving.`)
+  } catch { say(`Could not pair with ${o.name}`, "Its server can't be reached from here.") } finally { free() }
 }
 /** Offers go to this computer's own server, which may not be the one the app is using, so it is asked rather than listened to. */
 export function watchOffers(): void { setInterval(() => void takeOffers().catch(() => {}), 4000).unref() }
+
+let saying: Promise<unknown> = Promise.resolve()
+/** This computer's own server, told on the way which computers to keep out. One at a time: an earlier call must not put back what a later one just changed. */
+function own(): Promise<Own | undefined> {
+  const r = saying.then(() => ownPairing(serving, keepOutLists))
+  saying = r
+  return r
+}
+const auto = new AutoPair({
+  own, identify, check, follow, tell, cameIn,
+  computers: (removed) => tailscale.computers(getBackendState().backends.filter((b) => b.kind === 'remote').map((b) => ({ id: b.id, urls: [b.url, ...(b.routes ?? [])], ...(b.machineId ? { machineId: b.machineId } : {}) })), { removed }),
+  backends: () => getBackendState().backends, removed: getRemovedComputers, remember: addRemovedComputer, pair: pairAlone, now: Date.now,
+})
+/** The owner's computers on Tailscale, with what happens to each by itself. */
+export const nearby = (): Promise<TailnetComputer[]> => auto.look()
+/** The owner just changed something it goes by (a switch, the list): look now, not at the next minute. */
+export const autoPairNow = (): Promise<void> => auto.now()
+export function watchAutoPair(): void {
+  setTimeout(() => void auto.run(), 10_000).unref() // the daemon first says which computer this is
+  setInterval(() => void auto.run(), 60_000).unref()
+}
+/** Pairs with one of the owner's computers with no question: that computer's server checks whose this one is and that Tabs asks. */
+async function pairAlone(c: TailnetComputer & { url: string }, still: () => Promise<boolean>): Promise<Answer> {
+  const free = await turn(), names = [...(c.names ?? []), ...namesOf(c)]
+  try {
+    if ([...questions].some((q) => q.some((x) => names.includes(x))) || !(await still())) return 'later'
+    const got = await redeem(c.url, () => vouch(serving, c.url, machineId()), true)
+    if ('error' in got) return { error: got.status === 409 ? alreadyPaired(got.error, false) : got.error, removed: got.reason === 'removed' }
+    if (!(await still())) return 'later' // turned off meanwhile. The token stays unused, so that computer gives another one when it is asked again
+    const had = !!c.backendId || getBackendState().backends.some((b) => b.token === got.token) // a new sign-in for one in the list, or the same pairing under another address
+    const id = save(c.url, got, c.name, { ...(c.backendId ? { id: c.backendId } : {}), ...(c.machineId ? { machineId: c.machineId } : {}) }) // an earlier "no commands here" for it stays
+    free()
+    const name = await callIt(id, c.url, got.token, c.name)
+    if (!had) nativeNote({ title: `Paired with ${name}`, body: 'Both computers are on your Tailscale account, so Tabs paired them: each can run commands on the other. Remove it in Settings > Serving.' }).show()
+    return 'paired'
+  } catch (e) { return { error: pairFailure(e, c.url) } } finally { free() }
+}
+const nextAsk = new Map<string, number>()
+/** Most servers say which computer they are on when they are paired; an older entry is asked once more, ten minutes apart. */
+async function identify(): Promise<void> {
+  await Promise.all(getBackendState().backends.filter((b) => b.kind === 'remote' && !b.machineId && (nextAsk.get(b.id) ?? 0) <= Date.now()).map(async (b) => {
+    nextAsk.set(b.id, Date.now() + 600_000)
+    const id = await machineOf(b.url, b.token, fetch)
+    if (id) setBackendMachine(b.id, id)
+  }))
+}
+async function check(c: At, b: Backend) {
+  const said = await deviceProof(c.url, b.token)
+  if (said === 'stranger' && !c.moved && b.url !== c.url && (await deviceProof(b.url, b.token)) === 'proved') return 'proved' // that computer has two servers, and the list has the other one
+  if (said === 'proved') { const id = await machineOf(c.url, b.token, fetch); if (id) setBackendMachine(b.id, id) } // the call also tells that server where this computer is now
+  return said
+}
+/** That server is at `c.url` too: first when its old address does not answer as it any more. */
+async function follow(c: At, b: Backend): Promise<void> {
+  const [first, ...rest] = [b.url, ...(b.routes ?? [])].filter((u) => u !== c.url), stays = first !== undefined && (await deviceProof(first, b.token)) === 'proved'
+  setBackendRoutes(b.id, [...(stays ? [first, c.url] : [c.url, ...(first ? [first] : [])]), ...rest].slice(0, MAX_ROUTES + 1))
+  void syncDaemonServers().catch(() => {})
+}
+async function tell(): Promise<void> {
+  nativeNote({ title: 'Your computers now pair by themselves', body: 'Your other computers on the same Tailscale account pair with this one, and each can run commands on the other. To stop that, open Settings > Serving.' }).show()
+  await toldOwner(serving, { told: true })
+}
+/** One that is in this computer's list was told about when it was paired. */
+async function cameIn(news: Own['news']): Promise<void> {
+  const mine = new Set(getBackendState().backends.flatMap((b) => (b.machineId ? [b.machineId] : [])))
+  for (const n of news) if (!mine.has(n.id)) nativeNote({ title: `${n.name} can now use this computer`, body: 'It is on your Tailscale account, so Tabs let it in: it can run Bots and commands here. Not expected? Revoke it in Settings > Serving.' }).show()
+  await toldOwner(serving, { seen: news.map((n) => n.id) })
+}
+
+/** The device id, on this computer's own server, of the computer a server in the list is on. */
+async function insideAs(b: Backend): Promise<string | undefined> {
+  const inside = (await own())?.inside ?? [], known = (names: string[]) => inside.find((g) => g.some((x) => names.includes(x)))?.[0]
+  const hit = known(namesOf(b)) ?? (b.machineId || !inside.length ? undefined : await machineOf(b.url, b.token, fetch))
+  return hit && known([hit])
+}
+const remote = (id: string) => getBackendState().backends.find((b) => b.id === id && b.kind === 'remote')
+export const canUseThis = async (id: string): Promise<boolean> => { const b = remote(id); return !!b && !!(await insideAs(b)) }
+/** Takes a server off the list. This computer's server hears it at once, since that computer may be asking it now; then its access here ends (`end`), and that server forgets this computer. */
+export async function removeServer(id: string, end: boolean): Promise<{ ok: boolean; error?: string }> {
+  const b = remote(id), active = getBackendState().activeId === id, device = b && end ? await insideAs(b) : undefined
+  let ended = !end
+  const r = await removeBackendAndSwitch(id, async () => {
+    await own()
+    if (device) ended = await endAccess(serving, device).then(() => true, () => false)
+    const left = b ? leave(b) : undefined
+    if (active) await left // the app restarts after this
+    void autoPairNow()
+  })
+  return r.ok && !ended ? { ok: false, error: 'It is off the list, but it can still use this computer. Press Revoke next to it under Paired devices.' } : r
+}
+/** So a code from it pairs again at once. Not while something else here has the same sign-in; an older server, or one that is off, keeps this computer until it is revoked there. */
+async function leave(b: Backend): Promise<void> {
+  if (joinedInTerminal(dataRoot(), b.token) || getBackendState().backends.some((x) => x.token === b.token)) return
+  try {
+    const at = await provenAddress([b.url, ...(b.routes ?? []).filter(isPairableUrl)], b.token)
+    await fetch(`${at.replace(/\/+$/, '')}/api/devices/me/leave`, { method: 'POST', redirect: 'error', headers: { authorization: `Bearer ${b.token}` }, signal: AbortSignal.timeout(4000) })
+  } catch { /* the owner is told what to do there when a code is refused */ }
+}
 
 async function offerSwitch(name: string, backendId: string): Promise<void> {
   const win = BrowserWindow.getFocusedWindow()
@@ -115,44 +279,68 @@ async function offerSwitch(name: string, backendId: string): Promise<void> {
 }
 
 /** "Add a phone" QR content: a code for every node this computer can reach. Tokens stay here. */
-export const mintJoin = () => mintJoinBundle({ backends: getBackendState().backends, localUrl: LOCAL_URL, localToken: readLocalToken, fetch, serveUrl: async () => { const s = await tailscale.status(); return s.funnel ? undefined : s.serveUrl } })
+const watch: PhoneWatch = { servers: new Map(), told: null }
+export const mintJoin = (first = false) => { if (first) { watch.servers = new Map(); watch.told = null } return mintJoinBundle({ watch, backends: getBackendState().backends, localUrl: LOCAL_URL, localToken: ownServerToken, fetch, serveUrl: async () => { const s = await tailscale.status(); return s.funnel ? undefined : s.serveUrl } }) }
+export const phonePaired = () => phoneThatPaired(watch, fetch)
 
-/** What the join dialog says: the origins, and that a joined server can run commands and read files here. Exported for its test. */
-export const joinDetail = (nodes: readonly { name: string; url: string }[]): string => `${nodes.map((n) => `${n.name}\n${new URL(n.url).origin}`).join('\n\n')}\n\nThese servers will be able to use this computer. If you let them serve it below, they can run commands and read and write files here. Only continue if you made this link yourself.`
+/** What a server in a join link may do here before the question: run commands (`yes`), the same because it was joined with `boathouse-daemon join` (`terminal`: the box cannot change that), or nothing. */
+type Now = 'yes' | 'terminal' | undefined
+async function mayNow(url: string): Promise<Now> {
+  if (await reusablePairing(dataRoot(), url, machineId())) return 'terminal'
+  const held = await heldPairing(getBackendState().backends, url, machineId())
+  return held && (joinedInTerminal(dataRoot(), held.token) ? 'terminal' : held.noServe ? undefined : 'yes')
+}
 
-/** The join dialog. The "run commands and access files" box is never pre-ticked: a `.ts.net` name proves nothing (anyone can publish a Funnel host under one), so the owner ticks it. Exported for its test. */
-export const joinPrompt = (nodes: readonly { name: string; url: string }[]) => ({ type: 'question' as const, message: `Join ${nodes.length} server${nodes.length === 1 ? '' : 's'}?`, detail: joinDetail(nodes), buttons: ['Join', 'Cancel'], defaultId: 1, cancelId: 1, checkboxLabel: 'Let these servers run commands and access files on this computer', checkboxChecked: false })
+/** What the join dialog says: the origins, that a joined server can run commands and read files here, and which of them can already. Exported for its test. */
+export const joinDetail = (nodes: readonly { name: string; url: string }[], now: readonly Now[] = []): string => {
+  const names = (w: Now) => nodes.filter((_, i) => now[i] === w).map((n) => n.name).join(', '), yes = names('yes'), hand = names('terminal'), others = nodes.some((_, i) => !now[i]), one = nodes.length === 1
+  const said = [
+    others && `This computer will be able to use ${one ? 'this server. It' : 'these servers. They'} can run commands and read and write files here only if you tick the box below.`,
+    yes && (others ? `${yes} can do that already and keeps it: the box is for the others.` : `${yes} can run commands and read and write files here now. If you clear the box, that ends, and what is running here for it stops.`),
+    hand && `${hand} was joined in the terminal and can run commands here whatever you choose below.`,
+    'Only continue if you made this link yourself.',
+  ]
+  return `${nodes.map((n) => `${n.name}\n${new URL(n.url).origin}`).join('\n\n')}\n\n${said.filter(Boolean).join(' ')}`
+}
+
+/** The join dialog. The "run commands and access files" box is ticked in advance only when every server in the link may do that now: a `.ts.net` name proves nothing (anyone can publish a Funnel host under one), so for a new one the owner ticks it. Exported for its test. */
+export const joinPrompt = (nodes: readonly { name: string; url: string }[], now: readonly Now[] = []) => ({ type: 'question' as const, message: `Join ${nodes.length} server${nodes.length === 1 ? '' : 's'}?`, detail: joinDetail(nodes, now), buttons: ['Join', 'Cancel'], defaultId: 1, cancelId: 1, checkboxLabel: 'Let these servers run commands and access files on this computer', checkboxChecked: nodes.every((_, i) => now[i]) })
 
 /** Redeems a join link: pairs this computer with every node in it (one confirmation for all), adding each to the list (the same URL updates its token). Only a one-server link offers to switch to it. */
 export async function joinNodes(link: string): Promise<{ ok: boolean; error?: string; results?: JoinResult[] }> {
   const nodes = parseJoin(String(link))
   if (!nodes) return { ok: false, error: 'That is not a complete join link. Copy it again from Add a computer on the other computer.' }
-  const opts = joinPrompt(nodes)
+  const now = await Promise.all(nodes.map((n) => mayNow(n.url))), opts = joinPrompt(nodes, now) // what the question shows is what its answer is about, whatever changes while it is open
   const win = BrowserWindow.getFocusedWindow()
-  const ans = await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))
+  const ans = await asking(nodes.map((n) => n.url), () => (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts)))
   if (ans.response !== 0) return { ok: false, error: 'Cancelled' }
-  const noServe = !ans.checkboxChecked
   const results: JoinResult[] = []
   let only: { name: string; id: string } | undefined
-  for (const n of nodes) { // one at a time: each node has one live code and a rate limit
-    const r = { name: n.name, url: n.url }
+  for (const [i, n] of nodes.entries()) { // one at a time: each node has one live code and a rate limit
+    const r = { name: n.name, url: n.url }, free = await turn()
     try {
       const reuse = await reusablePairing(dataRoot(), n.url, machineId())
       let j: { deviceToken?: string; error?: string; grant?: PairGrant; secrets?: boolean } | null
+      const held = reuse ? undefined : await heldPairing(getBackendState().backends, n.url, machineId()) // joined before: only what it may do here changes
       if (reuse) j = { deviceToken: reuse.token, grant: reuse.grant, secrets: false } // joined by hand already: the code stays unspent
+      else if (held) j = { deviceToken: held.token, grant: held.grant, secrets: held.secrets }
       else {
         const res = await fetch(`${n.url}/pair/complete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: n.code, label: hostname(), platform: process.platform, machineId: machineId() }), signal: AbortSignal.timeout(15_000) })
-        j = (await res.json().catch(() => null)) as typeof j
-        if (!res.ok || !j?.deviceToken) { results.push({ ...r, ok: false, error: j?.error ?? `Pairing failed (${res.status})` }); continue }
+        j = (await smallJson(res)) as typeof j
+        if (res.ok && j?.deviceToken) await dropDeadJoin(dataRoot(), n.url, j.deviceToken)
+        if (!res.ok || !j?.deviceToken) { results.push({ ...r, ok: false, error: res.status === 409 ? await taken(n.url, j?.error) : j?.error ?? `Pairing failed (${res.status})` }); continue }
       }
       if (!j?.deviceToken) continue
-      const health = await fetch(`${n.url}/health`, { signal: AbortSignal.timeout(3000) }).then((h) => h.json()).catch(() => null)
+      const noServe = !ans.checkboxChecked && (opts.checkboxChecked || !now[i] || undefined) // an empty box takes nothing from one the question did not offer it for
+      const health = await fetch(`${n.url}/health`, { signal: AbortSignal.timeout(3000) }).then((h) => smallJson(h)).catch(() => null)
       const name = instanceNameOf(health) ?? n.name
-      only = { name, id: addBackend({ url: n.url, token: j.deviceToken, name, grant: j.grant === 'owner' ? 'owner' : 'device', secrets: j.secrets === true, noServe }) }
+      const its = j.grant === 'owner' ? await machineOf(n.url, j.deviceToken, fetch) : undefined // so a "no" here is found again when it offers itself from another address
+      only = { name, id: addBackend({ url: n.url, token: j.deviceToken, name, grant: j.grant === 'owner' ? 'owner' : 'device', secrets: j.secrets === true, noServe, ...(its ? { machineId: its } : {}) }) }
       void syncDaemonServers().catch(() => {})
-      results.push({ ...r, ok: true, backendId: only.id })
-    } catch (e) { results.push({ ...r, ok: false, error: pairFailure(e, n.url) }) }
+      results.push({ ...r, ok: true, backendId: only.id, serves: !noServe || !!reuse || (!!held && joinedInTerminal(dataRoot(), held.token)) }) // one joined from the terminal is served whatever the box says
+    } catch (e) { results.push({ ...r, ok: false, error: pairFailure(e, n.url) }) } finally { free() }
   }
+  await own() // a no goes to this computer's server at once: that computer may be asking it to pair
   if (nodes.length === 1 && only) await offerSwitch(only.name, only.id) // a one-server link is "use that server": offer it, as a code does
   return { ok: results.some((x) => x.ok), results }
 }

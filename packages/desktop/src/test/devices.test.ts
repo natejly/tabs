@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseChatLink, parseCodeLink, parsePairLink } from '../main/remote'
 import { computers, parsePeers, parseStatus } from '../main/tailscale'
-import { agentBoxLabel, codeDigits, deviceKindLabel, freshPhone, grantLabel, hostOf, pairInput, pairedText, pairGate, pairLink, phoneReach, portOf, removeMachineState } from '../renderer/src/plugins/devices/devices'
+import { agentBoxLabel, codeDigits, deviceKindLabel, grantLabel, hostOf, pairInput, pairedText, pairGate, pairLink, phoneReach, portOf, removeMachineState } from '../renderer/src/plugins/devices/devices'
 
 const st = { BackendState: 'Running', Self: { DNSName: 'home.tail1.ts.net.' } }
 const serve = { TCP: { 443: { HTTPS: true } }, Web: { 'home.tail1.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4000' } } } } }
@@ -21,6 +21,20 @@ test('not running', () => {
 test('missing or other-port serve json', () => {
   assert.equal(parseStatus(st, null, '4000').serveUrl, undefined)
   assert.equal(parseStatus(st, serve, '5000').serveUrl, undefined)
+})
+test('serve: the address is the https port that publishes this server under its own name, never another app\'s', () => {
+  type H = Record<string, string>
+  const at = (o: Record<string, H>, plain: number[] = [], name = 'home') => parseStatus(st, {
+    TCP: Object.fromEntries(Object.keys(o).map((p) => [p, plain.includes(+p) ? { HTTP: true } : { HTTPS: true }])),
+    Web: Object.fromEntries(Object.entries(o).map(([p, h]) => [`${name}.tail1.ts.net:${p}`, { Handlers: Object.fromEntries(Object.entries(h).map(([k, Proxy]) => [k, { Proxy }])) }])),
+  }, '4000').serveUrl
+  assert.equal(at({ 443: { '/': 'http://127.0.0.1:3000' }, 8443: { '/': 'http://127.0.0.1:4000' } }), 'https://home.tail1.ts.net:8443')
+  assert.equal(at({ 8443: { '/': 'http://localhost:4000/' }, 443: { '/': 'http://127.0.0.1:4000' } }), 'https://home.tail1.ts.net')
+  assert.equal(at({ 443: { '/': 'http://127.0.0.1:3000', '/tabs': 'http://127.0.0.1:4000' } }), undefined) // only a path of another site
+  assert.equal(at({ 443: { '/': 'http://192.168.1.9:4000' } }), undefined) // another computer's port 4000
+  assert.equal(at({ 443: { '/': 'https+insecure://localhost:4000' } }), 'https://home.tail1.ts.net')
+  assert.equal(at({ 80: { '/': 'http://127.0.0.1:4000' }, 8443: { '/': 'http://127.0.0.1:4000' } }, [80]), 'https://home.tail1.ts.net:8443') // plain http is not https
+  assert.equal(at({ 443: { '/': 'http://127.0.0.1:4000' } }, [], 'old-name'), undefined) // left from before a rename: the new name's 443 may be anything
 })
 test('device helpers', () => {
   assert.equal(pairLink('https://h.ts.net', '123456'), 'boathouse://pair?url=https%3A%2F%2Fh.ts.net&code=123456')
@@ -127,15 +141,27 @@ test('tailnet computers: own computers only', () => {
 test('tailnet computers: asks online ones, ready ones first, direct address when it pairs without a code', async () => {
   const st = net(peer({ DNSName: 'off.t.ts.net.', Online: false, TailscaleIPs: ['100.64.0.3'] }), peer({ DNSName: 'none.t.ts.net.', TailscaleIPs: ['100.64.0.4'] }), peer({ DNSName: 'serve.t.ts.net.', TailscaleIPs: ['100.64.0.5'] }), peer({ DNSName: 'auto.t.ts.net.', TailscaleIPs: ['100.64.0.6'] }))
   const asked: string[] = []
-  const list = await computers([{ id: 'b1', urls: ['https://serve.t.ts.net'] }], { cli: 'x', run: async () => JSON.stringify(st), answers: async (u) => { asked.push(u); return u === 'https://serve.t.ts.net' || u.includes('auto') || u.includes('100.64.0.6') }, auto: async (u) => u === 'http://100.64.0.6:4000' })
+  const list = await computers([{ id: 'b1', urls: ['https://serve.t.ts.net'] }], { cli: 'x', run: async () => JSON.stringify(st), answers: async (u) => { asked.push(u); return u === 'https://serve.t.ts.net' || u.includes('auto') || u.includes('100.64.0.6') }, auto: async (u) => (u === 'http://100.64.0.6:4000' ? {} : false) })
   assert.deepEqual(list, [
-    { name: 'auto', os: 'linux', online: true, url: 'http://100.64.0.6:4000', auto: true },
-    { name: 'serve', os: 'linux', online: true, url: 'https://serve.t.ts.net', paired: true, backendId: 'b1' },
-    { name: 'none', os: 'linux', online: true },
-    { name: 'off', os: 'linux', online: false },
+    { name: 'auto', os: 'linux', online: true, names: ['100.64.0.6', 'auto.t.ts.net'], url: 'http://100.64.0.6:4000', auto: true },
+    { name: 'serve', os: 'linux', online: true, names: ['100.64.0.5', 'serve.t.ts.net'], url: 'https://serve.t.ts.net', paired: true, backendId: 'b1' },
+    { name: 'none', os: 'linux', online: true, names: ['100.64.0.4', 'none.t.ts.net'] },
+    { name: 'off', os: 'linux', online: false, names: ['100.64.0.3', 'off.t.ts.net'] },
   ])
   assert.ok(!asked.some((u) => u.includes('off') || u.includes('100.64.0.3')))
   assert.deepEqual(await computers([], { cli: 'x', run: async () => { throw new Error('down') } }), [])
+})
+
+test('tailnet computers: one in the list under another address is known by its machine id, a removed one by any of its names, and a tagged one needs a code', async () => {
+  const st = net(peer({ DNSName: 'One.t.ts.net.', TailscaleIPs: ['100.64.0.3'] }), peer({ DNSName: 'tag.t.ts.net.', TailscaleIPs: ['100.64.0.4'], UserID: 99, Tags: ['tag:ci'] }))
+  const look = async (known: Parameters<typeof computers>[0], removed: string[][] = []) => (await computers(known, { cli: 'x', run: async () => JSON.stringify(st), answers: async (u) => u.startsWith('http:'), auto: async () => ({ machineId: 'm3' }), removed })).map(({ name, paired, auto, moved, removed: gone }) => ({ name, paired, auto, ...(moved ? { moved } : {}), gone }))
+  const tag = { name: 'tag', paired: undefined, auto: undefined, gone: undefined }
+  assert.deepEqual(await look([{ id: 'b1', urls: ['https://one.example.com'], machineId: 'm3' }]), [{ name: 'One', paired: true, auto: true, moved: true, gone: undefined }, tag]) // not at an address the list has
+  assert.deepEqual(await look([{ id: 'b1', urls: ['https://one.t.ts.net'], machineId: 'm3' }]), [{ name: 'One', paired: true, auto: true, gone: undefined }, tag])
+  assert.deepEqual(await look([{ id: 'b1', urls: ['https://one.example.com'] }]), [{ name: 'One', paired: undefined, auto: true, gone: undefined }, tag])
+  for (const names of [['m3'], ['100.64.0.3'], ['one.t.ts.net', 'other']]) assert.equal((await look([], [names]))[0]!.gone, true, names[0])
+  assert.equal((await look([{ id: 'b1', urls: ['http://100.64.0.3:4000'] }], [['m3']]))[0]!.gone, undefined) // paired again by hand
+  assert.ok(parsePeers({ ...net(peer({})), Self: { UserID: 7, Tags: ['tag:server'] } })[0]!.tagged) // this computer has a tag: the others refuse it
 })
 
 test('the pair form takes whatever was copied: a join link, the terminal command, an address', () => {
@@ -149,12 +175,4 @@ test('the pair form takes whatever was copied: a join link, the terminal command
   // A pair link's code is never used on a computer (main/index.ts handlePairLink): the owner types it.
   assert.deepEqual(pairInput('boathouse://pair?url=http%3A%2F%2F100.64.0.9%3A4000&code=123456'), { url: 'http://100.64.0.9:4000' })
   assert.deepEqual(['9221 3017', '9221-3017', '123456', '123456789'].map(codeDigits), ['92213017', '92213017', '123456', '12345678'])
-})
-
-test('a phone counts as added only when it was not there before', () => {
-  const d = (id: string, kind: 'phone' | 'computer') => ({ id, kind, label: id })
-  const before = new Set(['old', 'mac'])
-  assert.equal(freshPhone(before, [d('old', 'phone'), d('mac', 'computer')]), undefined)
-  assert.equal(freshPhone(before, [d('old', 'phone'), d('box', 'computer')]), undefined) // a computer pairing meanwhile is not the phone
-  assert.equal(freshPhone(before, [d('old', 'phone'), d('new', 'phone')])?.id, 'new')
 })

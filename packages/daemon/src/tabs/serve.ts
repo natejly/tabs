@@ -18,6 +18,7 @@ tabs up [--no-tailscale] [--no-pair]    start a background server if none runs, 
 tabs status                             is the server up, who can reach it, what it is doing
 tabs pair [--owner] [--label <name>]    a one-time code for another computer (it must be on your tailnet)
 tabs pair approve|deny <number>         answer a code's request without the app (needs TABS_TOKEN, the owner token)
+tabs pair auto [on|off]                 whether your other computers on this Tailscale account pair with this server by themselves (on|off needs TABS_TOKEN)
 tabs app [dir]                          open a folder in the Tabs app (the same as \`tabs .\`)`
 
 /** How to start the server from here: the packaged bundle next to this one, else the checkout's source. */
@@ -57,6 +58,14 @@ export async function openToTailnet(c: Conn, ip = tailscaleIp()): Promise<BindSt
   try { return await api<BindStatus>(c, 'PUT', '/api/bind', { host: ip }) } catch (e) { throw e instanceof CliError && /^403/.test(e.message) ? new CliError(`Opening the server to your tailnet (${ip}) is done in the Tabs app, because it changes who can reach this computer. Do that there, then run this again.`) : e }
 }
 
+/** Whether the owner's other computers come in by themselves, and how to change that: a server without the app has no switch to look at. */
+export const autoLine = (auto: BindStatus['autoPair']): string => {
+  const set = (v: string) => `TABS_TOKEN=<token in server.json> tabs pair auto ${v}`
+  return auto === 'on' ? `Your other computers on this Tailscale account pair with this server by themselves, and can then run commands here. To stop that: ${set('off')}`
+    : auto === 'wait' ? `Your other computers on this Tailscale account can pair with this server by themselves, and then run commands here. That is not on yet: ${set('on|off')}`
+    : 'Computers pair with this server only with a code.'
+}
+
 export async function mintCode(c: Conn, o: { owner?: boolean; label?: string } = {}): Promise<{ address: string; code: string; minutes: number; link: string; grant: string; pendingApproval?: boolean; tag?: string }> {
   const bind = await api<BindStatus>(c, 'GET', '/api/bind')
   if (!bind.tailnetIp) throw new CliError('This server listens only on this computer. Run `tabs up` (or `tabs serve --tailscale`) first, so the other computer has an address to reach.')
@@ -90,7 +99,7 @@ export async function serve(argv: readonly string[], g: Global, here: string): P
     if (f.values.tailscale || f.values.pair) {
       try {
         const c = await connect({ url, dataRoot })
-        if (f.values.tailscale) { const b = await openToTailnet(c); out(`Also listening on ${b.tailnetIp}${b.restartRequired ? ' after a restart' : ''}.`) }
+        if (f.values.tailscale) { const b = await openToTailnet(c); out(`Also listening on ${b.tailnetIp}${b.restartRequired ? ' after a restart' : ''}.\n${autoLine(b.autoPair)}`) }
         if (f.values.pair) printCode(await mintCode(c))
       } catch (e) { out(`\n${(e as Error).message}`) }
     }
@@ -115,7 +124,7 @@ export async function up(argv: readonly string[], g: Global, here: string): Prom
   } else out(`A server is already running at ${url}.`)
   const c = await connect({ ...g, url })
   if (!f.values['no-tailscale']) {
-    try { const b = await openToTailnet(c); out(`Listening on your tailnet at ${b.tailnetIp}.`) } catch (e) { out(`Not opened to your tailnet: ${(e as Error).message}`) }
+    try { const b = await openToTailnet(c); out(`Listening on your tailnet at ${b.tailnetIp}.\n${autoLine(b.autoPair)}`) } catch (e) { out(`Not opened to your tailnet: ${(e as Error).message}`) }
   }
   if (!f.values['no-pair']) { try { printCode(await mintCode(c)) } catch (e) { out(`\nNo pairing code: ${(e as Error).message}`) } }
   return 0
@@ -132,15 +141,16 @@ export async function status(g: Global): Promise<number> {
     try {
       const c = await connect({ ...g, url })
       const [i, b, s] = await Promise.all([api<{ pid: number; uptimeMs: number; node: string }>(c, 'GET', '/api/tabscli/info').catch(() => null), api<BindStatus>(c, 'GET', '/api/bind').catch(() => null), api<{ active: number; waiting: number; queued: number }>(c, 'GET', '/api/claude-code/summary').catch(() => null)])
-      Object.assign(info, { server: 'running', ...(i ? { pid: i.pid, uptimeMs: i.uptimeMs } : {}), ...(b ? { reach: { local: url, tailnet: b.tailnetIp ? `http://${b.tailnetIp}:${new URL(url).port || 80}` : null, restartRequired: !!b.restartRequired } } : {}), ...(s ? { sessions: s } : {}) })
+      Object.assign(info, { server: 'running', ...(i ? { pid: i.pid, uptimeMs: i.uptimeMs } : {}), ...(b ? { reach: { local: url, tailnet: b.tailnetIp ? `http://${b.tailnetIp}:${new URL(url).port || 80}` : null, restartRequired: !!b.restartRequired, ...(b.autoPair ? { autoPair: b.autoPair } : {}) } } : {}), ...(s ? { sessions: s } : {}) })
       ok = true
     } catch (e) { info.server = (e as Error).message }
   }
   if (g.json) { printJson(info); return ok ? 0 : 1 }
   out(`Server:  ${info.server === 'running' ? `running at ${url}${info.pid ? `, pid ${info.pid}, up ${ms(info.uptimeMs as number)}` : ''}` : String(info.server)}`)
   out(`Data:    ${dataRoot}`)
-  const reach = info.reach as { tailnet: string | null } | undefined
+  const reach = info.reach as { tailnet: string | null; autoPair?: BindStatus['autoPair'] } | undefined
   if (reach) out(`Reach:   this computer${reach.tailnet ? `, and your tailnet at ${reach.tailnet}` : ' only (run `tabs up` to open it to your tailnet)'}`)
+  if (reach?.tailnet) out(`Pairing: ${autoLine(reach.autoPair)}`)
   const s = info.sessions as { active: number; waiting: number; queued: number } | undefined
   if (s) out(`Work:    ${s.active} running, ${s.waiting} waiting for you, ${s.queued} queued`)
   out(`Daemon:  ${d ? `running, pid ${d.pid}` : 'not running'}${info.daemonService ? '; login service installed' : ''}`)
@@ -161,7 +171,17 @@ export async function pair(argv: readonly string[], g: Global, c: () => Promise<
     out(verb === 'approve' ? `Approved request ${w.tag}. The code works now.` : `Denied request ${w.tag}.`)
     return 0
   }
-  if (f.positionals.length) throw new CliError(`Unknown: ${f.positionals[0]}. Use \`tabs pair [--owner] [--label <name>]\`, or \`tabs pair approve|deny <number>\`.`)
+  if (verb === 'auto') {
+    const want = f.positionals[1]
+    if (want !== undefined && want !== 'on' && want !== 'off') throw new CliError('Use `tabs pair auto`, `tabs pair auto on` or `tabs pair auto off`.')
+    if (want && !process.env.TABS_TOKEN) throw new CliError(`\`tabs pair auto ${want}\` needs the owner token: run it as TABS_TOKEN=<token from server.json> tabs pair auto ${want}. The command's own token cannot change who gets in.`, 3)
+    const oc = await c()
+    if (want) await api(oc, 'PUT', '/api/devices/pair/tailnet', { on: want === 'on' })
+    const { autoPair } = await api<BindStatus>(oc, 'GET', '/api/bind')
+    if (g.json) printJson({ autoPair }); else out(autoLine(autoPair))
+    return 0
+  }
+  if (f.positionals.length) throw new CliError(`Unknown: ${f.positionals[0]}. Use \`tabs pair [--owner] [--label <name>]\`, \`tabs pair approve|deny <number>\`, or \`tabs pair auto [on|off]\`.`)
   const p = await mintCode(await c(), { owner: f.values.owner, label: f.values.label })
   if (g.json) printJson(p); else printCode(p)
   return 0

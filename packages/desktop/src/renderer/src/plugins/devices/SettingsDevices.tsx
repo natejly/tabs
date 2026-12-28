@@ -239,9 +239,10 @@ export async function pairAndTell(to: string, code: string | null, name = hostOf
 }
 
 /** Sets up the other direction with a computer this one is already paired with, and says what came of it. */
-export async function pairBackAndTell(backendId: string, name: string): Promise<{ kind: 'ok' | 'error'; text: string }> {
+export async function pairBackAndTell(backendId: string, name: string): Promise<{ kind: 'ok' | 'error'; text: string } | null> {
   try {
     const back = await window.desktop.pairBack!(backendId)
+    if (back === 'cancelled') return null // they said no in the confirmation: not an error
     return { kind: back === 'both' || back === 'asked' || back === 'waiting' ? 'ok' : 'error', text: backText(name, back) }
   } catch (e) { return { kind: 'error', text: errText(e) } }
 }

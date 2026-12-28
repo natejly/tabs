@@ -41,7 +41,7 @@ Tailscale must be on and signed in to the same account on both. No certificate i
 
 1. On the computer, open Tabs: **Settings > Serving > Add a phone**. If it says your phone cannot reach this computer yet, press **Turn on access**. The server then also listens on this computer's Tailscale address, and nowhere else. Never use `tailscale funnel`, which would make the server public.
 2. On the iPhone, open Tabs, tap **Scan the QR code** and scan it. The code is good for 5 minutes and works once. The phone gets its own device token and keeps it in the Keychain. The computer's owner token never leaves the computer.
-   To type it instead, open **Enter a code instead** on both, press **Show pairing code** on the computer, and type the address and code it shows.
+   To type it instead, open **Enter a code instead** on both and type the address and code the computer shows. A typed code gives limited access (chat and reading); the QR code gives full control.
 3. Turn on notifications by getting the phone's ntfy topic:
    ```sh
    TOKEN=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.boathouse/server.json')))['token'])")

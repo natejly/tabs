@@ -3641,7 +3641,6 @@
  "This app view is not available: {err}": "이 앱 보기를 사용할 수 없습니다: {err}",
  "This cannot be undone.": "이 작업은 되돌릴 수 없습니다.",
  "This chat's model ({model}) is no longer connected, so {name} is using its own model. Pick another from the model chip.": "이 채팅의 모델({model})이 더 이상 연결되어 있지 않아 {name}이(가) 자체 모델을 사용 중입니다. 모델 칩에서 다른 모델을 선택하세요.",
- "This code expired before a computer used it. Get a new code.": "컴퓨터가 사용하기 전에 이 코드가 만료되었습니다. 새 코드를 받으세요.",
  "This commit changed no files.": "이 커밋은 변경된 파일이 없습니다.",
  "This computer": "이 컴퓨터",
  "This computer's app (watch and take over)": "이 컴퓨터의 앱(보기 및 직접 제어)",

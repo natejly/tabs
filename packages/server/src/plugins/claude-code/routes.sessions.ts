@@ -42,7 +42,7 @@ import { folderProblem } from './sidechat.js'
 import { PEER_PREFIX, peerSessions } from './peers.js'
 import { ProjectDefaultsSchema } from './projectdefaults.js'
 import { Action, commandHash, isAutomatic, readProjectFile } from './projectfile.js'
-import { codeBus, config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
+import { codeBus, config, events, noteDeleted, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { hiddenSessionIds } from './tagfilter.js'
 import { endBypassAll } from './sessionctl.js'
 import { sdkSessions } from './sdksessions.js'
@@ -359,6 +359,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   const forget = (id: string): void => {
     ctx.inbox.retract(`code:${id}`)
     sessions(ctx).del(id)
+    noteDeleted(ctx, id)
     dropAll(ctx, id)
     dropJobFiles(ctx, id)
     dropImages(ctx, id)

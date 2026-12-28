@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { isPairableUrl } from '@boathouse/protocol/joinlink'
-import { pairFailure, pairTarget, unreachable } from './pairaddress'
+import { shownError } from '../renderer/src/lib/visibility'
+import { alreadyPaired, isOwnAddress, pairFailure, pairTarget, unreachable } from './pairaddress'
 import { ipOf, parseIpOf } from './tailscale'
 
 const names: Record<string, string> = { 'box.tail1.ts.net': '100.64.0.6' }
@@ -51,4 +52,29 @@ test('only a network failure is called unreachable', async () => {
   assert.equal(pairFailure(await fetch('http://127.0.0.1:1').catch((e) => e), url), unreachable(url))
   assert.equal(pairFailure(new DOMException('timed out', 'TimeoutError'), url), unreachable(url))
   assert.equal(pairFailure(new Error('Could not save the pairing'), url), 'Could not save the pairing')
+})
+
+/** What the pairing form shows: a text over 160 characters becomes "Something went wrong." */
+const shown = (text: string) => assert.equal(shownError(text, false), text)
+
+test('a long Tailscale name does not turn the advice into "Something went wrong."', () => {
+  for (const url of ['https://kitchen-macbook-pro.tail1234ab.ts.net', 'http://100.101.102.103:4000', `https://${'x'.repeat(63)}.tail1234ab.ts.net:8443`]) shown(unreachable(url))
+  assert.match(unreachable('https://kitchen-macbook-pro.tail1234ab.ts.net'), /reach kitchen-macbook-pro\.tail1234ab\.ts\.net\./)
+})
+
+test('already paired: the way out follows the plain answer only; the server\'s own advice is passed on, and this computer\'s own address is named', () => {
+  const plain = 'That computer is already paired.', odd = 'This server already knows that computer from a connection that was not paired. Remove it in Settings › Serving first, then pair again.'
+  const gone = 'That computer was removed from this server. Pair it with a code.'
+  assert.match(alreadyPaired(plain, false), /press Revoke next to it there \(Settings > Serving > Paired devices\), then use a new code/)
+  assert.equal(alreadyPaired(undefined, false), alreadyPaired(plain, false))
+  assert.equal(alreadyPaired(odd, false), odd)
+  assert.equal(alreadyPaired(gone, false), gone)
+  assert.match(alreadyPaired(plain, true), /this computer/)
+  for (const t of [plain, odd, gone]) for (const own of [true, false]) shown(alreadyPaired(t, own))
+})
+
+test('isOwnAddress: this computer\'s port at one of its own addresses, or its published name', () => {
+  const own = { localUrl: 'http://localhost:4000', ips: ['127.0.0.1', '100.64.0.9'], serveUrl: 'https://desk.tail1.ts.net' }
+  for (const u of ['http://100.64.0.9:4000', 'http://localhost:4000', 'https://desk.tail1.ts.net']) assert.equal(isOwnAddress(u, own), true, u)
+  for (const u of ['http://100.64.0.9:4100', 'http://100.64.0.6:4000', 'https://box.tail1.ts.net', 'nonsense']) assert.equal(isOwnAddress(u, own), false, u)
 })

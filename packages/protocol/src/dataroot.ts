@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
 import { join, resolve, sep } from 'node:path'
 
@@ -17,16 +17,34 @@ const migrated = (home: string) => existsSync(join(home, DATA_DIR, MIGRATED_MARK
  * Explicit BOATHOUSE_DATA_ROOT, else GROKBOT_DATA_ROOT, else ~/.boathouse.
  * A legacy ~/.grokbot-clone with data wins until ~/.boathouse has the migration marker, whatever else ~/.boathouse holds
  * (a stray boot without BOATHOUSE_DATA_ROOT creates files there and must not hide the owner's chats). Nothing is moved here.
+ * A unit test that names no folder gets one of its own process: never the owner's data. The app is Electron and starts its server and daemon with an explicit root, so it cannot end up there.
  */
-export function resolveDataRoot(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
+export function resolveDataRoot(env: NodeJS.ProcessEnv = process.env, home?: string): string {
   const explicit = env.BOATHOUSE_DATA_ROOT || env.GROKBOT_DATA_ROOT
   if (explicit) return explicit
+  if (env === process.env && home === undefined && env.NODE_TEST_CONTEXT && !process.versions.electron) return join(tmpdir(), `boathouse-test-${process.pid}-${Math.round(performance.timeOrigin)}`)
+  home ??= homedir()
   if (hasData(join(home, LEGACY_DATA_DIR)) && !migrated(home)) return join(home, LEGACY_DATA_DIR)
   return join(home, DATA_DIR)
 }
 
 /** Short stable id of a data root (hash of the path, not secret). The server serves it on /health so the desktop can tell its own server from a stray one on the same port. */
 export const dataRootId = (root: string): string => createHash('sha256').update(resolve(root)).digest('hex').slice(0, 12)
+
+/**
+ * `<dataRoot>/server-at.json`, written at start by the server that uses this folder: the port it listens on (a login service has no PORT) and the data-root id it answers with (it may know the folder by another path, a symlink).
+ * Hints for programs on this computer; who answers there still proves itself. `path` is the folder it was written in: a copy of the folder carries the note along, and there it is about the original's server.
+ */
+export interface ServerAt { port: number; id: string }
+export const SERVER_AT_FILE = 'server-at.json'
+const realPath = (root: string): string => realpathSync.native(root)
+export const writeServerAt = (root: string, port: number): void => writeFileSync(join(root, SERVER_AT_FILE), JSON.stringify({ port, id: dataRootId(root), path: realPath(root) }), { mode: 0o600 })
+export function serverAt(root: string): ServerAt | undefined {
+  try {
+    const { port, id, path } = JSON.parse(readFileSync(join(root, SERVER_AT_FILE), 'utf8')) as Partial<ServerAt> & { path?: unknown }
+    return Number.isInteger(port) && port! > 0 && port! < 65536 && typeof id === 'string' && path === realPath(root) ? { port: port!, id } : undefined
+  } catch { return undefined }
+}
 
 /** One loud line when both folders hold a DB and no marker says which won: new data may be splitting. Null otherwise. */
 export function dataRootWarning(env: NodeJS.ProcessEnv = process.env, home = homedir()): string | null {

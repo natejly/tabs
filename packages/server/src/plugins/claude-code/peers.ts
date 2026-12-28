@@ -8,7 +8,7 @@ import { age, allowedRoutes, askProof } from '../../linkproof.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import { instanceName } from '../../instance.js'
-import { repoOf, sessions } from './store.js'
+import { forgetDeleted, repoOf, sessions, noteDeleted, wasDeleted } from './store.js'
 import { machineLabel } from './machines.js'
 
 // Another computer's own Tabs server owns the sessions started on it. This server links to it (a paired token, owner grant, scope `code`) and acts as a control plane:
@@ -103,6 +103,7 @@ function down(ctx: Ctx, p: PeerRow, e: unknown): Seen {
 /** Refresh one peer's session list (and the machine it runs on). Failures keep the last list and mark it offline. One request at a time per peer. */
 const refresh = (ctx: Ctx, p: PeerRow): Promise<Seen> => { const l = linkOf(ctx, p.id); return (l.asking ??= ask(ctx, p).finally(() => { l.asking = undefined })) }
 async function ask(ctx: Ctx, p: PeerRow): Promise<Seen> {
+  const from = Date.now()
   try {
     const r = await call(ctx, p, '/api/claude-code/sessions')
     if (r.status === 401 || r.status === 403) throw new NoRoute(`${p.name} no longer accepts this link. Link it again.`, true)
@@ -111,7 +112,9 @@ async function ask(ctx: Ctx, p: PeerRow): Promise<Seen> {
     const s: Seen = { at: Date.now(), online: true, sessions: Array.isArray(list) ? list.filter((x) => !x.peer) : [] }
     if (!patchRow(ctx, p.id, { lastOkAt: Date.now() })) return s // unlinked meanwhile
     cache(ctx).set(p.id, s)
-    for (const x of s.sessions) ownerMap(ctx).set(x.id, p.id)
+    for (const x of s.sessions) { ownerMap(ctx).set(x.id, p.id); forgetDeleted(ctx, x.id, from) } // only a leftover copy was deleted here
+    const listed = new Set(s.sessions.map((x) => x.id)) // handed over to this server (and perhaps deleted here since): no longer that computer's
+    for (const [id, pid] of ownerMap(ctx)) if (pid === p.id && !listed.has(id) && (wasDeleted(ctx, id) || sessions(ctx).get(id))) ownerMap(ctx).delete(id)
     const l = linkOf(ctx, p.id)
     if (age(l.learnedAt ?? 0) > LEARN_MS) { l.learnedAt = Date.now(); void learn(ctx, p).catch(() => { l.learnedAt = undefined }) }
     return s
@@ -172,6 +175,9 @@ export async function peerEvents(ctx: Ctx, p: PeerRow, id: string): Promise<Code
   } catch { return undefined }
 }
 
+/** It was handed over to this server. If the sender kept its copy after all, its next list says so. */
+export const ownedHere = (ctx: Ctx, id: string): void => { ownerMap(ctx).delete(id) }
+
 /** The linked server that owns session `id`, or undefined when it is this server's own (or unknown). A session not seen yet is looked for once. */
 export async function peerOwning(ctx: Ctx, id: string): Promise<PeerRow | undefined> {
   if (!rows(ctx).list().length || sessions(ctx).get(id)) return undefined
@@ -180,8 +186,8 @@ export async function peerOwning(ctx: Ctx, id: string): Promise<PeerRow | undefi
   return peerById(ctx, pid)
 }
 
-/** Why each linked server that did not answer could not be asked. After a restart nothing here says whose a session is, so one this server does not know may be on any of them. */
-export const silentPeers = (ctx: Ctx): string[] => rows(ctx).list().flatMap((p) => { const c = cache(ctx).get(p.id); return c?.online ? [] : [c?.error ?? `${p.name} is not reachable`] })
+/** Each linked server that did not answer, and why. After a restart nothing here says whose a session is, so one this server does not know may be on any of them. */
+export const silentPeers = (ctx: Ctx): { name: string; why: string }[] => rows(ctx).list().flatMap((p) => { const c = cache(ctx).get(p.id); return c?.online ? [] : [{ name: p.name, why: c?.error ?? `${p.name} is not reachable` }] })
 
 /** The linked server a machine id means: its own computer (the id its server reports, which may also be a daemon row here) or the `peer:` row. */
 export function peerForMachine(ctx: Ctx, machineId: string | undefined | null): PeerRow | undefined {
@@ -271,6 +277,8 @@ export async function relay(ctx: Ctx, p: PeerRow, c: Context, path: string, opts
     for (const h of BACK) { const v = r.headers.get(h); if (v) out.set(h, v) }
     const s = cache(ctx).get(p.id)
     if (s && !s.online) cache(ctx).set(p.id, { at: 0, online: true, sessions: s.sessions }) // it is back: the next list is read fresh
+    const gone = method === 'DELETE' && r.ok ? /^\/api\/claude-code\/sessions\/([^/]+)$/.exec(path)?.[1] : undefined
+    if (gone) { const id = decodeURIComponent(gone); noteDeleted(ctx, id); ownerMap(ctx).delete(id) } // deleted there from here: gone, also once that computer is off
     return new Response(r.status === 204 || r.status === 304 ? null : r.body, { status: r.status, headers: out })
   } catch (e) {
     if (c.req.raw.signal.aborted) return new Response(null, { status: 499 })

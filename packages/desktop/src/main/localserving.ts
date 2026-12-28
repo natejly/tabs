@@ -1,19 +1,21 @@
 import { isTailnetBindHost, type BindStatus, type ComputerCode, type Device, type LocalComputer, type LocalServing, type PairStartResponse } from '@boathouse/protocol'
 import { hostname } from 'node:os'
 import { encodeJoin } from '@boathouse/protocol/joinlink'
+import type { KeepOut } from './backends'
 // "Let other computers use this server": the LOCAL server's Tailscale listener and a pairing code for another computer's daemon. Always the local server and its owner token,
 // whichever backend is active, so the Mac can offer its own server to sliger while it works on sliger's. Pure (fetch and tailscale injected) so it can be unit-tested.
 
 export interface ServingDeps {
   localUrl: string
-  localToken(): string
+  /** The owner token; throws unless the server at `localUrl` proved it is this computer's own. */
+  localToken(): string | Promise<string>
   fetch: typeof fetch
   tailscaleIp(): Promise<{ installed: boolean; ip?: string }>
   reachable(ip: string): Promise<boolean>
 }
 
 const call = async <T>(d: ServingDeps, method: string, path: string, body?: unknown): Promise<T> => {
-  const r = await d.fetch(`${d.localUrl}${path}`, { method, headers: { authorization: `Bearer ${d.localToken()}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(8000) })
+  const r = await d.fetch(`${d.localUrl}${path}`, { method, headers: { authorization: `Bearer ${await d.localToken()}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(8000) })
   const j = (await r.json().catch(() => null)) as (T & { error?: string }) | null
   if (!r.ok || !j) throw new Error(j?.error ?? `The local server said no (${r.status})`)
   return j
@@ -28,10 +30,10 @@ export async function servingStatus(d: ServingDeps): Promise<LocalServing> {
   let bind: BindStatus
   try { bind = await call<BindStatus>(d, 'GET', '/api/bind') } catch { return { state: 'server-down', ip: ts.ip } }
   const live = !!(bind.tailnetIp && bind.hosts.includes(bind.tailnetIp))
-  if (!live) return { state: bind.restartRequired || bind.tailnetIp ? 'restart' : 'off', ip: ts.ip }
+  const said = await call<{ on?: boolean }>(d, 'GET', '/api/devices/pair/tailnet').catch(() => null), auto = typeof said?.on === 'boolean' ? { autoPair: said.on } : {}
+  if (!live) return { state: bind.taken ? 'taken' : bind.restartRequired || bind.tailnetIp ? 'restart' : 'off', ip: ts.ip, ...auto }
   const address = `http://${bind.tailnetIp}:${port(d)}`
-  const auto = await call<{ on?: boolean }>(d, 'GET', '/api/devices/pair/tailnet').catch(() => null)
-  return { state: 'on', ip: ts.ip, address, reachable: await d.reachable(bind.tailnetIp!), ...(typeof auto?.on === 'boolean' ? { autoPair: auto.on } : {}) }
+  return { state: 'on', ip: ts.ip, address, reachable: await d.reachable(bind.tailnetIp!), ...auto }
 }
 
 /** Sets the local server's Tailscale listener to this computer's tailnet address (adds a listener on the tailnet only; loopback stays). */
@@ -42,9 +44,31 @@ export async function enableServing(d: ServingDeps): Promise<LocalServing> {
   return servingStatus(d)
 }
 
+/** This computer's own server, as pairing by itself goes by it. Computers are groups of names (backends.ts namesOf). `wait`: the owner was not told yet that it pairs by itself. `news`: computers that came in by themselves, not told yet. */
+export interface Own { open: boolean; on: boolean; wait?: boolean; /** Removed from this server. */ revoked: string[][]; /** They can use this server; the device id is first. */ inside: string[][]; news: { id: string; name: string }[] }
+type Said = Partial<Omit<Own, 'open'>> & { lists?: KeepOut }
+const PAIRING = '/api/devices/pair/tailnet'
+/** `lists`: what the server should keep out, given what it has (another computer asks the server, not the app). Asks nothing of Tailscale: this runs every minute.
+ * Open means at the port the others look at (tailscale.ts computers). Undefined while the server does not answer. */
+export async function ownPairing(d: ServingDeps, lists: (there: KeepOut) => KeepOut): Promise<Own | undefined> {
+  try {
+    const bind = await call<BindStatus>(d, 'GET', '/api/bind')
+    let p = await call<Said>(d, 'GET', PAIRING)
+    const now = lists(p.lists ?? { removed: [], refused: [], unsure: false })
+    if (JSON.stringify(p.lists) !== JSON.stringify(now)) p = await call<Said>(d, 'PUT', PAIRING, { lists: now })
+    return { open: port(d) === '4000' && !!bind.tailnetIp && bind.hosts.includes(bind.tailnetIp), on: p.on === true, ...(p.wait ? { wait: true } : {}), revoked: p.revoked ?? [], inside: p.inside ?? [], news: p.news ?? [] }
+  } catch { return undefined }
+}
+/** The owner was told that own computers pair by themselves (`told`), or which ones came in (`seen`). */
+export const toldOwner = (d: ServingDeps, what: { told?: true; seen?: string[] }): Promise<unknown> => call(d, 'PUT', PAIRING, what)
+/** Ends a computer's access to this server, as Revoke does. */
+export const endAccess = (d: ServingDeps, deviceId: string): Promise<unknown> => call(d, 'DELETE', `/api/devices/${encodeURIComponent(deviceId)}`)
+/** This computer's own word that Tabs is what asks the server at `url` to pair without a code (devices/vouch.ts). */
+export const vouch = async (d: ServingDeps, url: string, machineId: string): Promise<{ nonce: string }> => ({ nonce: (await call<{ nonce: string }>(d, 'POST', '/api/devices/pair/vouch', { url, machineId })).nonce })
+
 /** Pairing without a code for the owner's own Tailscale computers (the server checks whose they are). */
 export async function setAutoPair(d: ServingDeps, on: boolean): Promise<LocalServing> {
-  await call(d, 'PUT', '/api/devices/pair/tailnet', { on })
+  await call(d, 'PUT', PAIRING, { on })
   return servingStatus(d)
 }
 

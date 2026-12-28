@@ -206,6 +206,8 @@ General (run setup again, search engine and browser settings), Appearance (light
 
 By default Tabs runs its own server on this computer. To use a server on another computer, pair with it: Settings > Serving > Pair another computer (a join link or code from that computer, or `tabs pair` there), then Switch. Use an https Tailscale address over a network. Choose the local entry to go back.
 
+Your own computers pair by themselves: turn on Settings > Serving > Let other computers use this server on each. Those on the same Tailscale account then pair both ways within about a minute, with no code, and each can run Bots, commands and coding sessions on the other. This trusts every one of those computers, also those without Tabs. To stop it, turn off Pair my computers automatically on the same page. More in [Linking computers](linked-computers.md).
+
 ## Devices and the agent box
 
 The computer that runs your server is the home device; all chats, memory and secrets live there and never leave it. Pair a phone from Settings > Serving > Add a phone, on the home computer: press Turn on access if it asks, then scan the QR code with the Tabs app on the phone. Codes work once and last 5 minutes, and the dialog says when the phone is paired. Enter a code instead shows an address and a six-digit code to type, for limited access. If phone access is open to the public internet, turn that off before pairing. A paired device gets its own token; Revoke removes it at any time. Dev mode still shows the network setup, including the shell command.

@@ -3,7 +3,7 @@ import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { dataFile } from './paths'
 import { hostname } from 'node:os'
 import { LOCAL_URL, type RemoteServer } from './remote'
-import { activeRemote, LOCAL_ID, readBackends, removeBackend as dropBackend, renameBackend as nameBackend, setPinned, setRoutes, upsertRemote } from './backends'
+import { activeRemote, LOCAL_ID, readBackends, keepOut, removeBackend as dropBackend, removedAfter, renameBackend as nameBackend, setPinned, setRoutes, upsertRemote, type KeepOut } from './backends'
 import { overlayWithDefaults, validateOverlayPatch } from './overlayLogic'
 import { validateAccelerator } from './shortcuts'
 import { commandPrefs } from './commands'
@@ -68,13 +68,25 @@ export function getBackendState(): { backends: Backend[]; activeId: string } {
 }
 
 /** One atomic write. `remoteServer` stays mirrored to the active remote so an older build still follows the same server. */
-function saveBackends(raw: Partial<LocalSettings>, backends: Backend[], activeId: string): void {
-  write({ ...raw, backends, activeBackendId: activeId, remoteServer: activeRemote(backends, activeId) })
+function saveBackends(raw: Partial<LocalSettings>, backends: Backend[], activeId: string, before = backends): void {
+  const removedComputers = removedAfter(raw.removedComputers, before, backends)
+  write({ ...raw, backends, activeBackendId: activeId, remoteServer: activeRemote(backends, activeId), ...(raw.removedComputers || removedComputers.length ? { removedComputers } : {}) })
 }
 const mutate = (f: (s: { backends: Backend[]; activeId: string }) => { backends: Backend[]; activeId: string } | null): boolean => {
-  const next = f(getBackendState())
-  if (next) saveBackends(read(), next.backends, next.activeId)
+  const now = getBackendState(), next = f(now)
+  if (next) saveBackends(read(), next.backends, next.activeId, now.backends)
   return !!next
+}
+
+/** The computers nothing pairs with by itself, each by its names (backends.ts namesOf). */
+export const getRemovedComputers = (): string[][] => removedAfter(read().removedComputers, [], [])
+/** That computer removed this one: not to be asked again, also after a restart. */
+export function addRemovedComputer(names: string[]): void { const raw = read(); write({ ...raw, removedComputers: removedAfter([...removedAfter(raw.removedComputers, [], []), names], [], getBackendState().backends) }) }
+/** What this computer's server is to keep out, given what it has; what only it still knows comes back into the settings. */
+export function keepOutLists(there: KeepOut): KeepOut {
+  const { backends } = getBackendState(), raw = read(), had = removedAfter(raw.removedComputers, [], []), l = keepOut(backends, had, there)
+  if (JSON.stringify(l.removed) !== JSON.stringify(had)) write({ ...raw, removedComputers: l.removed })
+  return l
 }
 
 /** The remote the active backend points at, or null when the local server is active. */
@@ -84,7 +96,7 @@ export function getRemoteServer(): RemoteServer | null {
 }
 
 /** Pairing: adds the backend (or updates the token of the same URL). Does not switch to it. */
-export function addBackend(p: { url: string; token: string; name: string; grant?: PairGrant; secrets?: boolean; noServe?: boolean; machineId?: string }): string {
+export function addBackend(p: { url: string; token: string; name: string; id?: string; grant?: PairGrant; secrets?: boolean; noServe?: boolean; machineId?: string }): string {
   let id = ''
   mutate((s) => { const r = upsertRemote(s.backends, p); id = r.id; return { backends: r.backends, activeId: s.activeId } })
   return id

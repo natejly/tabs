@@ -16,12 +16,15 @@ export function daemonCommand(node = process.execPath): DaemonCommand {
   return { node, args: ['--import', import.meta.resolve('tsx'), main], cwd: homedir() }
 }
 
-export interface ServiceSpec { label: string; cmd: DaemonCommand; dataRoot: string; logFile: string; explicitRoot: boolean }
+export interface ServiceSpec { label: string; cmd: DaemonCommand; dataRoot: string; logFile: string; explicitRoot: boolean; /** Where this data root's server is, when the owner set it. */ env?: Record<string, string> }
+
+/** A service gets none of the shell's variables, so this goes in its file. Never PORT: a shell in some project has that project's, and it would stay for good. The server writes its port down itself (dataroot.ts serverAt). */
+const SERVER_ENV = ['BOATHOUSE_SERVER_URL'] as const
 
 /** One service per data root: the default root is `com.boathouse.daemon`, another root (a test, a second profile) gets its own label. */
 export function serviceSpec(dataRoot: string, env: NodeJS.ProcessEnv = process.env, cmd = daemonCommand()): ServiceSpec {
   const isDefault = resolve(dataRoot) === resolve(resolveDataRoot({ ...env, BOATHOUSE_DATA_ROOT: '', GROKBOT_DATA_ROOT: '' }))
-  return { label: isDefault ? 'com.boathouse.daemon' : `com.boathouse.daemon.${dataRootId(dataRoot)}`, cmd, dataRoot, logFile: join(dataRoot, 'logs', 'daemon-service.log'), explicitRoot: !isDefault }
+  return { label: isDefault ? 'com.boathouse.daemon' : `com.boathouse.daemon.${dataRootId(dataRoot)}`, cmd, dataRoot, logFile: join(dataRoot, 'logs', 'daemon-service.log'), explicitRoot: !isDefault, env: Object.fromEntries(SERVER_ENV.flatMap((k) => (env[k] ? [[k, env[k]]] : []))) }
 }
 
 /** In every file this writes: a service file without it was made by hand (sliger's boathouse-daemon.service) and is never overwritten. */
@@ -29,9 +32,17 @@ export const MARKER = 'Written by boathouse-daemon service install'
 
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
+const serviceEnv = (s: ServiceSpec): Record<string, string> => ({ ...(s.explicitRoot ? { BOATHOUSE_DATA_ROOT: s.dataRoot } : {}), ...s.env })
+/** What an earlier install wrote: `start`, `restart` and `update` write the file again, often from a shell without it. */
+function savedEnv(file: string): Record<string, string> {
+  let t = ''
+  try { t = readFileSync(file, 'utf8') } catch { return {} }
+  return Object.fromEntries(SERVER_ENV.flatMap((k) => { const v = new RegExp(`(?:<key>${k}</key><string>|^Environment="?${k}=)([\\w.:/[\\]-]+)`, 'm').exec(t)?.[1]; return v ? [[k, v]] : [] }))
+}
+
 /** KeepAlive only on a crash: a clean exit (superseded by another daemon, `boathouse-daemon stop`) stays down instead of fighting the other one. */
 export function launchdPlist(s: ServiceSpec): string {
-  const env: Record<string, string> = { ...(s.explicitRoot ? { BOATHOUSE_DATA_ROOT: s.dataRoot } : {}) }
+  const env = serviceEnv(s)
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- ${MARKER} -->
@@ -59,6 +70,7 @@ ${Object.entries(env).map(([k, v]) => `    <key>${xml(k)}</key><string>${xml(v)}
 }
 
 const q = (a: string) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `"${a.replace(/(["\\$`])/g, '\\$1')}"`)
+/** KillMode: a restart or an update ends the daemon alone. Coding sessions run under supervisors of their own for the next one; systemd would end them too, and wait 90 s for it. */
 export function systemdUnit(s: ServiceSpec): string {
   return `# ${MARKER}
 [Unit]
@@ -69,8 +81,9 @@ Wants=network-online.target
 [Service]
 ExecStart=${[s.cmd.node, ...s.cmd.args].map(q).join(' ')}
 WorkingDirectory=${q(s.cmd.cwd)}
-${s.explicitRoot ? `Environment=${q(`BOATHOUSE_DATA_ROOT=${s.dataRoot}`)}\n` : ''}Restart=on-failure
+${Object.entries(serviceEnv(s)).map(([k, v]) => `Environment=${q(`${k}=${v}`)}\n`).join('')}Restart=on-failure
 RestartSec=5
+KillMode=process
 StandardOutput=append:${s.logFile}
 StandardError=append:${s.logFile}
 
@@ -97,6 +110,7 @@ export function installService(s: ServiceSpec, r: Run = run, platform = process.
   const file = serviceFile(s, platform, home)
   if (!file) return { ok: false, message: `No background service on ${platform}. Start the daemon by hand: boathouse-daemon start` }
   if (handMade(file)) return { ok: false, file, message: `${file} already exists and was not written by boathouse-daemon, so it is left alone. If it runs the daemon, joined servers are picked up without it; restart that service to apply a change.` }
+  s = { ...s, env: { ...savedEnv(file), ...s.env } }
   mkdirSync(join(s.dataRoot, 'logs'), { recursive: true, mode: 0o700 })
   mkdirSync(join(file, '..'), { recursive: true })
   if (platform === 'darwin') {

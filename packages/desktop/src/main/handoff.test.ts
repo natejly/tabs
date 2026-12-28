@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, statSync, writeFileSync } from 'node:fs'
+import { createHash, createHmac } from 'node:crypto'
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Backend } from '@boathouse/protocol'
 import { claimDaemonState, exitReason, readDaemonState, standaloneOwner as daemonSideOwner } from '../../../daemon/src/state.js'
 import { loadServers, saveServer } from '../../../daemon/src/servers.js'
-import { desktopEntries, reusablePairing, standaloneOwner, writeHandoff } from './handoff'
+import { desktopEntries, dropDeadJoin, heldPairing, joinedInTerminal, refreshHandoff, reusablePairing, standaloneOwner, writeHandoff } from './handoff'
 
 const B = (id: string, kind: 'local' | 'remote', url: string, token = ''): Backend => ({ id, name: id, url, token, kind, pairedAt: 0, lastUsedAt: 0 })
 const backends = [B('local', 'local', 'http://localhost:4000'), B('mac', 'remote', 'http://100.1.1.1:4000/', 'tok-mac')]
@@ -86,9 +87,11 @@ test('removing a backend prunes its entry; hand-joined entries and their tokens 
   assert.equal(writeHandoff(r, desktopEntries(backends)), false, 'unchanged list: no write (the daemon polls the file)')
   writeHandoff(r, desktopEntries([backends[0]!]))
   assert.deepEqual(loadServers(r).map((e) => e.url), ['http://127.0.0.1:4100'])
-  // an entry the owner joined by hand for the same address wins over the app's
+  // the same pairing in both is one entry; with another token the app's stays too: only the server knows which of the two it still takes
+  writeHandoff(r, [{ url: 'http://127.0.0.1:4100/', deviceToken: 'mine', source: 'desktop' }])
+  assert.deepEqual(loadServers(r).map((e) => [e.url, e.deviceToken, e.source]), [['http://127.0.0.1:4100', 'mine', undefined]])
   writeHandoff(r, [{ url: 'http://127.0.0.1:4100/', deviceToken: 'desk', source: 'desktop' }])
-  assert.deepEqual(loadServers(r).map((e) => [e.url, e.deviceToken]), [['http://127.0.0.1:4100', 'mine']])
+  assert.deepEqual(loadServers(r).map((e) => [e.url, e.deviceToken]), [['http://127.0.0.1:4100', 'mine'], ['http://127.0.0.1:4100', 'desk']])
 })
 
 test('reusablePairing: a hand-joined token the server still accepts for this machine is reused; anything else is not', async () => {
@@ -111,4 +114,106 @@ test('reusablePairing: a hand-joined token the server still accepts for this mac
   const refused = (async () => new Response('{}', { status: 401 })) as unknown as typeof fetch
   assert.equal(await reusablePairing(root, 'http://100.99.2.50:4000', 'mac-1', refused), undefined)
   assert.equal(await reusablePairing(mkdtempSync(join(tmpdir(), 'bh-reuse-')), 'http://100.99.2.50:4000', 'mac-1', f), undefined) // no file
+  // the server moved: its new address proves that it gave the token, another one is not shown it
+  const NEW = 'https://x.tail1.ts.net', sent: string[] = [], net = boxes({ [NEW]: 'tok-cli', 'https://y.tail1.ts.net': 'other' }, sent)
+  assert.deepEqual(await reusablePairing(root, NEW, 'mac-1', net), { token: 'tok-cli', grant: 'owner' })
+  assert.equal(await reusablePairing(root, 'https://y.tail1.ts.net', 'mac-1', net), undefined)
+  assert.deepEqual(sent.filter((x) => x.includes('Bearer')), [`${NEW}/api/devices/me Bearer tok-cli`])
+})
+
+/** A server that knows one token: /device-proof as the real one answers it, and /api/devices/me. */
+const boxes = (tokens: Record<string, string>, seen: string[] = []) => (async (url: string, init?: RequestInit) => {
+  const u = new URL(url), auth = (init?.headers as Record<string, string> | undefined)?.authorization, token = tokens[u.origin]
+  seen.push(`${u.origin}${u.pathname}${auth ? ` ${auth}` : ''}`)
+  if (!token) throw new TypeError('fetch failed')
+  if (u.pathname === '/device-proof') return Response.json({ proof: createHmac('sha256', createHash('sha256').update(token).digest('hex')).update(u.searchParams.get('nonce')!).digest('hex') })
+  return auth === `Bearer ${token}` ? Response.json({ deviceId: 'mac-1', grant: 'owner' }) : new Response('{}', { status: 401 })
+}) as typeof fetch
+
+test('heldPairing: joining again uses the pairing this app has, under any address that proves to be that server, also when the stored one is dead; no other address gets a token', async () => {
+  const A = 'http://100.99.2.50:4000', NAME = 'https://x.tail1.ts.net', B2 = 'http://100.99.2.77:4000', NEW = 'http://100.99.2.78:4000'
+  const l = [backends[0]!, { ...B('x', 'remote', A, 'tok-x'), routes: [B2] }, B('y', 'remote', 'http://100.99.2.51:4000', 'tok-y'), B('moved', 'remote', 'http://100.99.2.52:4000', 'tok-m')]
+  const seen: string[] = []
+  const f = boxes({ [A]: 'tok-x', [NAME]: 'tok-x', [B2]: 'someone-else', 'http://100.99.2.51:4000': 'other', [NEW]: 'tok-m' }, seen)
+  assert.equal((await heldPairing(l, `${A}/`, 'mac-1', f))?.id, 'x')
+  assert.equal((await heldPairing(l, NAME, 'mac-1', f))?.id, 'x', 'the same server by its name')
+  assert.equal((await heldPairing(l, NEW, 'mac-1', f))?.id, 'moved', 'its stored address is dead')
+  assert.equal(await heldPairing(l, B2, 'mac-1', f), undefined, 'a saved extra address that is another computer now: pair afresh')
+  assert.equal(await heldPairing(l, A, 'other', f), undefined)
+  assert.equal(await heldPairing(l, 'http://100.99.2.51:4000', 'mac-1', f), undefined) // revoked there
+  assert.equal(await heldPairing(l, 'https://evil.example', 'mac-1', f), undefined)
+  assert.deepEqual([...new Set(seen.filter((x) => x.includes('Bearer')))], [`${A}/api/devices/me Bearer tok-x`, `${NAME}/api/devices/me Bearer tok-x`, `${NEW}/api/devices/me Bearer tok-m`, 'http://100.99.2.51:4000/api/devices/me Bearer tok-y'])
+})
+
+test('the background service is told every address of a server, those taken off it apart; one pairing joined by hand as well is one entry', () => {
+  const r = root(), A = 'http://100.99.2.50:4000', NAME = 'https://x.tail1.ts.net', OLD = 'http://100.99.2.49:4000'
+  const x = { ...B('x', 'remote', NAME, 'tok-x'), routes: [A], was: [OLD] }
+  writeHandoff(r, desktopEntries([x]))
+  assert.deepEqual(loadServers(r), [{ url: NAME, deviceToken: 'tok-x', label: 'x', source: 'desktop', id: 'x', also: [A], was: [OLD] }])
+  saveServer(r, { url: A, deviceToken: 'tok-x' })
+  writeHandoff(r, desktopEntries([x]))
+  assert.deepEqual(loadServers(r), [{ url: A, deviceToken: 'tok-x', also: [NAME], was: [OLD] }], 'one entry, the one joined by hand')
+  assert.equal(writeHandoff(r, desktopEntries([x])), false)
+  writeHandoff(r, [])
+  assert.deepEqual(loadServers(r), [{ url: A, deviceToken: 'tok-x' }])
+  // another server is at an address of this one now (a tunnel's port): it learns nothing from it
+  for (const at of [A, OLD]) {
+    const s = root()
+    saveServer(s, { url: at, deviceToken: 'tok-other' })
+    writeHandoff(s, desktopEntries([x]))
+    assert.deepEqual(loadServers(s), [{ url: at, deviceToken: 'tok-other' }, { url: NAME, deviceToken: 'tok-x', label: 'x', source: 'desktop', id: 'x', also: [A], was: [OLD] }])
+  }
+  const s = root()
+  writeHandoff(s, desktopEntries([x, { ...x, id: 'twin', url: A, routes: [] }]))
+  assert.deepEqual(loadServers(s).map((e) => [e.id, e.also]), [['x', [A]]], 'listed twice, handed over once')
+})
+
+test('an element that is no server entry is kept: a mistyped key still holds a token', () => {
+  const r = root(), f = join(r, 'daemon-servers.json'), odd = { url: 'http://100.64.0.5:4000', token: 'HAND' }
+  writeFileSync(f, JSON.stringify([odd, null, { url: 'http://100.64.0.6:4000', deviceToken: 'ok' }]))
+  writeHandoff(r, desktopEntries(backends))
+  assert.deepEqual((JSON.parse(readFileSync(f, 'utf8')) as unknown[]).slice(0, 3), [odd, null, { url: 'http://100.64.0.6:4000', deviceToken: 'ok' }])
+})
+
+test('dropDeadJoin: a fresh pairing replaces the dead one joined by hand for that server, also at another of its addresses, and nothing else', async () => {
+  const r = root(), X = 'http://100.64.0.5:4000', NAME = 'https://x.tail1.ts.net', f = join(r, 'daemon-servers.json'), seen: string[] = [], net = boxes({ [X]: 'new', [NAME]: 'new', 'http://100.64.0.6:4000': 'other' }, seen)
+  await dropDeadJoin(r, X, 'new', net) // no file: none is made
+  assert.deepEqual(loadServers(r), [])
+  saveServer(r, { url: X, deviceToken: 'dead' }); saveServer(r, { url: 'http://100.64.0.6:4000', deviceToken: 'other' }); saveServer(r, { url: NAME, deviceToken: 'dead-too' })
+  await dropDeadJoin(r, `${X}/`, 'new', net)
+  assert.deepEqual(loadServers(r).map((e) => e.deviceToken), ['other'])
+  assert.ok(!seen.some((x) => x.includes('Bearer')))
+  writeFileSync(f, '[ half')
+  await dropDeadJoin(r, X, 'new', net)
+  assert.equal(readFileSync(f, 'utf8'), '[ half')
+})
+
+test('refreshHandoff: a list left for the background service follows the owner\'s choice, and is never created', () => {
+  const r = root()
+  assert.equal(refreshHandoff(r, desktopEntries(backends)), false)
+  assert.deepEqual(loadServers(r), [])
+  saveServer(r, { url: 'http://127.0.0.1:4100', deviceToken: 'mine' })
+  writeHandoff(r, desktopEntries(backends))
+  refreshHandoff(r, desktopEntries(backends.map((b) => ({ ...b, noServe: true }))))
+  assert.deepEqual(loadServers(r).map((e) => e.url), ['http://127.0.0.1:4100'])
+})
+
+test('a list that cannot be read is left alone: it may hold servers joined in the terminal', () => {
+  const r = root(), f = join(r, 'daemon-servers.json')
+  for (const text of ['[{"url":"http://100.64.0.5:4000","deviceToken":"HAND"},]', '{}']) {
+    writeFileSync(f, text)
+    assert.throws(() => refreshHandoff(r, desktopEntries(backends)), /left as it is/)
+    assert.throws(() => writeHandoff(r, desktopEntries(backends)), /left as it is/)
+    assert.equal(readFileSync(f, 'utf8'), text)
+  }
+})
+
+test('joinedInTerminal: a server the daemon serves whatever the app says', () => {
+  const r = root()
+  assert.equal(joinedInTerminal(r, 'mine'), false)
+  saveServer(r, { url: 'http://100.64.0.5:4000', deviceToken: 'mine' })
+  writeHandoff(r, desktopEntries(backends))
+  assert.equal(joinedInTerminal(r, 'mine'), true, 'whatever address the app holds it under')
+  assert.equal(joinedInTerminal(r, 'made-again-in-the-app'), false, 'the terminal pairing there is dead')
+  assert.equal(joinedInTerminal(r, desktopEntries(backends)[0]!.deviceToken), false, 'handed over by the app')
 })

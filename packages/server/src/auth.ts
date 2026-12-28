@@ -18,7 +18,8 @@ const digest = (s: string) => crypto.createHash('sha256').update(s).digest()
 
 const LOOPBACK = ['127.0.0.1', '::1', '::ffff:127.0.0.1']
 
-const socketAddr = (c: { env?: unknown }): string | undefined =>
+/** The TCP peer, whatever any header says. */
+export const socketAddr = (c: { env?: unknown }): string | undefined =>
   (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress
 
 /** The port this request arrived on (the server's own listening port). Bound into the `tabs` identity proof so a relay on another port cannot pass it on. */

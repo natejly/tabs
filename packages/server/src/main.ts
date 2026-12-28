@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { dataRootWarning, leaveAppBundle, resolveDataRoot } from '@boathouse/protocol/dataroot'
+import { dataRootWarning, leaveAppBundle, resolveDataRoot, writeServerAt } from '@boathouse/protocol/dataroot'
 import { resolveLoginPath } from '@boathouse/protocol/loginpath'
 import { log } from './log.js';
 import { serve } from '@hono/node-server'
@@ -36,6 +36,7 @@ const app = createApp(ctx, token)
 const onUp = upgradeListener(ctx)
 const server = serve({ fetch: app.fetch, port: cfg.port, hostname: LOCAL_HOST }, (info) => {
   log.info('server', `[server] listening on http://127.0.0.1:${info.port} (data: ${cfg.dataRoot})`)
+  if (cfg.dataRoot !== ':memory:') try { writeServerAt(cfg.dataRoot, info.port) } catch { /* a hint for local programs only */ }
   attachBind(info.port, app.fetch, onUp)
   // The tailnet address may not be assigned yet at boot (Tailscale still starting): retry on a backoff while the saved host stays unbound.
   const bindExtra = (delay: number): void => {

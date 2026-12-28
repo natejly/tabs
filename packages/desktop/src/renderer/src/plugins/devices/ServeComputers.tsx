@@ -5,6 +5,7 @@ import { SettingRow } from '../../pages/settingRow'
 import { Banner, Button, Dialog, Spinner, Switch, useNow } from '../../ui'
 import { t } from '../../../../shared/i18n'
 import { rich } from '../../lib/i18nRich'
+import { newlyJoined } from './joined'
 
 const WHY: Record<Exclude<LocalServing['state'], 'on'>, string> = {
   'no-tailscale': 'Tailscale is not installed on this computer.',
@@ -12,10 +13,12 @@ const WHY: Record<Exclude<LocalServing['state'], 'on'>, string> = {
   'server-down': 'This computer’s own server is not running.',
   off: 'Off. Only this computer can use its server.',
   restart: 'Saved. Restart Tabs to start listening.',
+  taken: 'Another program is using the address your other computers would use. Close it, then try again.',
 }
 
-/** "Let other computers use this server": the local server's Tailscale listener, pairing without a code, and a code for another computer. Always the local server, whichever one is active. A fragment of settings rows. */
-export function ServeComputers({ again = 0 }: { again?: number }) {
+/** "Let other computers use this server": the local server's Tailscale listener, pairing by itself (its switch shows before the server is open, so it can be off from the start), and a code for another computer. Always the local server, whichever one is active.
+ * A fragment of settings rows. `onChanged`: the server or the switch did, so what the other rows say may be old. */
+export function ServeComputers({ again = 0, onChanged }: { again?: number; onChanged?(): void }) {
   const [s, setS] = useState<LocalServing | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -23,21 +26,28 @@ export function ServeComputers({ again = 0 }: { again?: number }) {
   const load = useCallback(() => { window.desktop.localServing!().then(setS).catch((e) => setErr(errText(e))) }, [])
   useEffect(load, [load, again])
   useEffect(() => { window.addEventListener('boathouse:bind', load); return () => window.removeEventListener('boathouse:bind', load) }, [load])
-  const turnOn = () => { setBusy(true); setErr(null); window.desktop.localServe!().then(setS).catch((e) => setErr(errText(e))).finally(() => setBusy(false)) }
-  const autoPair = (on: boolean) => { setBusy(true); setErr(null); window.desktop.localAutoPair!(on).then(setS).catch((e) => setErr(errText(e))).finally(() => setBusy(false)) }
-  const on = s?.state === 'on'
+  const change = (f: () => Promise<LocalServing>) => { setBusy(true); setErr(null); f().then((x) => { setS(x); onChanged?.() }).catch((e) => setErr(errText(e))).finally(() => setBusy(false)) }
+  const on = s?.state === 'on', auto = useRef<HTMLInputElement>(null), pressed = useRef(false)
+  const turnOn = () => { pressed.current = true; change(() => window.desktop.localServe!()) }
+  useEffect(() => { // the button that had the keyboard focus is gone: on to the next control
+    if (!pressed.current || busy) return
+    pressed.current = false
+    if (on && document.activeElement === document.body) auto.current?.focus()
+  }, [on, busy])
   return (
     <>
-      <SettingRow label={t('Let other computers use this server')} desc={!s ? t('Checking…') : s.state === 'on'
+      <SettingRow setting="devices.serve" label={t('Let other computers use this server')} desc={!s ? t('Checking…') : s.state === 'on'
         ? `${t('On at {address}.', { address: s.address ?? '' })}${s.reachable ? '' : ` ${t('(not reachable from here)')}`} ${t('Computers you add can run Bots, tools and coding sessions for this server.')}`
-        : t(WHY[s.state])}>
+        : `${t(WHY[s.state])}${s.state === 'off' && s.autoPair ? ` ${t('Turned on, your other computers pair with this one by themselves, as described below.')}` : ''}`}>
         {!s ? <Spinner /> : on
           ? <span className="badge ok">{t('On')}</span>
-          : <Button size="sm" variant="primary" disabled={busy || s.state === 'no-tailscale' || s.state === 'no-address' || s.state === 'server-down'} loading={busy} onClick={turnOn}>{t('Turn on')}</Button>}
+          : <Button size="sm" variant="primary" disabled={busy || s.state === 'no-tailscale' || s.state === 'no-address' || s.state === 'server-down'} loading={busy} onClick={turnOn}>{s.state === 'taken' ? t('Try again') : t('Turn on')}</Button>}
       </SettingRow>
-      {on && s.autoPair !== undefined && window.desktop.localAutoPair && (
-        <SettingRow label={t('Pair my Tailscale computers without a code')} desc={`${s.autoPair ? `${t('On. To pair, open Settings > Serving on your other computer and press Pair next to this one. It works both ways.')} ` : ''}${t('Any computer signed in to your Tailscale account, and any program on it, can then get full control of this server, and this computer pairs back with it. Phones, shared and tagged machines still need a code.')}`}>
-          <Switch label={t('Pair my Tailscale computers without a code')} checked={s.autoPair} disabled={busy} onChange={autoPair} />
+      {s?.autoPair !== undefined && window.desktop.localAutoPair && (
+        <SettingRow setting="devices.auto-pair" label={t('Pair my computers automatically')} desc={s.autoPair
+          ? t('Your computers on the same Tailscale account pair by themselves when "Let other computers use this server" is on for both. Each can then run Bots, commands and coding sessions on the other. This trusts every one of those computers: any program on them could get in this way, even where Tabs is not installed. Turn it off if you do not trust them all. Phones, shared and tagged machines still need a code. A computer you remove stays removed.')
+          : t('Off. Your other computers need a code. Those already paired stay paired.')}>
+          <Switch ref={auto} label={t('Pair my computers automatically')} checked={s.autoPair} disabled={busy} onChange={(v) => change(() => window.desktop.localAutoPair!(v))} />
         </SettingRow>
       )}
       {on && (
@@ -63,12 +73,12 @@ function AddComputerDialog({ onClose }: { onClose(): void }) {
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [joined, setJoined] = useState<(LocalComputer & { at: number }) | null>(null)
-  const before = useRef<Set<string> | null>(null) // computers already paired when this code was minted
+  const before = useRef<LocalComputer[] | null>(null) // computers already paired when this code was minted
   const watch = !!window.desktop.localComputers
 
   const mint = useCallback(() => {
     setBusy(true); setErr(null); setJoined(null); before.current = null
-    const known = watch ? window.desktop.localComputers!().then((l) => new Set(l.map((x) => x.id))).catch(() => null) : Promise.resolve(null)
+    const known = watch ? window.desktop.localComputers!().catch(() => null) : Promise.resolve(null)
     Promise.all([window.desktop.mintComputerCode!(), known])
       .then(([code, ids]) => { before.current = ids; setC(code) })
       .catch((e) => setErr(errText(e)))
@@ -82,7 +92,7 @@ function AddComputerDialog({ onClose }: { onClose(): void }) {
     let live = true
     const tick = () => window.desktop.localComputers!().then((l) => {
       if (!live || !before.current) return
-      const fresh = l.find((x) => !before.current!.has(x.id))
+      const fresh = newlyJoined(before.current, l)
       if (fresh) setJoined((j) => ({ ...fresh, at: j?.id === fresh.id ? j.at : Date.now() }))
     }).catch(() => {})
     const t = setInterval(tick, 2000)
@@ -108,7 +118,7 @@ function AddComputerDialog({ onClose }: { onClose(): void }) {
             {watch && <JoinStatus joined={joined} now={now} />}
           </>
         )}
-        {expired && <Banner kind="warn">{t('This code expired before a computer used it. Get a new code.')}</Banner>}
+        {expired && <Banner kind="warn">{t('This code expired before a new computer used it. A computer that was paired already is still in the list and needs no code. For any other, get a new code.')}</Banner>}
         {!connected && (
           <>
             <p className="hint">{t('First time using the terminal command on that computer? It needs Node 22 and a copy of the Tabs code with')} <span className="mono">{t('pnpm install')}</span> {t('done. In that folder, run')} <span className="mono">{t('./bin/boathouse-daemon install-cli')}</span> {t('once.')}</p>
@@ -140,7 +150,7 @@ function JoinStatus({ joined, now }: { joined: (LocalComputer & { at: number }) 
   if (!joined) return <div className="pair-status" role="status"><Spinner label={t('Waiting')} /> {t('Waiting for the other computer…')}</div>
   if (joined.online) return <div className="pair-status" role="status"><span className="dot ok" aria-hidden /> <span><strong>{joined.label}</strong> {t('is connected. It can now run tools for this server.')}</span></div>
   if (now - joined.at > STUCK_MS) return (
-    <Banner kind="warn"><strong>{joined.label}</strong> {rich('is paired and can use this server, but it is not running tools for it. If you want that, join again there with "Let these servers run commands" ticked. If it was ticked, <c>boathouse-daemon status</c> there says why.', { c: (x) => <span className="mono">{x}</span> })}</Banner>
+    <Banner kind="warn"><strong>{joined.label}</strong> {rich('is paired and can use this server, but it is not running tools for it. If you want that, make a new code and join again there with "Let these servers run commands" ticked. If it was ticked, <c>boathouse-daemon status</c> there says why.', { c: (x) => <span className="mono">{x}</span> })}</Banner>
   )
   return <div className="pair-status" role="status"><Spinner label={t('Connecting')} /> <span><strong>{joined.label}</strong> {t('paired. Waiting for it to connect…')}</span></div>
 }

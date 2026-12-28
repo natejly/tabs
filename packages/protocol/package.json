@@ -14,7 +14,8 @@
     "./scriptjson": "./src/scriptjson.ts",
     "./chromecrypto": "./src/chromecrypto.ts",
     "./linuxbrowser": "./src/linuxbrowser.ts",
-    "./priority": "./src/priority.ts"
+    "./priority": "./src/priority.ts",
+    "./proof": "./src/proof.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

@@ -4,7 +4,7 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { listPeerRows, pairPeer, peerById, peerForMachine, peerOwning, peerView, relay, retryPeer, silentPeers, unlinkPeer } from './peers.js'
-import { sessions } from './store.js'
+import { sessions, wasDeleted } from './store.js'
 import type { Principal } from '@boathouse/protocol'
 import { denyPhoneMode, ownerOrPhone, PHONE_APPROVAL_PATH, PHONE_SESSION_PATH } from './ownerphone.js'
 import { acceptSession, moveSession, type Handover } from './move.js'
@@ -14,17 +14,27 @@ const who = (c: { get(k: string): unknown }): string => { const p = c.get('princ
 /** What a linked server may be asked for through `relay`: coding routes and approval answers, nothing else. */
 const RELAYABLE = /^\/api\/(claude-code|approvals)\//
 
+/** Routes under `sessions/` that are about this server's own list, not one session. */
+const LIST_ROUTES = new Set(['pin-order', 'manual-order'])
+const cut = (s: string): string => (s.length > 30 ? `${s.slice(0, 29)}…` : s)
+/** Under 160 characters whatever the names are: the app shows a longer error as "Something went wrong." (lib/visibility.ts). */
+export const couldNotAsk = (names: readonly string[]): string => {
+  const more = names.length - 2
+  return `This session is not on this server. Could not ask ${names.slice(0, 2).map(cut).join(more > 0 ? ', ' : ' or ')}${more > 0 ? ` and ${more} more` : ''}, so it may be there.`
+}
+
 /** A request for a session another server owns goes to that server; undefined = this server's own (or nothing linked), carry on. Called first by the session middleware (routes.machines.ts). */
 export async function ownedElsewhere(ctx: Ctx, c: Context): Promise<Response | undefined> {
   if (!listPeerRows(ctx).length) return undefined
   const id = new URL(c.req.url).pathname.split('/')[4] // /api/claude-code/sessions/<id>/...
-  const p = id ? await peerOwning(ctx, id) : undefined
-  const silent = p || !id || sessions(ctx).get(id) ? [] : silentPeers(ctx)
+  if (!id || LIST_ROUTES.has(id)) return undefined
+  const p = await peerOwning(ctx, id)
+  const silent = p || sessions(ctx).get(id) || wasDeleted(ctx, id) ? [] : silentPeers(ctx)
   if (!p && !silent.length) return undefined
   const pathname = new URL(c.req.url).pathname
   const no = PHONE_SESSION_PATH.test(pathname) ? ownerOrPhone(ctx, c) : denyNonOwner(c) ?? denyPhoneMode(ctx, c, pathname); if (no) return p ? no : undefined
   // Not here, and not known to be gone: 502 like any unreachable peer, so a client keeps trying instead of dropping the session as deleted.
-  if (!p) return c.json({ error: 'peer_offline', message: `This session is not on this server. It may be on a linked computer that could not be asked: ${silent.map((x) => x.replace(/\.$/, '')).join('; ')}.` }, 502)
+  if (!p) return c.json({ error: 'peer_offline', message: couldNotAsk(silent.map((x) => x.name)), detail: silent.map((x) => x.why).join('\n').slice(0, 2000) }, 502)
   return relay(ctx, p, c, pathname)
 }
 

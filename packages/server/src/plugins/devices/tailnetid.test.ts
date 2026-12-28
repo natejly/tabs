@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { deviceProof } from '@boathouse/protocol/proof'
 import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { tailnetSeam } from './index.js'
-import { callerAt, type Caller } from './tailnetid.js'
+import { rows, sha, tailnetSeam } from './index.js'
+import { callerAt, type Caller, type OwnComputer } from './tailnetid.js'
 
 const IP = '100.64.0.9'
 const who = (node: object = {}, id = 7) => ({ Node: { User: 7, Tags: null, ...node }, UserProfile: { ID: id } })
-const status = (peer: object = {}, self: object = {}) => ({ BackendState: 'Running', Self: { UserID: 7, TailscaleIPs: ['100.64.0.1'], ...self }, Peer: { k: { UserID: 7, OS: 'linux', TailscaleIPs: [IP], ...peer } } })
+const status = (peer: object = {}, self: object = {}) => ({ BackendState: 'Running', Self: { UserID: 7, TailscaleIPs: ['100.64.0.1'], ...self }, Peer: { k: { ID: 'nB', UserID: 7, OS: 'linux', DNSName: 'Box.t1.ts.net.', TailscaleIPs: [IP], ...peer } } })
 const ask = (w: object, s: object, ip = IP) => callerAt(ip, async (a) => JSON.stringify(a[0] === 'whois' ? w : s))
 
 test('own computer: same account only', async () => {
-  assert.equal(await ask(who(), status()), 'own')
+  assert.deepEqual(await ask(who(), status()), { name: 'box', names: ['nB', IP, 'box.t1.ts.net'] })
   assert.equal(await ask(who({ User: 8 }), status()), 'other')
   assert.equal(await ask(who({}, 8), status()), 'other')
   assert.equal(await ask(who(), status({ UserID: 8 })), 'other')
@@ -26,47 +27,196 @@ test('own computer: same account only', async () => {
   assert.equal(await callerAt(IP, async () => { throw new Error('no tailscale') }), 'unknown')
 })
 
-test('POST /pair/tailnet: off by default, direct tailnet callers only, owner grant without secrets', async () => {
+const OWN: OwnComputer = { name: 'box', names: ['nB', 'box.t1.ts.net'] }
+const from = (addr: string) => ({ incoming: { socket: { remoteAddress: addr } } })
+const json = { 'content-type': 'application/json', host: '100.64.0.1:4000' }
+function rig() {
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
-  const real = tailnetSeam.callerAt
-  try {
-    const token = ensureToken(root), app = createApp(ctx, token)
-    let caller: Caller = 'own'
-    tailnetSeam.callerAt = async () => caller
-    const from = (addr: string) => ({ incoming: { socket: { remoteAddress: addr } } })
-    const json = { 'content-type': 'application/json', host: '100.64.0.1:4000' }
-    const pair = (o: { addr?: string; headers?: Record<string, string>; body?: object } = {}) => app.request('/pair/tailnet', { method: 'POST', headers: { ...json, ...o.headers }, body: JSON.stringify({ label: 'Air', platform: 'darwin', machineId: 'm1', ...o.body }) }, from(o.addr ?? IP))
-    const offered = async () => ((await (await app.request('/pair/tailnet', {}, from(IP))).json()) as { on: boolean }).on
-    const set = (on: boolean, t = token) => app.request('/api/devices/pair/tailnet', { method: 'PUT', headers: { ...json, host: 'localhost', authorization: `Bearer ${t}` }, body: JSON.stringify({ on }) }, from('127.0.0.1'))
+  const real = { ...tailnetSeam }, token = ensureToken(root), app = createApp(ctx, token)
+  const who: { caller: Caller; said: 'yes' | 'no' | 'silent'; asked: string[][] } = { caller: OWN, said: 'yes', asked: [] }
+  tailnetSeam.callerAt = async () => who.caller
+  tailnetSeam.vouched = async (...a) => { who.asked.push(a.slice(0, 3) as string[]); return who.said }
+  const pair = (o: { addr?: string; headers?: Record<string, string>; body?: object } = {}) => app.request('/pair/tailnet', { method: 'POST', headers: { ...json, ...o.headers }, body: JSON.stringify({ label: 'Air', platform: 'darwin', machineId: 'm1', nonce: 'n1', ...o.body }) }, from(o.addr ?? IP))
+  const put = (body: object, t = token) => app.request('/api/devices/pair/tailnet', { method: 'PUT', headers: { ...json, host: 'localhost', authorization: `Bearer ${t}` }, body: JSON.stringify(body) }, from('127.0.0.1'))
+  const own = (method: string, path: string, t = token) => app.request(path, { method, headers: { authorization: `Bearer ${t}` } }, from('127.0.0.1'))
+  const view = async () => (await (await own('GET', '/api/devices/pair/tailnet')).json()) as { on: boolean; wait?: boolean; revoked: string[][]; inside: string[][]; news: { id: string; name: string }[] }
+  return { ctx, root, token, app, who, pair, put, own, view, cleanup: () => { Object.assign(tailnetSeam, real); cleanup() } }
+}
+const errorOf = async (r: Response) => ((await r.json()) as { error: string }).error
 
-    assert.equal(await offered(), false)
+test('POST /pair/tailnet: on until the owner turns it off, direct tailnet callers only, owner grant without secrets', async () => {
+  const { app, who, pair, put, own, view, cleanup } = rig()
+  try {
+    const offered = async (addr = IP) => (await (await app.request('/pair/tailnet', { headers: { host: '100.64.0.1:4000' } }, from(addr))).json()) as { on: boolean }
+    assert.deepEqual(await offered(), { on: true })
+    assert.deepEqual(await offered('192.168.1.9'), { on: false }) // nothing for a caller outside the tailnet
+    assert.equal((await put({ on: false }, 'nope')).status, 401)
+    assert.equal((await put({ on: false })).status, 200)
+    assert.deepEqual(await offered(), { on: false })
     assert.equal((await pair()).status, 403)
-    assert.equal((await set(true, 'nope')).status, 401)
-    assert.equal((await set(true)).status, 200)
-    assert.equal(await offered(), true)
+    assert.equal((await put({ on: true })).status, 200)
 
     for (const addr of ['127.0.0.1', '192.168.1.9', '100.128.0.1']) assert.equal((await pair({ addr, headers: addr === '127.0.0.1' ? { host: 'localhost', 'tailscale-user-login': 'me@x.com' } : {} })).status, 403, addr)
     assert.equal((await pair({ addr: '100.64.0.20', headers: { host: 'evil.example' } })).status, 403) // DNS rebinding
     assert.equal((await pair({ addr: '100.64.0.21', headers: { origin: 'https://evil.example' } })).status, 403)
     assert.equal((await pair({ addr: '100.64.0.22', headers: { 'content-type': 'text/plain' } })).status, 415)
     assert.equal((await pair({ addr: '100.64.0.23', body: { platform: 'ios' } })).status, 403)
-    caller = 'other'
+    who.caller = 'other'
     assert.equal((await pair({ addr: '100.64.0.24' })).status, 403)
-    caller = 'unknown' // Tailscale did not answer: refused too, and the reason is said
+    who.caller = 'unknown' // Tailscale did not answer: refused too, and the reason is said
     const unsure = await pair({ addr: '100.64.0.25' })
     assert.equal(unsure.status, 503)
-    assert.match(((await unsure.json()) as { error: string }).error, /could not ask Tailscale/)
-    caller = 'own'
+    assert.match(await errorOf(unsure), /could not ask Tailscale/)
+    who.caller = OWN
+    assert.deepEqual(who.asked, []) // nobody else is asked back
 
     const r = await pair()
     assert.equal(r.status, 200)
     const j = (await r.json()) as { deviceId: string; deviceToken: string; grant: string; secrets: boolean }
     assert.deepEqual([j.deviceId, j.grant, j.secrets], ['m1', 'owner', false])
-    assert.equal((await pair()).status, 409) // already paired: never replaced
-    assert.equal((await set(false, j.deviceToken)).status, 403) // a paired computer cannot change the switch
-    assert.equal((await app.request('/api/devices/m1', { method: 'DELETE', headers: { authorization: `Bearer ${token}` } }, from('127.0.0.1'))).status, 200)
-    assert.equal((await pair()).status, 409) // removed by the owner: only a code brings it back
-    assert.equal((await set(false)).status, 200)
-    assert.equal((await pair({ body: { machineId: 'm2' } })).status, 403)
-  } finally { tailnetSeam.callerAt = real; cleanup() }
+    assert.deepEqual(who.asked, [[IP, 'n1', 'm1']])
+    assert.equal((await put({ on: false }, j.deviceToken)).status, 403) // a paired computer cannot change the switch
+    assert.equal((await pair()).status, 409) // its token is in use: never replaced
+    assert.equal((await own('DELETE', '/api/devices/m1')).status, 200)
+    const gone = await pair()
+    assert.deepEqual([gone.status, ((await gone.json()) as { reason?: string }).reason], [409, 'removed']) // only a code brings it back
+    assert.deepEqual((await view()).revoked, [['m1', 'nB', 'box.t1.ts.net', IP]])
+  } finally { cleanup() }
+})
+
+test('POST /pair/tailnet: nothing without the word of the Tabs there', async () => {
+  const { ctx, who, pair, cleanup } = rig()
+  try {
+    const old = await pair({ body: { nonce: undefined } })
+    assert.equal(old.status, 403)
+    assert.match(await errorOf(old), /^Update Tabs/)
+    for (const [said, text] of [['no', /could not check that Tabs/], ['silent', /could not reach Tabs on this one/]] as const) {
+      who.said = said
+      const r = await pair()
+      assert.equal(r.status, 403)
+      assert.match(await errorOf(r), text)
+    }
+    assert.equal(ctx.store('devices').list().length, 0)
+  } finally { cleanup() }
+})
+
+test('POST /pair/tailnet: a computer the owner removed or refused in the app stays out, by any of its names', async () => {
+  const { pair, put, cleanup } = rig()
+  const lists = (l: object) => put({ lists: { removed: [], refused: [], unsure: false, ...l } })
+  const said = async (o?: Parameters<typeof pair>[0]) => { const r = await pair(o); return [r.status, ((await r.json()) as { reason?: string }).reason] }
+  try {
+    for (const name of ['m1', IP, 'box.t1.ts.net']) {
+      assert.equal((await lists({ removed: [['someone'], [name]] })).status, 200)
+      assert.deepEqual(await said(), [409, 'removed'], name)
+      await lists({ refused: [[name]] })
+      assert.deepEqual(await said(), [409, undefined], name)
+    }
+    await lists({ unsure: true }) // a refused one that never said which computer it is: it may be this one
+    assert.deepEqual(await said({ addr: '100.64.0.31' }), [409, undefined])
+    await lists({ removed: [['m2', 'other.t1.ts.net']] })
+    assert.deepEqual(await said({ addr: '100.64.0.32' }), [200, undefined])
+  } finally { cleanup() }
+})
+
+test('a revoked computer stays out under a new machine id at the same address, until it is paired with a code', async () => {
+  const { app, token, pair, own, view, cleanup } = rig()
+  const code = async () => ((await (await app.request('/api/devices/pair/start', { method: 'POST', headers: { ...json, host: 'localhost', authorization: `Bearer ${token}` }, body: JSON.stringify({ url: 'http://100.64.0.1:4000', grant: 'owner' }) }, from('127.0.0.1'))).json()) as { code: string }).code
+  const withCode = async (machineId: string) => app.request('/pair/complete', { method: 'POST', headers: json, body: JSON.stringify({ code: await code(), label: 'x', platform: 'linux', machineId }) }, from(IP))
+  try {
+    assert.equal((await withCode('m1')).status, 200) // paired with a code: its address is known too
+    assert.equal((await own('DELETE', '/api/devices/m1')).status, 200)
+    for (const machineId of ['m1', 'm-new']) assert.equal((await pair({ body: { machineId } })).status, 409, machineId)
+    assert.equal((await withCode('m-new')).status, 200)
+    assert.deepEqual((await view()).revoked, [['m1']]) // its address is let back in
+    assert.equal((await own('DELETE', '/api/devices/m-new')).status, 200)
+    assert.equal((await pair({ body: { machineId: 'm-3' } })).status, 409)
+  } finally { cleanup() }
+})
+
+test('a computer paired before addresses were kept is known by the one it asks from', async () => {
+  const { ctx, app, view, cleanup } = rig()
+  try {
+    const now = Date.now()
+    rows(ctx).put({ id: 'm-old', label: 'Air', platform: 'darwin', tokenHash: sha('t'), createdAt: now, lastSeenAt: now, grant: 'owner', names: ['air.t1.ts.net', '100.64.0.40'] })
+    await app.request('/api/devices/me', { headers: { authorization: 'Bearer t', host: '100.64.0.1:4000' } }, from('100.64.0.41'))
+    assert.deepEqual((await view()).inside, [['m-old', 'air.t1.ts.net', '100.64.0.41']])
+  } finally { cleanup() }
+})
+
+test('a server opened by a version from before this lets nobody in by itself until the owner was told', async () => {
+  const { ctx, app, pair, put, view, cleanup } = rig()
+  try {
+    ctx.store<{ id: string; host?: string }>('device_settings').put({ id: 'extraBindHost', host: '100.64.0.1' })
+    const offered = async () => ((await (await app.request('/pair/tailnet', { headers: json }, from(IP))).json()) as { on: boolean }).on
+    assert.deepEqual([await offered(), (await pair()).status, (await view()).wait], [false, 403, true])
+    assert.equal((await put({ told: true })).status, 200)
+    assert.deepEqual([await offered(), (await pair()).status, (await view()).wait], [true, 200, undefined])
+    await put({ on: false })
+    await put({ told: true }) // being told never turns it back on
+    assert.equal(await offered(), false)
+  } finally { cleanup() }
+})
+
+test('one that came in by itself is told to the owner once it is in use, by the name Tailscale has for it', async () => {
+  const { pair, put, own, view, cleanup } = rig()
+  try {
+    const { deviceToken } = (await (await pair({ body: { label: 'Your bank' } })).json()) as { deviceToken: string }
+    assert.deepEqual((await view()).news, []) // it may never have got its token
+    await own('GET', '/api/devices/me', deviceToken)
+    assert.deepEqual((await view()).news, [{ id: 'm1', name: 'box' }])
+    await put({ seen: ['m1'] })
+    assert.deepEqual((await view()).news, [])
+  } finally { cleanup() }
+})
+
+test('a no to a computer ends the access it got by itself, never one the owner gave it', async () => {
+  const { ctx, pair, put, view, cleanup } = rig()
+  try {
+    await pair()
+    const now = Date.now()
+    rows(ctx).put({ id: 'm2', label: 'Air', platform: 'darwin', tokenHash: sha('t'), createdAt: now, lastSeenAt: now, grant: 'owner', names: ['100.64.0.50'] })
+    await put({ lists: { removed: [], refused: [['box.t1.ts.net'], ['m2']], unsure: false } })
+    assert.deepEqual((await view()).inside, [['m2', '100.64.0.50']])
+  } finally { cleanup() }
+})
+
+test('which computer this is goes to the owner\'s own computers alone, and nothing to a page behind another name', async () => {
+  const { ctx, app, who, cleanup } = rig()
+  try {
+    ctx.bridge.mintCredential('home', 'Desk', true)
+    ctx.bridge.hello('home', { label: 'Desk', localRoot: '/', supervised: true, localToolPermission: 'readonly', capabilities: {} } as never)
+    const ask = async (addr: string, headers: object = {}) => (await app.request('/pair/tailnet', { headers: { ...json, ...headers } }, from(addr))).json()
+    assert.deepEqual(await ask('100.64.0.60'), { on: true, machineId: 'home' })
+    assert.deepEqual(await ask('100.64.0.60', { host: 'evil.example' }), { on: false })
+    who.caller = 'other'
+    assert.deepEqual(await ask('100.64.0.61'), { on: true })
+  } finally { cleanup() }
+})
+
+test('leaving a server ends this computer\'s sign-in there and keeps what it added; an ended or run-out one says which it is', async () => {
+  const { ctx, app, own, view, pair, cleanup } = rig()
+  try {
+    const now = Date.now(), row = (id: string, more: object = {}) => rows(ctx).put({ id, label: id, platform: 'darwin', tokenHash: sha(id), createdAt: now, lastSeenAt: now, expiresAt: now + 1e6, grant: 'owner', ...more })
+    row('m1'); row('phone', { platform: 'ios', parentDeviceId: 'm1' }); row('m-late', { expiresAt: now - 1 })
+    assert.equal((await own('POST', '/api/devices/me/leave', 'm1')).status, 200)
+    assert.equal((await own('GET', '/api/devices/me', 'm1')).status, 401)
+    assert.equal((await own('GET', '/api/devices/me', 'phone')).status, 200)
+    const proof = (token: string) => deviceProof('http://100.64.0.1:4000', token, (async (u: string) => app.request(u.replace('http://100.64.0.1:4000', ''))) as unknown as typeof fetch)
+    assert.deepEqual(await Promise.all(['phone', 'm1', 'm-late', 'never'].map(proof)), ['proved', 'revoked', 'expired', 'stranger'])
+    assert.deepEqual((await view()).revoked, []) // nobody removed it here, so it may come back
+    assert.equal((await pair()).status, 200)
+  } finally { cleanup() }
+})
+
+test('POST /pair/tailnet: a token that was never used may be asked for again, since the answer may have been lost; a used one stays', async () => {
+  const { pair, own, cleanup } = rig()
+  try {
+    const got = async () => { const r = await pair(); return [r.status, ((await r.json()) as { deviceToken?: string }).deviceToken] as const }
+    const [, lost] = await got(), [again, kept] = await got()
+    assert.equal(again, 200)
+    assert.equal((await own('GET', '/api/devices/me', lost)).status, 401)
+    assert.equal((await own('GET', '/api/devices/me', kept)).status, 200)
+    assert.equal((await got())[0], 409)
+    assert.equal((await own('GET', '/api/devices/me', kept)).status, 200)
+  } finally { cleanup() }
 })

@@ -9,7 +9,7 @@ import { CliError, connect, sinceOf } from './client.js'
 import { install, uninstall } from './install.js'
 import { localChecks } from './misc.js'
 import { pick } from './project.js'
-import { appCommand, pair, serverLaunch, tailscaleIp } from './serve.js'
+import { appCommand, autoLine, pair, serverLaunch, tailscaleIp } from './serve.js'
 import { splitGlobal } from './main.js'
 import { mcpUrl } from './mcp.js'
 import { answerJson, thread } from './thread.js'
@@ -104,6 +104,29 @@ test('tabs pair approve and deny need the owner token; the command token is not 
   delete process.env.TABS_TOKEN
   try { await assert.rejects(pair(['approve', '123'], {} as never, async () => { throw new Error('no connection should be made') }), (e: Error) => e instanceof CliError && /owner token/.test(e.message)) }
   finally { if (saved !== undefined) process.env.TABS_TOKEN = saved }
+})
+
+test('tabs pair auto says whether computers pair by themselves; only the owner token changes that', async () => {
+  const { createServer } = await import('node:http')
+  const seen: string[] = []
+  let autoPair = 'wait'
+  const s = createServer((q, r) => { let b = ''; q.on('data', (d) => (b += d)).on('end', () => { seen.push(`${q.method} ${q.url} ${b}`); if (q.method === 'PUT') autoPair = (JSON.parse(b) as { on: boolean }).on ? 'on' : 'off'; r.setHeader('content-type', 'application/json').end(JSON.stringify({ hosts: [], autoPair })) }) }).listen(0, '127.0.0.1')
+  await new Promise((r) => s.once('listening', r))
+  const c = async () => ({ url: `http://127.0.0.1:${(s.address() as { port: number }).port}`, token: 't', dataRoot: '' }), saved = process.env.TABS_TOKEN
+  const run = (...a: string[]) => pair(['auto', ...a], {}, c)
+  try {
+    delete process.env.TABS_TOKEN
+    assert.equal(await run(), 0)
+    await assert.rejects(run('off'), (e: Error) => e instanceof CliError && /owner token/.test(e.message))
+    assert.deepEqual(seen, ['GET /api/bind '])
+    process.env.TABS_TOKEN = 'owner'
+    await run('off'); await run('on')
+    assert.deepEqual(seen.filter((x) => x.startsWith('PUT')), ['PUT /api/devices/pair/tailnet {"on":false}', 'PUT /api/devices/pair/tailnet {"on":true}'])
+    await assert.rejects(run('maybe'), /tabs pair auto off/)
+    assert.match(autoLine('wait'), /not on yet.*tabs pair auto on\|off/)
+    assert.match(autoLine('on'), /by themselves.*To stop that: .*tabs pair auto off/)
+    assert.match(autoLine('off'), /only with a code/)
+  } finally { s.close(); if (saved === undefined) delete process.env.TABS_TOKEN; else process.env.TABS_TOKEN = saved }
 })
 
 /** The workflow commands against a stand-in server: they send the owner token like every other tabs command, use the same routes the app uses, and read commands only read. */

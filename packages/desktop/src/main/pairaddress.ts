@@ -24,11 +24,30 @@ export async function pairTarget(raw: string, ipOf: (name: string) => Promise<st
   return { error: /^http:\/\//i.test(typed) ? 'Plain http only works with a Tailscale address (100.x.y.z or a .ts.net name). Use https for anything else.' : `That address does not look right. ${EXAMPLE}` }
 }
 
-/** Why the other computer did not answer, with what to check. fetch only says "fetch failed". */
-export function unreachable(url: string): string {
+/** The host as a message shows it: the app shows a text over 160 characters as "Something went wrong." (lib/visibility.ts), and a Tailscale name can take 80. */
+export function shortHost(url: string): string {
   let host = url
   try { host = new URL(url).host } catch { /* show raw */ }
-  return `Can't reach ${host}. Check that Tabs is open there with "Let other computers use this server" on, and that Tailscale is on here and there.`
+  return host.length > 45 ? `${host.slice(0, 44)}…` : host
+}
+
+/** Why the other computer did not answer, with what to check. fetch only says "fetch failed". */
+export const unreachable = (url: string): string => `Can't reach ${shortHost(url)}. Is Tabs open there with "Let other computers use this server" on? Tailscale must be on here too.`
+
+const PAIRED = 'That computer is already paired.'
+/** The server refused the code because it has this computer, and this app does not hold that pairing. Its own advice stands; the plain answer gets the way out. `own`: the address is this computer's. */
+export function alreadyPaired(said: string | undefined, own: boolean): string {
+  if (own) return 'That is the address of this computer. Use the address of the other one.'
+  return said && said !== PAIRED ? said : 'That computer still has this one as paired. To pair again, press Revoke next to it there (Settings > Serving > Paired devices), then use a new code.'
+}
+
+/** Whether this computer's own server is reached at `url`: its port at one of this computer's addresses, or the https name Tailscale publishes for it. */
+export function isOwnAddress(url: string, own: { localUrl: string; ips: readonly string[]; serveUrl?: string }): boolean {
+  try {
+    const u = new URL(url)
+    if (own.serveUrl && u.origin === new URL(own.serveUrl).origin) return true
+    return u.protocol === 'http:' && u.port === new URL(own.localUrl).port && ['localhost', '127.0.0.1', '[::1]', ...own.ips].includes(u.hostname)
+  } catch { return false }
 }
 
 /** What to say when pairing threw: the address did not answer, or what went wrong here (a pairing that could not be saved is not a network problem). */

@@ -3641,7 +3641,6 @@
  "This app view is not available: {err}": "このアプリビューは利用できません: {err}",
  "This cannot be undone.": "この操作は元に戻せません。",
  "This chat's model ({model}) is no longer connected, so {name} is using its own model. Pick another from the model chip.": "このチャットのモデル({model})は接続されていないため、{name} は独自のモデルを使っています。モデルチップから別のモデルを選んでください。",
- "This code expired before a computer used it. Get a new code.": "このコードはコンピュータが使う前に期限切れになりました。新しいコードを取得してください。",
  "This commit changed no files.": "このコミットではファイルが変更されていません。",
  "This computer": "このコンピュータ",
  "This computer's app (watch and take over)": "このコンピュータのアプリ(閲覧と操作の引き継ぎ)",

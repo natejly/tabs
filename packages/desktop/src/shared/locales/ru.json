@@ -3653,7 +3653,6 @@
  "This app view is not available: {err}": "Это представление приложения недоступно: {err}",
  "This cannot be undone.": "Это действие нельзя отменить.",
  "This chat's model ({model}) is no longer connected, so {name} is using its own model. Pick another from the model chip.": "Модель этого чата ({model}) больше не подключена, поэтому {name} использует свою модель. Выберите другую на плашке модели.",
- "This code expired before a computer used it. Get a new code.": "Срок действия кода истёк, прежде чем его использовал компьютер. Получите новый код.",
  "This commit changed no files.": "Этот коммит не изменил ни одного файла.",
  "This computer": "Этот компьютер",
  "This computer's app (watch and take over)": "Приложение этого компьютера (наблюдать и взять управление)",

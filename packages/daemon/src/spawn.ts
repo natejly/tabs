@@ -51,6 +51,8 @@ export interface Spawned {
   setLink(up: boolean): void
   /** The daemon is going away: a supervised spawn keeps running (its socket closes, no exit is reported); any other is killed as before. */
   detach(): void
+  /** Let go while it runs (`detach`, or another daemon took it over): its supervisor and registry record must stay. */
+  readonly left: boolean
 }
 /** A child that runs under its own supervisor (supervisor.ts): `base` is where the output the supervisor still holds starts; `adopt` = a restarted daemon taking it over (no `started`). */
 export interface Supervised { child: SupChild; base: number; adopt?: boolean }
@@ -168,16 +170,19 @@ export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFra
       setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy(); fin(code, sg) }, DRAIN_MS).unref()
     })
   })
+  const detach = () => {
+    if (!sup) return kill('SIGKILL')
+    detachedNow = true
+    clearInterval(tick); clearTimeout(killTimer)
+    sup.child.detach()
+    resolveDone()
+  }
+  sup?.child.on('taken', detach)
   if (sup && !sup.adopt) queueMicrotask(() => { if (!detachedNow) send({ type: 'control', requestId: id, event: 'started', pid: child.pid, command }) })
   return {
     done, mode, owner: f.authorizedBy === 'approval',
-    detach() {
-      if (!sup) return kill('SIGKILL')
-      detachedNow = true
-      clearInterval(tick); clearTimeout(killTimer)
-      sup.child.detach()
-      resolveDone()
-    },
+    detach,
+    get left() { return detachedNow },
     setLink(up) { if (up !== link) { link = up; reeval() } },
     cancel: () => kill('SIGKILL'),
     ctl(c) {

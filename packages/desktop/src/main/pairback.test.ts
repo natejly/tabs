@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { claimOffers, pairBack, type PairBackDeps } from './pairback'
+import { claimOffers, machineOf, pairBack, type PairBackDeps } from './pairback'
 
 const LOCAL = 'http://localhost:4000', THERE = 'http://100.64.0.6:4000'
 const B = { url: THERE, token: 'their-token', grant: 'owner' as const }
@@ -12,9 +12,9 @@ function rig(o: { serving?: boolean; who?: number; id?: string | null; ask?: boo
     localUrl: LOCAL, localToken: () => 'my-token', machineId: 'm-here', name: 'desk',
     tailscaleIp: async () => ({ installed: true, ip: '100.64.0.9' }), reachable: async () => true, sleep: async (ms) => { slept += ms },
     fetch: (async (url: string, init: RequestInit) => {
-      calls.push({ m: init.method!, url, auth: (init.headers as Record<string, string>).authorization!, ...(init.body ? { body: JSON.parse(init.body as string) } : {}) })
+      calls.push({ m: init.method ?? 'GET', url, auth: (init.headers as Record<string, string>).authorization!, ...(init.body ? { body: JSON.parse(init.body as string) } : {}) })
       if (url === `${THERE}/api/devices/pair/back`) {
-        if (init.method === 'GET') return j({ machineId: o.id === undefined ? 'm-there' : o.id }, o.who ?? 200)
+        if ((init.method ?? 'GET') === 'GET') return j({ machineId: o.id === undefined ? 'm-there' : o.id }, o.who ?? 200)
         offered = true
         return j({ ask: o.ask === true })
       }
@@ -54,4 +54,20 @@ test('claim: nothing is claimed when nothing waits; a bad offer is dropped; aski
   const ok = { id: 'x', url: THERE, code: '12345678', name: 'mac', machineId: 'm' }
   assert.deepEqual(await claimOffers(d(2, [ok, { ...ok, code: 'abc' }, { url: 4 }])), [{ ...ok, ask: true }])
   assert.deepEqual(await claimOffers({ ...d(1, []), fetch: (async () => { throw new Error('down') }) as unknown as typeof fetch }), [])
+})
+
+test('no owner token leaves when the server on this computer\'s port did not prove it is its own', async () => {
+  const seen: string[] = []
+  const d = { localUrl: LOCAL, localToken: async (): Promise<string> => { throw new Error('Another server answers') }, fetch: (async (u: string) => { seen.push(u); return new Response('{"waiting":1}') }) as unknown as typeof fetch }
+  assert.deepEqual(await claimOffers(d), [])
+  assert.deepEqual(seen, [])
+})
+
+test('machineOf: that computer\'s own id, or nothing', async () => {
+  const asked: string[] = [], me = (async (u: string) => { asked.push(new URL(u).pathname); return Response.json({ deviceId: 'm-here', server: 'm-there' }) }) as unknown as typeof fetch
+  assert.deepEqual([await machineOf(THERE, 'limited', me), asked], ['m-there', ['/api/devices/me']]) // a limited pairing is told too
+  assert.equal(await machineOf(`${THERE}/`, 'their-token', rig().d.fetch), 'm-there')
+  assert.equal(await machineOf(THERE, 'their-token', rig({ who: 403 }).d.fetch), undefined)
+  assert.equal(await machineOf(THERE, 'their-token', rig({ id: null }).d.fetch), undefined)
+  assert.equal(await machineOf(THERE, 't', (async () => { throw new Error('down') }) as unknown as typeof fetch), undefined)
 })

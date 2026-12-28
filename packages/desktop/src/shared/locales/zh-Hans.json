@@ -3641,7 +3641,6 @@
  "This app view is not available: {err}": "此应用视图不可用：{err}",
  "This cannot be undone.": "此操作无法撤销。",
  "This chat's model ({model}) is no longer connected, so {name} is using its own model. Pick another from the model chip.": "此聊天的模型（{model}）已断开连接，因此 {name} 正在使用自己的模型。请从模型标签中另选一个。",
- "This code expired before a computer used it. Get a new code.": "此代码在被电脑使用前已过期。请获取新代码。",
  "This commit changed no files.": "此提交没有更改任何文件。",
  "This computer": "这台电脑",
  "This computer's app (watch and take over)": "这台电脑上的应用（观看并接管）",

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import net, { type AddressInfo } from 'node:net'
 import { test } from 'node:test'
-import { attachBind, bindHosts, busyPortText, listenExtra } from './bind.js'
+import { attachBind, bindHosts, bindView, busyPortText, closeExtra, listenExtra, writeExtraBind } from './bind.js'
+import { FakeClaude, makeCtx } from './testutil.js'
 
 test('listenExtra reports restart required when the tailnet address is not local, and clear drops it', async () => {
   const loop = createServer((_q, r) => r.end('ok'))
@@ -20,6 +21,23 @@ test('listenExtra reports restart required when the tailnet address is not local
     await listenExtra(null)
     loop.close()
   }
+})
+
+test('an address another program holds is said to be taken, and no longer once it is free', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const host = '100.64.0.1', real = net.Server.prototype.listen
+  let busy = true
+  attachBind(4000, () => new Response('ok'), () => {})
+  // This computer has no such address: the listener is a stand-in for one that is held, then free.
+  net.Server.prototype.listen = function (this: net.Server, ...a: unknown[]) { setImmediate(() => (busy ? this.emit('error', Object.assign(new Error('listen EADDRINUSE'), { code: 'EADDRINUSE' })) : (a.at(-1) as () => void)())); return this } as typeof real
+  try {
+    writeExtraBind(ctx, host)
+    await listenExtra(host)
+    assert.deepEqual(bindView(ctx), { hosts: ['127.0.0.1'], tailnetIp: host, restartRequired: true, taken: true })
+    busy = false
+    await listenExtra(host)
+    assert.deepEqual(bindView(ctx), { hosts: ['127.0.0.1', host], tailnetIp: host })
+  } finally { net.Server.prototype.listen = real; closeExtra(); cleanup() }
 })
 
 test('a second server on a taken port gets EADDRINUSE, and the text says what to do about it', async () => {

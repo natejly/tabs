@@ -415,14 +415,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return void setTimeout(() => emit('prefill', { text: t.text, append: true }), 150)
     }
   }
+  const readyRef = useRef(ready)
+  readyRef.current = ready
+  const early = useRef<string[]>([]) // links that started the app: which Bot they open on is known only once the Bots are
   const navigate = useCallback((raw: string) => {
     const target = viewTarget(raw)
     const code = parseCodeTarget(target) // a coding note was clicked: that session's tab
+    const os = osTarget(target) // a link another app handed to Tabs: a page tab, a draft, a sign-in return, an HTML file
+    if (!readyRef.current && (code || target.startsWith('chat:') || (os && os.kind !== 'signin'))) { early.current.push(raw); return } // a chat too: the first load picks the chat last open on that server
     if (code) return openCodeSession(code.agentId, code.sessionId)
     if (target.startsWith('chat:')) { return select(target.slice(5).split('?')[0]!) } // chat:<id> (an old `?thread=` suffix is ignored: a Bot has one chat)
     if (target.startsWith('connect:') && target.length > 8) { const c = parseConnect(target.slice(8)); openAppNext(c.id, !c.account, c.account); emit('apps:open'); setPage('connections'); return setView('settings') } // open the app's page and start its connect flow (or one account's Reconnect)
     if (target === 'pref:full-urls' || target === 'pref:warn-quit') { const k = target === 'pref:full-urls' ? 'showFullUrls' : 'warnBeforeQuit'; return void patchSettings({ [k]: !(k === 'warnBeforeQuit' ? settingsRef.current.warnBeforeQuit === true : settingsRef.current.showFullUrls === true) }).catch(() => {}) } // the View and app menu checkboxes
-    const os = osTarget(target) // a link another app handed to Tabs: a page tab, a draft, a sign-in return, an HTML file
     if (os) return runOsTarget(os)
     if (target === 'chat') {
       const a = agentsRef.current
@@ -442,6 +446,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
+  useEffect(() => { if (ready) for (const raw of early.current.splice(0)) navRef.current(raw) }, [ready])
   // SnapShots: the shortcut captured another app's window. It goes into the open chat's draft (else the main Bot's), and Tabs comes to the front.
   useEffect(() => window.desktop.snapShot?.onCapture((c) => {
     const id = selectedIdRef.current ?? (agentsRef.current.find((a) => a.isMain) ?? agentsRef.current[0])?.id

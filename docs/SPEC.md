@@ -188,9 +188,12 @@ Response frames:
 ## 3. Daemon (`packages/daemon`)
 
 - Entry `main.ts`. Started by the desktop app (detached child with IPC) or by hand: `pnpm --filter daemon start`.
-- Config from env/args: `BOATHOUSE_SERVER_URL` (default `http://localhost:4000`), credential handed over by IPC
+- Config from env/args: `BOATHOUSE_SERVER_URL` (default `http://localhost:$PORT`, 4000 without `PORT`), credential handed over by IPC
   message `{type:'boathouse-local-exec-credential', credential, machineId}` or env `BOATHOUSE_UC_CREDENTIAL`.
-  Standalone mode: if neither, read the owner token from `~/.boathouse/server.json` and mint one.
+  Standalone mode: if neither, read the owner token from `~/.boathouse/server.json` and mint one,
+  once the server proved it uses this data root (`/health?proof=`, `packages/protocol/src/proof.ts`). The server writes its port to
+  `~/.boathouse/server-at.json` at start and that port is tried first: a background service has no `PORT`. The note
+  counts only in the folder it was written in (a copy of the folder carries it along), and backups leave it out.
 - State files in the data root (0600): `local-exec-daemon.json {pid, startedAt, generation}` (newer daemon
   supersedes older: exit if file pid != own pid, checked every 10 s), `local-exec-supervisor.json {pid, at}`
   (written by desktop every 30 s; daemon exits "unsupervised" if stale > 90 s and no inflight requests —

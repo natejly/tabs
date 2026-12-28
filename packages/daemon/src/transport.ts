@@ -83,7 +83,8 @@ const sleep = (ms: number, signal: AbortSignal, wake?: (fn: () => void) => void)
 export class StallError extends Error {}
 
 export function createTransport(o: TransportOpts) {
-  const base = o.serverUrl.replace(/\/+$/, '')
+  let base = o.serverUrl.replace(/\/+$/, '') // `move` changes it
+  let link = new AbortController() // ends the requests to the address in use when it changes
   const log = o.log ?? (() => {})
   const headers = { authorization: `Bearer ${o.credential}`, 'x-machine-id': o.machineId }
   const requestTimeoutMs = o.requestTimeoutMs ?? 30_000
@@ -91,7 +92,8 @@ export function createTransport(o: TransportOpts) {
   let authRefused = false // the re-mint failed or there is none: the server will keep saying no
   const unauthorized = (used: string) => {
     if (!o.onUnauthorized || used !== headers.authorization) return
-    reauth ??= o.onUnauthorized().then((c) => { headers.authorization = `Bearer ${c}` }).catch((e) => { authRefused = true; throw e }).finally(() => { reauth = null })
+    reauth ??= o.onUnauthorized().then((c) => { if (headers.authorization === used) headers.authorization = `Bearer ${c}` }) // not when it moved meanwhile: that came with its own
+      .catch((e) => { authRefused = true; throw e }).finally(() => { reauth = null })
     return reauth
   }
   let dropWatch: ((why: string) => void) | undefined // tears down the live watch so everything reconnects on fresh sockets
@@ -103,13 +105,14 @@ export function createTransport(o: TransportOpts) {
     const json = JSON.stringify(body)
     const ms = requestTimeoutMs + Math.floor(json.length / 65_536) * 1000 // >= 64 KB/s for big file frames
     const ac = new AbortController()
-    const onAbort = () => ac.abort(o.signal.reason)
-    if (o.signal.aborted) onAbort(); else o.signal.addEventListener('abort', onAbort, { once: true })
+    const via = link.signal, to = base
+    const onAbort = () => ac.abort(o.signal.aborted ? o.signal.reason : via.reason)
+    for (const s of [o.signal, via]) if (s.aborted) onAbort(); else s.addEventListener('abort', onAbort, { once: true })
     let timedOut = false
     let timer = setTimeout(() => { timedOut = true; ac.abort() }, ms)
     const used = headers.authorization
     try {
-      const r = await fetch(base + path, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: json, signal: ac.signal })
+      const r = await fetch(to + path, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: json, signal: ac.signal })
       if (!r.ok) {
         await r.body?.cancel().catch(() => {})
         if (r.status === 401) { clearTimeout(timer); await unauthorized(used) }
@@ -133,7 +136,7 @@ export function createTransport(o: TransportOpts) {
       throw new StallError(m)
     } finally {
       clearTimeout(timer)
-      o.signal.removeEventListener('abort', onAbort)
+      for (const s of [o.signal, via]) s.removeEventListener('abort', onAbort)
     }
   }
 
@@ -318,6 +321,16 @@ export function createTransport(o: TransportOpts) {
   }
 
   let wakeRun: (() => void) | undefined // cuts the reconnect backoff short
+  let hop = false // it moved: connect there at once
+  /** The same server at another address, or with a new credential: what is queued, acknowledged and already handled carries over, so no result is lost and no request runs twice. */
+  function move(url: string, credential: string) {
+    const why = `moved to ${url}`, old = link
+    base = url.replace(/\/+$/, ''); headers.authorization = `Bearer ${credential}`
+    link = new AbortController(); authRefused = false; hop = true
+    old.abort(new Error(why))
+    dropWatch?.(why)
+    wakeRun?.(); wakeFlush?.()
+  }
   /** The network may have changed (wake from sleep, Wi-Fi back): reconnect now instead of waiting out the backoff; when connected, probe with a poll (a dead socket then stalls out fast). */
   function nudge() {
     kickFlush()
@@ -335,8 +348,10 @@ export function createTransport(o: TransportOpts) {
     let flush: ReturnType<typeof setTimeout> | undefined
     const report = () => { clearTimeout(flush); if (held) log(held); held = undefined }
     while (!o.signal.aborted) {
+      hop = false
       try { await watchOnce(() => { backoff = min; authWait = 0; authRefused = false; clearTimeout(flush); if (held) o.debug?.(held); held = undefined; log('connected'); o.onStatus?.({ connected: true }) }) } catch (e) {
         if (o.signal.aborted) break
+        if (hop) { backoff = min; authWait = 0; continue }
         report() // an earlier stall that never reconnected keeps its normal line
         const why = describeError(e) // "ECONNREFUSED", not fetch's bare "fetch failed"
         const st = (e as { status?: number }).status
@@ -350,9 +365,9 @@ export function createTransport(o: TransportOpts) {
       }
       await sleep(jitter(backoff), o.signal, (w) => { wakeRun = w })
       wakeRun = undefined
-      if (nudged) { nudged = false; backoff = min } else backoff = Math.min(backoff * 2, max)
+      if (nudged || hop) { nudged = false; backoff = min } else backoff = Math.min(backoff * 2, max)
     }
   }
 
-  return { run, send, nudge }
+  return { run, send, nudge, move }
 }

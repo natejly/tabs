@@ -1,16 +1,23 @@
 import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { test } from 'node:test'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
 import { dataRootId } from '../packages/protocol/src/dataroot.js'
 import { parseJoin } from '../packages/protocol/src/joinlink.js'
 import { ask, Fail, grantText, mint, parseArgs, preflight, tailscaleIp, terminalQr, type Deps, type Opts } from './pair.js'
 
-const ENV = { BOATHOUSE_DATA_ROOT: '/data/x' }
+const ROOT = mkdtempSync(join(tmpdir(), 'pair-')), CLI = 'c'.repeat(40)
+writeFileSync(join(ROOT, 'cli.json'), JSON.stringify({ token: CLI }))
+after(() => rmSync(ROOT, { recursive: true, force: true }))
+const ENV = { BOATHOUSE_DATA_ROOT: ROOT }
 const TOKEN = 't'.repeat(64)
 
 test('parseArgs: defaults are limited, no secrets, port 4000; flags and values parse; junk is refused', () => {
-  assert.deepEqual(parseArgs([], ENV), { owner: false, secrets: false, bind: false, codeOnly: false, yes: false, port: 4000, dataRoot: '/data/x' })
-  assert.deepEqual(parseArgs(['--', '--owner', '--secrets', '--bind', '--yes', '--label', ' Nate Mac ', '--port', '4100'], ENV), { codeOnly: false, owner: true, secrets: true, bind: true, yes: true, label: 'Nate Mac', port: 4100, dataRoot: '/data/x' })
+  assert.deepEqual(parseArgs([], ENV), { owner: false, secrets: false, bind: false, codeOnly: false, yes: false, port: 4000, dataRoot: ROOT })
+  assert.deepEqual(parseArgs(['--', '--owner', '--secrets', '--bind', '--yes', '--label', ' Nate Mac ', '--port', '4100'], ENV), { codeOnly: false, owner: true, secrets: true, bind: true, yes: true, label: 'Nate Mac', port: 4100, dataRoot: ROOT })
   assert.equal((parseArgs([], { ...ENV, PORT: '4321' }) as Opts).port, 4321)
   for (const bad of [['--root'], ['--label'], ['--label', '--owner'], ['--port', 'x'], ['--port', '70000'], ['--label', ' ']]) assert.ok('error' in (parseArgs(bad, ENV) as object), bad.join(' '))
 })
@@ -32,7 +39,7 @@ test('tailscaleIp: missing, not up and garbage output each exit with what to do;
 })
 
 /** A fake server: records calls, answers like the real routes. */
-function fake(o: { bound?: string; restart?: boolean; status?: number; health?: 'ours' | 'other' | 'noid' | 'down'; root?: string } = {}) {
+function fake(o: { bound?: string; restart?: boolean; status?: number; health?: 'ours' | 'other' | 'tunnel' | 'old' | 'noid' | 'down' } = {}) {
   const health: { url: string; auth?: string }[] = []
   const calls: { method: string; path: string; auth?: string; body?: any; url: string }[] = []
   let bound = o.bound
@@ -41,7 +48,7 @@ function fake(o: { bound?: string; restart?: boolean; status?: number; health?: 
     if (u.pathname === '/health') {
       health.push({ url, auth: (init.headers as Record<string, string> | undefined)?.authorization })
       if (o.health === 'down') throw new Error('ECONNREFUSED')
-      return new Response(JSON.stringify({ ok: true, ...(o.health === 'noid' ? {} : { dataRootId: o.health === 'other' ? dataRootId('/somewhere/else') : dataRootId(o.root ?? '/data/x') }) }))
+      return new Response(JSON.stringify({ ok: true, ...(o.health === 'noid' ? {} : { dataRootId: dataRootId(o.health === 'other' ? '/somewhere/else' : ROOT) }), ...(o.health === 'old' ? {} : { proof: createHmac('sha256', o.health === 'tunnel' ? 'x'.repeat(40) : CLI).update(`tabs-health:${u.port}:${u.searchParams.get('proof')}`).digest('hex') }) }))
     }
     const body = init.body ? JSON.parse(init.body as string) : undefined
     calls.push({ method: init.method!, path: u.pathname, auth: (init.headers as Record<string, string>).authorization, body, url })
@@ -54,7 +61,7 @@ function fake(o: { bound?: string; restart?: boolean; status?: number; health?: 
   const deps = (ts: () => string, answer = true): Deps => ({ fetch: f, tailscaleIp: ts, readToken: () => TOKEN, now: () => 1_000_000, confirm: async (lines) => (asked.push(lines), answer) })
   return { calls, deps, asked, health }
 }
-const opts = (x: Partial<Opts> = {}): Opts => ({ owner: false, secrets: false, bind: false, codeOnly: false, yes: false, port: 4000, dataRoot: '/data/x', ...x })
+const opts = (x: Partial<Opts> = {}): Opts => ({ owner: false, secrets: false, bind: false, codeOnly: false, yes: false, port: 4000, dataRoot: ROOT, ...x })
 
 test('mint: sets the bind when none is set, mints with the chosen grant, prints address, code, grant and expiry', async () => {
   const s = fake()
@@ -101,12 +108,12 @@ test('mint: a saved but not yet live bind, a refused token and an unreachable se
 })
 
 test('guard: the port, data folder, grant and listener are shown and confirmed before anything is sent; declining sends nothing', async () => {
-  const s = fake({ root: '/data/other' })
-  await assert.rejects(mint(opts({ owner: true, port: 4321, dataRoot: '/data/other' }), s.deps(() => '100.64.1.2', false)), /Cancelled\. Nothing was sent/)
+  const s = fake()
+  await assert.rejects(mint(opts({ owner: true, port: 4321 }), s.deps(() => '100.64.1.2', false)), /Cancelled\. Nothing was sent/)
   assert.deepEqual(s.calls, [])
   const shown = s.asked[0]!.join('\n')
   assert.match(shown, /127\.0\.0\.1:4321/)
-  assert.match(shown, /\/data\/other/)
+  assert.ok(shown.includes(ROOT))
   assert.match(shown, /Full control of this server/)
   assert.match(shown, /no change/)
   assert.match(preflight(opts({ bind: true })).join('\n'), /will set this server's Tailscale listener/)
@@ -131,21 +138,21 @@ test('guard: without a terminal the prompt is refused unless --yes is given', as
   } finally { console.log = log; if (had) Object.defineProperty(process.stdin, 'isTTY', had); else delete (process.stdin as { isTTY?: boolean }).isTTY }
 })
 
-test('guard: the server on the port must own the data root the token came from; a mismatch, no id or no answer sends the token nowhere', async () => {
-  for (const health of ['other', 'noid', 'down'] as const) {
+test('guard: the server on the port must prove it owns the data root the token came from; anything else, or no answer, sends the token nowhere', async () => {
+  for (const health of ['other', 'tunnel', 'old', 'noid', 'down'] as const) { // tunnel: a computer with the same user name has the same id
     const s = fake({ bound: '100.100.0.7', health })
     const e = await mint(opts(), s.deps(() => '')).catch((x) => x)
     assert.ok(e instanceof Fail, health)
     assert.deepEqual(s.calls, [], `${health}: nothing was sent`)
     assert.deepEqual(s.asked, [], `${health}: and nobody was asked to confirm a wrong server`)
     for (const h of s.health) assert.equal(h.auth, undefined, 'the health probe carries no token')
-    if (health === 'other') assert.ok(e.message.includes(dataRootId('/somewhere/else')) && e.message.includes(dataRootId('/data/x')) && e.message.includes('/data/x'), e.message) // names both
+    if (health !== 'down') assert.ok(e.message.includes(ROOT) && /nothing was sent/.test(e.message), e.message)
     assert.ok(!e.message.includes(TOKEN))
   }
   // the matching server proceeds, and the probe went to loopback on the chosen port
   const ok = fake({ bound: '100.100.0.7' })
   await mint(opts({ port: 4100 }), ok.deps(() => ''))
-  assert.deepEqual(ok.health.map((h) => h.url), ['http://127.0.0.1:4100/health'])
+  assert.deepEqual(ok.health.map((h) => h.url.replace(/\?.*/, '')), ['http://127.0.0.1:4100/health'])
   assert.equal(ok.calls.length, 2)
 })
 

@@ -18,7 +18,7 @@ import type { Overlay } from './overlay'
 import { parseChatLink, parseCodeLink, parsePairLink } from './remote'
 import { installOnFirstLaunch, realDeps } from './cliCommand'
 import { argvTargets, osHtmlFile, osLinkTarget } from './links'
-import { askPairRequest, joinNodes, offerPairAddress, watchOffers } from './pairing'
+import { askPairRequest, joinNodes, offerPairAddress, watchAutoPair, watchOffers } from './pairing'
 import { clickTarget, validCodeNote } from './logic'
 import { installSnapShot } from './snapShot'
 import { createQuickEntry } from './quick-entry'
@@ -184,11 +184,11 @@ function quit() {
   app.quit()
 }
 
-/** A navigate request that arrived before the app or the renderer was ready (cold start from a phone-notification link). */
-let pendingNav: string | null = null
+/** Navigate requests that arrived before the app or the renderer was ready (cold start from a phone-notification link, or with several files). */
+const pendingNav: string[] = []
 function sendNav(view: string) {
   const wc = mainWindow?.webContents
-  if (!wc) return void (pendingNav = view)
+  if (!wc) return void pendingNav.push(view)
   if (wc.isLoading()) return void wc.once('did-finish-load', () => setTimeout(() => wc.send('desktop:navigate', view), 1500)) // let React subscribe
   wc.send('desktop:navigate', view)
 }
@@ -208,7 +208,7 @@ async function openHtmlFile(): Promise<void> {
   if (f) navigate(`htmlfile:${f}`)
 }
 function navigate(view: string) {
-  if (!app.isReady()) return void (pendingNav = view)
+  if (!app.isReady()) return void pendingNav.push(view)
   showMain()
   sendNav(view)
 }
@@ -301,7 +301,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     void ready.then(() => syncDesktopPlugins())
     if (process.platform === 'darwin') { try { systemPreferences.setUserDefault('NSWindowAllowsAutomaticTabbing', 'boolean', false as never) } catch { /* spike NM-016: the write is unverified, the Window menu's Show Tab Bar cannot be read from main */ } }
     const win = open()
-    if (pendingNav) (sendNav(pendingNav), (pendingNav = null))
+    pendingNav.splice(0).forEach(sendNav)
     if (pendingPair) (void handlePairLink(pendingPair), (pendingPair = null))
     if (pendingJoin) (void handleJoinLink(pendingJoin), (pendingJoin = null))
     createTray(showMain, quit)
@@ -337,6 +337,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
       .then(() => {
         taps.pairrequest.add((r) => void askPairRequest(r))
         watchOffers()
+        watchAutoPair()
         taps.codenote.add((raw) => { const n = validCodeNote(raw); if (n) notifyCode(n, () => mainWindow, navigate) })
         startEvents((entry) => notifyEntry(entry, () => mainWindow, navigate), dismissHandled)
         startHaltedPoll()

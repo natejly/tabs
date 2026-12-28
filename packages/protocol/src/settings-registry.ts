@@ -240,6 +240,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('devices.load-balancing', 'Load balancing', 'backends', { key: 'loadBalancing', kw: ['machines', 'cpu', 'memory', 'prefer', 'less often', 'manual only', 'weights', 'auto', 'computers'] }),
   e('devices.ssh', 'SSH environments', 'backends', { scope: 'mac', kw: ['ssh', 'remote', 'host', 'tunnel', 'known_hosts', 'ssh config', 'wsl', 'update server', 'forward port', 'password'] }),
   e('devices.sources', 'Device sources', 'backends', { scope: 'mac', kw: ['simulator', 'ssh', 'cloud', 'pool', 'remote device', 'expo', 'check versions', 'test connection', 'session cap'] }),
+  e('devices.serve', 'Let other computers use this server', 'backends', { scope: 'mac', cond: true, kw: ['tailscale', 'open', 'share', 'network', 'turn on', 'other computers'] }),
+  e('devices.auto-pair', 'Pair my computers automatically', 'backends', { scope: 'mac', cond: true, kw: ['auto pair', 'tailscale', 'without a code', 'by themselves'], was: ['Pair my Tailscale computers without a code'] }),
   e('devices.pair-home', 'Pair another computer', 'backends', { scope: 'mac', kw: ['remote server', 'home', 'code', 'address', 'link'], was: ['Pair this computer with a home device', 'Connect to another Tabs'] }),
   e('devices.phone-access', 'Phone access', 'advanced/server', { scope: 'mac', tier: 'dev', cond: true, kw: ['tailscale', 'bind'] }),
   e('devices.server', 'Server settings', 'backends', { kw: ['name', 'computer name', 'hostname', 'run work on'], was: ['This server'] }),

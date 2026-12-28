@@ -9,8 +9,9 @@ import path from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { pathToFileURL } from 'node:url'
 import { isTailnetBindHost, type BindStatus, type PairStartResponse } from '../packages/protocol/src/index.js'
-import { dataRootId, resolveDataRoot } from '../packages/protocol/src/dataroot.js'
+import { resolveDataRoot } from '../packages/protocol/src/dataroot.js'
 import { encodeJoin } from '../packages/protocol/src/joinlink.js'
+import { ownServerProof } from '../packages/protocol/src/proof.js'
 import { loadEnvFiles } from '../packages/server/src/config.js'
 
 export interface Opts { codeOnly: boolean; owner: boolean; secrets: boolean; /** A server-link code (owner grant, scope mesh): for `pnpm mesh-link` on another Tabs server. */ link?: boolean; /** The code may pair an iPhone (the server never takes the redeemer's word for that). */ phone?: boolean; bind: boolean; yes: boolean; label?: string; port: number; dataRoot: string }
@@ -93,16 +94,12 @@ export async function ask(lines: string[], o: Opts): Promise<boolean> {
 }
 const real: Deps = { fetch: (...a) => fetch(...a), tailscaleIp: () => tailscaleIp(), readToken, now: Date.now, confirm: ask }
 
-/** Whatever answers on the port must be the server that owns the data root the token was read from, or the owner token goes to a stranger. /health is unauthenticated and, on loopback, names the server's data root (a short hash of the path, not secret). Sends no token. */
-async function ownsDataRoot(o: Opts, base: string, d: Deps): Promise<void> {
-  const mine = dataRootId(o.dataRoot)
-  let theirs: unknown
-  try { theirs = ((await (await d.fetch(`${base}/health`, { signal: AbortSignal.timeout(5_000) })).json()) as { dataRootId?: unknown }).dataRootId } catch {
-    throw new Fail(`Can't reach the server on 127.0.0.1:${o.port}. Start it on this box first (and pass --port if it is not on ${o.port}). Nothing was sent.`)
-  }
-  if (theirs !== mine) {
-    throw new Fail(`The server on 127.0.0.1:${o.port} ${typeof theirs === 'string' ? `uses data root id ${theirs}` : 'did not say which data root it uses'}, but the owner token comes from ${o.dataRoot} (data root id ${mine}). That is a different server (or an old one), so nothing was sent. Pass the right --port, or set BOATHOUSE_DATA_ROOT to the folder that server uses.`)
-  }
+/** Whatever answers on the port must prove it is the server that owns the data root the token was read from, or the owner token goes to a stranger (a tunnel to a computer with the same user name names the same data root id). Sends no token. */
+export async function ownsDataRoot(o: Pick<Opts, 'port' | 'dataRoot'>, base: string, d: Pick<Deps, 'fetch'>): Promise<void> {
+  const p = await ownServerProof(base, o.dataRoot, d.fetch)
+  if (p === 'proved') return
+  if (p === 'down') throw new Fail(`Can't reach the server on 127.0.0.1:${o.port}. Start it on this box first (and pass --port if it is not on ${o.port}). Nothing was sent.`)
+  throw new Fail(`The server on 127.0.0.1:${o.port} ${p === 'unknown' ? 'did not prove that it uses' : 'is not the one that uses'} the data folder ${o.dataRoot}, so nothing was sent. ${p === 'unknown' ? 'It may be an older version: restart it, then try again.' : 'Pass the right --port, or set BOATHOUSE_DATA_ROOT to the folder that server uses.'}`)
 }
 
 /** A link as a QR code for the terminal, with the white border a phone needs to find it whatever the terminal's colours. */

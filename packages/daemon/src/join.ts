@@ -1,9 +1,10 @@
 import type { PairCompleteResponse, PairGrant } from '@boathouse/protocol'
 import { normalizePairCode, normalizePairUrl, parseJoin } from '@boathouse/protocol/joinlink'
+import { verifyDevice } from '@boathouse/protocol/proof'
 import { runningDaemon } from './control.js'
 import { describeError, explain } from './errors.js'
 import { machineId } from './machine-id.js'
-import { checkDevice, loadServers, saveServer, urlKey } from './servers.js'
+import { checkDevice, loadServers, saveServer, serversFileError, urlKey } from './servers.js'
 import { readStatus, serverStatus } from './status.js'
 
 // `boathouse-daemon join`: redeem a pairing code as this computer, store the device token in daemon-servers.json, then prove the daemon connected.
@@ -27,25 +28,31 @@ export function parseTargets(pos: readonly string[], env: NodeJS.ProcessEnv = pr
 }
 
 export type JoinResult =
-  | { url: string; ok: true; already: boolean; grant?: PairGrant }
+  | { url: string; ok: true; already: boolean; /** A server joined before, now also at this address. */ moved?: boolean; grant?: PairGrant }
   | { url: string; ok: false; error: string; hint?: string }
 
 export interface EnrollOpts { targets: readonly Target[]; label: string; dataRoot: string }
 
 /**
  * Each target, one at a time (each server has one live code and a rate limit); one failure never stops the rest.
- * Already joined with a token the server still accepts: nothing is redeemed (the code stays unspent).
+ * Already joined with a token the server still accepts: nothing is redeemed (the code stays unspent). So too at an address that is new here but proves it gave a stored token: the server moved, and would refuse the code.
  */
 export async function enroll(o: EnrollOpts, f: typeof fetch = fetch): Promise<JoinResult[]> {
   const id = machineId(o.dataRoot)
   const out: JoinResult[] = []
+  const bad = serversFileError(o.dataRoot) // before a one-time code is used up
+  if (bad) return o.targets.map((t) => ({ url: t.url, ok: false, error: bad, hint: 'It holds the servers this computer joined. Fix the file, or move it away and join them again.' }))
   for (const target of o.targets) {
     const t = { ...target, url: target.url.replace(/\/+$/, '') }
     const fail = (error: string, hint = explain(error, t.url)) => out.push({ url: t.url, ok: false, error, ...(hint ? { hint } : {}) })
-    const have = loadServers(o.dataRoot).find((e) => urlKey(e.url) === urlKey(t.url))
-    if (have) {
-      const c = await checkDevice(t.url, have.deviceToken, f)
-      if (c.ok && (!c.deviceId || c.deviceId === id)) { out.push({ url: t.url, ok: true, already: true }); continue }
+    const all = loadServers(o.dataRoot), here = all.filter((e) => urlKey(e.url) === urlKey(t.url)), rest = all.filter((e) => !here.includes(e))
+    const works = (l: typeof all) => Promise.all(l.map((e) => checkDevice(t.url, e.deviceToken, f).then((c) => c.ok && (!c.deviceId || c.deviceId === id))))
+    if ((await works(here)).includes(true)) { out.push({ url: t.url, ok: true, already: true }); continue }
+    const proved = await Promise.all(rest.map((e) => verifyDevice(t.url, e.deviceToken, f))), moved = rest.find((_, i) => proved[i])
+    if (moved && (await works([moved])).includes(true)) {
+      saveServer(o.dataRoot, { url: t.url, deviceToken: moved.deviceToken, ...(moved.label ? { label: moved.label } : {}) })
+      out.push({ url: t.url, ok: true, already: true, moved: true })
+      continue
     }
     try {
       const h = await f(`${t.url}/health`, { signal: AbortSignal.timeout(8000) }) // reachable at all? A clear "can't reach" beats a pairing error
@@ -58,7 +65,7 @@ export async function enroll(o: EnrollOpts, f: typeof fetch = fetch): Promise<Jo
     const j = (await r.json().catch(() => null)) as (Partial<PairCompleteResponse> & { error?: string }) | null
     if (!r.ok || !j?.deviceToken) {
       const error = j?.error ?? `HTTP ${r.status}`
-      if (r.status === 409) { fail(error, 'This computer is paired there already, but its token here is gone or no longer works. On the server, remove it in Settings > Serving > Paired devices, get a new code, and join again.'); continue }
+      if (r.status === 409) { fail(error, 'This computer is paired there already, but no token stored here works at this address. On the server, remove it in Settings > Serving > Paired devices, get a new code, and join again.'); continue }
       if (r.status === 404) { fail(error, 'That address answers but is not a Boathouse server (or a very old one). Check the port.'); continue }
       fail(error, r.status === 400 || r.status === 429 ? undefined : explain(`HTTP ${r.status}`, t.url))
       continue

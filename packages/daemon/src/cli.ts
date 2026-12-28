@@ -10,9 +10,10 @@ import { normalizePairUrl } from '@boathouse/protocol/joinlink'
 import { runningDaemon, startDaemon, stopDaemon, waitForDaemon, type RunningDaemon } from './control.js'
 import { explain } from './errors.js'
 import { enroll, parseTargets, verifyConnected, type JoinResult } from './join.js'
-import { checkDevice, describeCheck, loadServers, removeServer, serversFile, urlKey, type ServerEntry } from './servers.js'
+import { checkDevice, describeCheck, loadServers, removeServer, serveRules, serverKey, serversFile, urlKey, type ServerEntry } from './servers.js'
 import { protect } from './memprotect.js'
 import { installService, serviceInstalled, serviceSpec, uninstallService } from './service.js'
+import { sweepRefused } from './supervisor.js'
 import { checkoutIO, updateCheckout } from './update.js'
 import { readStatus, serverStatus } from './status.js'
 
@@ -75,7 +76,7 @@ const tabsApp = () => process.platform === 'darwin' && (existsSync('/Application
 const whoRuns = (d: RunningDaemon) => (d.standalone ? `headless daemon, pid ${d.pid}` : `the Tabs app's daemon, pid ${d.pid}`)
 
 function printJoin(r: JoinResult): void {
-  if (r.ok) out(`  ✓ ${r.already ? 'already joined' : 'joined'}  ${r.url}${r.grant === 'owner' ? ' (full access, like the owner)' : ''}`)
+  if (r.ok) out(`  ✓ ${r.moved ? 'joined before; saved its new address' : r.already ? 'already joined' : 'joined'}  ${r.url}${r.grant === 'owner' ? ' (full access, like the owner)' : ''}`)
   else { out(`  ✗ ${r.url}: ${r.error}`); if (r.hint) out(`    ${r.hint}`) }
 }
 
@@ -127,7 +128,7 @@ async function cmdJoin(f: Flags): Promise<number> {
   results.forEach(printJoin)
   const joined = results.filter((r) => r.ok)
   if (!joined.length) return 1
-  if (joined.some((r) => r.ok && !r.already)) out(`  saved in ${serversFile(f.dataRoot)}`)
+  if (joined.some((r) => r.ok && (!r.already || r.moved))) out(`  saved in ${serversFile(f.dataRoot)}`)
 
   let d = runningDaemon(f.dataRoot)
   if (!d) {
@@ -162,7 +163,7 @@ function describeLine(f: Flags, e: ServerEntry, d: RunningDaemon | null): string
   if (!d) return 'daemon not running'
   const st = readStatus(f.dataRoot)
   if (!st || st.pid !== d.pid) return 'daemon running (no status: an older daemon?)'
-  const s = serverStatus(st, e.url)
+  const s = serverStatus(st, e.url) ?? loadServers(f.dataRoot).filter((x) => x.deviceToken === e.deviceToken).map((x) => serverStatus(st, x.url)).find(Boolean) // one server joined at two addresses has one line there
   if (!s) return 'not served yet (the daemon re-reads the list every few seconds)'
   if (s.state === 'connected') return `connected ${ago(s.connectedAt ?? s.since)} ago`
   if (s.state === 'connecting') return 'connecting…'
@@ -185,15 +186,25 @@ async function cmdList(f: Flags): Promise<number> {
   return 0
 }
 
+/** What `sweepRefused` says, for a person: it logs one line per session it ends. */
+const stopped = (): void => { out('Stopped a coding session that was still running here for a server that may no longer use this computer.') }
+
 async function cmdRemove(f: Flags): Promise<number> {
   const which = f.pos[1]
   if (!which || f.pos.length > 2) { err('remove needs one server address or its number from `boathouse-daemon list`.'); return 2 }
   const all = loadServers(f.dataRoot)
-  const e = /^\d+$/.test(which) ? all[Number(which) - 1] : all.find((x) => urlKey(x.url) === urlKey(normalizePairUrl(which) ?? which))
+  const there = all.filter((x) => urlKey(x.url) === urlKey(normalizePairUrl(which) ?? which))
+  const e = /^\d+$/.test(which) ? all[Number(which) - 1] : there.find((x) => x.source !== 'desktop') ?? there[0]
   if (!e) { err(`No joined server matches "${which}". See: boathouse-daemon list`); return 1 }
   if (e.source === 'desktop') { err(`${e.url} was added by the Tabs app on this computer; remove it there (Settings > Serving).`); return 1 }
   removeServer(f.dataRoot, e.url) // first: the daemon drops the connection within a few seconds
   out(`Removed ${e.url} from ${serversFile(f.dataRoot)}.`)
+  const still = all.find((x) => x.source !== 'desktop' && x.deviceToken === e.deviceToken && urlKey(x.url) !== urlKey(e.url))
+  if (still) { out(`This server is still joined at ${still.url}. To leave it, remove that address too.`); return 0 }
+  if (!runningDaemon(f.dataRoot)) { // nobody else ends its coding sessions, which outlive the daemon
+    const at = new Set([e.url, ...(e.was ?? [])].map(serverKey)), may = serveRules(f.dataRoot)
+    await sweepRefused(f.dataRoot, stopped, (r) => !r.bid && at.has(serverKey(r.srv)) && !may({ url: r.srv, own: true })).catch((x) => err((x as Error).message))
+  }
   try {
     const r = await fetch(`${e.url}/api/devices/me`, { method: 'DELETE', headers: { authorization: `Bearer ${e.deviceToken}` }, signal: AbortSignal.timeout(10_000) })
     await r.body?.cancel().catch(() => {})
@@ -227,7 +238,7 @@ async function cmdService(f: Flags): Promise<number> {
   const spec = serviceSpec(f.dataRoot)
   const sub = f.pos[1] ?? 'status'
   if (sub === 'install') {
-    if (nothingToServe(f)) { err(NOTHING); return 1 }
+    if (nothingToServe(f)) return nothing(f)
     const r = installService(spec)
     out(r.message)
     if (!r.ok) return 1
@@ -244,12 +255,16 @@ async function cmdService(f: Flags): Promise<number> {
 
 /** A daemon with no server to serve exits at once (a service would restart it forever): say so instead. */
 const nothingToServe = (f: Flags): boolean => !loadServers(f.dataRoot).length && !existsSync(join(f.dataRoot, 'server.json'))
-const NOTHING = 'Nothing to serve yet: no server is joined. Join one first: boathouse-daemon join <server> <code>'
+async function nothing(f: Flags): Promise<number> {
+  if (!runningDaemon(f.dataRoot)) await sweepRefused(f.dataRoot, stopped).catch(() => {}) // the daemon that would is not started
+  err('Nothing to serve yet: no server is joined. Join one first: boathouse-daemon join <server> <code>')
+  return 1
+}
 
 async function cmdStart(f: Flags): Promise<number> {
   const d = runningDaemon(f.dataRoot)
   if (d) { out(`Already running (${whoRuns(d)}).`); return 0 }
-  if (nothingToServe(f)) { err(NOTHING); return 1 }
+  if (nothingToServe(f)) return nothing(f)
   const spec = serviceSpec(f.dataRoot)
   if (serviceInstalled(spec)) return cmdService({ ...f, pos: ['service', 'install'] }) // restart the service rather than race it with a second daemon
   return (await ensureDaemon(f, 'start')) ? 0 : 1

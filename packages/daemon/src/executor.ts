@@ -19,6 +19,7 @@ import { OUTSIDE, resolveScoped } from './paths.js'
 import { decide } from './permission.js'
 import { startShell } from './shell.js'
 import { resolveCommand, startSpawn, type Spawned } from './spawn.js'
+import { urlKey } from './servers.js'
 import type { SpawnGuard } from './spawnreg.js'
 import { supervisionAvailable, type SupervisorHost } from './supervisor.js'
 
@@ -44,8 +45,10 @@ export interface ExecutorOpts {
   /** This computer's own Tabs server mints a one-time code-scoped pairing code (unset: no server here, so there is nothing to link). */
   /** Runs coding sessions' `claude` under their own supervisors so they outlive this daemon (unset: they are plain children, killed with it). */
   supervisor?: SupervisorHost
-  /** The server this executor serves (a key): what a supervised spawn is filed under, so a restarted daemon hands it back to the same server. */
-  serverKey?: string
+  /** The server this executor serves, by its addresses: a supervised spawn is filed under the first, and a restarted daemon hands back what is filed under any (the address in use changes between runs). */
+  serverUrls?: readonly string[]
+  /** The app's entry for that server ('local': this computer's own): who may keep running things here is decided by it. */
+  serverId?: string
   linkOffer?: () => Promise<{ port: number; addrs: string[]; code: string }>
 }
 /** Said when a redelivered frame was picked up by a daemon that died before it finished. */
@@ -67,6 +70,7 @@ const MAX_TIMEOUT_SEC = 3600
 
 export function createExecutor(o: ExecutorOpts) {
   const inflight = new Map<string, () => void>() // requestId -> cancel
+  let over: 'left' | 'stopped' | undefined // this connection was let go or stopped: a spawn that finishes starting (or being adopted) after that must not be kept here
   let link = true
   const spawns = new Map<string, Spawned>() // live `spawn` frames by requestId (spawn_ctl's spawnId)
   const early = new Map<string, Extract<RequestFrame, { type: 'spawn_ctl' }>[]>() // spawn_ctl that arrives while its spawn is still resolving the command (frames run concurrently)
@@ -223,21 +227,22 @@ export function createExecutor(o: ExecutorOpts) {
       if (!command) return refuse(id, `${basename(f.command)} is not installed on this computer`)
       try { o.spawnGuard?.intent(id, f.env?.BOATHOUSE_SESSION_ID) } catch (e) { return refuse(id, `Could not record this process on this computer: ${(e as Error).message}`) }
       let sp!: Spawned
-      const supervise = !!o.supervisor && !!o.serverKey && f.replay === true && !f.pty && supervisionAvailable()
+      const supervise = !!o.supervisor && !!o.serverUrls?.[0] && f.replay === true && !f.pty && supervisionAvailable()
       try {
         if (supervise) { // a coding session's claude: its own supervisor, so a daemon restart does not end it
           const env: Record<string, string> = { ...(f.env ?? {}), BOATHOUSE_SPAWN_ID: id }
           if (!env.PATH) env.PATH = process.env.PATH ?? '/usr/bin:/bin'
-          const sup = await o.supervisor!.launch(id, o.serverKey!, { command, args: f.args, cwd, env })
+          const sup = await o.supervisor!.launch(id, urlKey(o.serverUrls![0]!), { command, args: f.args, cwd, env }, o.serverId)
           sp = startSpawn({ ...f, cwd }, command, send, o.spawnGuard, sup)
         } else sp = startSpawn({ ...f, cwd }, command, send, o.spawnGuard)
       } catch (e) { o.spawnGuard?.exited(id); throw e }
       spawns.set(id, sp)
       sp.setLink(link)
       inflight.set(id, sp.cancel)
+      if (over) sp.cancel() // nobody would pick it up
       for (const c of early.get(id) ?? []) sp.ctl(c) // the first stdin write (the SDK's initialize) usually lands here
       early.delete(id)
-      try { await sp.done } finally { spawns.delete(id); o.supervisor?.done(id) }
+      try { await sp.done } finally { spawns.delete(id); o.supervisor?.done(id, sp.left) }
       return
       } finally { early.delete(id) }
     }
@@ -314,17 +319,20 @@ export function createExecutor(o: ExecutorOpts) {
   }
 
   // Supervised spawns a previous daemon left running for this server: taken over before the first hello, so the server finds them in liveSpawns and attaches at its offset.
-  const adopted: Promise<void> = o.supervisor && o.serverKey ? o.supervisor.adopt(o.serverKey).then((list) => {
+  const adopted: Promise<void> = o.supervisor && o.serverUrls?.length ? o.supervisor.adopt(o.serverUrls, o.serverId).then((list) => {
     for (const a of list) {
       const sp = startSpawn({ type: 'spawn', requestId: a.id, command: '', args: [], cwd: '/', authorizedBy: 'approval', replay: true }, '', send, o.spawnGuard, { child: a.child, base: a.base, adopt: true })
       spawns.set(a.id, sp); sp.setLink(link); inflight.set(a.id, sp.cancel)
-      void sp.done.finally(() => { spawns.delete(a.id); o.supervisor?.done(a.id) })
+      void sp.done.finally(() => { spawns.delete(a.id); inflight.delete(a.id); o.supervisor?.done(a.id, sp.left) })
+      if (over) (over === 'left' ? sp.detach : sp.cancel)()
     }
   }).catch(() => {}) : Promise.resolve()
   return {
     adopted,
-    /** This daemon is going away: supervised spawns keep running, the rest are killed. */
-    detachAll(): void { for (const sp of spawns.values()) sp.detach() },
+    /** This daemon, or this connection, is going away: supervised spawns keep running, the rest are killed (nobody would hear them or could stop them). */
+    detachAll(): void { over = 'left'; for (const [id, cancel] of inflight) (spawns.get(id)?.detach ?? cancel)() },
+    /** The server is not served any more: everything it runs here ends. */
+    stop(): void { over = 'stopped'; cancelAll() },
     get inflight() { return inflight.size },
     /** requestIds of spawns running (or resolving their command) now: sent in hello so the server can reconcile. */
     liveSpawns: (): string[] => [...new Set([...spawns.keys(), ...early.keys()])],

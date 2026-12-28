@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { backup, prune, snapshots } from './engine.js'
+import { backup, listFiles, prune, snapshots } from './engine.js'
 
 test('a vanished file is skipped, and one unreadable snapshot does not block prune', async () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-skip-'))
@@ -21,5 +21,14 @@ test('a vanished file is skipped, and one unreadable snapshot does not block pru
     assert.equal(snapshots(repo).length, 2)
     assert.doesNotThrow(() => prune(repo, key, 5))
     assert.equal(snapshots(repo).length, 1)
+  } finally { fs.rmSync(d, { recursive: true, force: true }) }
+})
+
+test('the note of which port this server listens on stays out: a restored copy must not take the running server for its own', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-at-'))
+  try {
+    fs.mkdirSync(path.join(d, 'files'))
+    for (const f of ['server-at.json', 'cli.json', 'files/server-at.json']) fs.writeFileSync(path.join(d, f), '{}')
+    assert.deepEqual(listFiles(d, []).sort(), ['cli.json', path.join('files', 'server-at.json')])
   } finally { fs.rmSync(d, { recursive: true, force: true }) }
 })

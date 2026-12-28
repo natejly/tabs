@@ -1,0 +1,148 @@
+import type { Backend, TailnetComputer } from '@boathouse/protocol'
+import type { DeviceProof } from '@boathouse/protocol/proof'
+import { namesOf, refusedBefore } from './backends'
+import type { Own } from './localserving'
+// The owner's own computers pair by themselves: each that is open to others looks for the rest every minute and asks for its own direction, so both appear and no code is made (that would end one the
+// owner is looking at). It also keeps those pairings working. Pure (everything injected) so it can be unit-tested; pairing.ts has the asking itself, the server decides who may (devices/index.ts, vouch.ts).
+
+/** `later`: something changed here meanwhile, so nothing came of it. */
+export type Answer = 'paired' | 'later' | { error: string; removed?: boolean }
+export type At = TailnetComputer & { url: string }
+export interface AutoPairDeps {
+  /** This computer's own server; undefined while it does not answer. */
+  own(): Promise<Own | undefined>
+  computers(removed: readonly string[][]): Promise<TailnetComputer[]>
+  backends(): readonly Backend[]
+  /** The computers not to pair with again, each by its names (backends.ts namesOf). */
+  removed(): string[][]
+  /** Keeps that one of them removed this computer. */
+  remember(names: string[]): void
+  /** Learns which computer a server in the list is on, for those that never said. */
+  identify(): Promise<void>
+  /** Whether a paired server still takes this computer's sign-in, asked where its computer is now. */
+  check(c: At, b: Backend): Promise<DeviceProof>
+  /** It proved to be that server at an address the list does not have. */
+  follow(c: At, b: Backend): Promise<void>
+  /** `still`: may it pair with that one now? Asked again after anything that takes time. */
+  pair(c: At, still: () => Promise<boolean>): Promise<Answer>
+  /** Tells the owner that pairing by itself starts: this server was opened by a version from before it. */
+  tell(): Promise<void>
+  /** Tells the owner which computers came in by themselves. */
+  cameIn(news: Own['news']): Promise<void>
+  now(): number
+}
+
+const MIN = 60_000
+/** How long one that said no is left alone, by how often it did. */
+const WAITS = [50_000, 5 * MIN, 15 * MIN, 60 * MIN]
+/** How long the other direction is expected by itself: the other computer looks every minute. */
+const SOON = 3 * MIN
+const OVER = 'That server does not know this computer any more. Press Pair to connect it again.'
+const UNSURE = "Tabs can't tell if this is a computer you said no to, so it waits for you. Press Pair if it is not."
+const meet = (a: readonly string[], b: readonly string[]): boolean => a.some((x) => b.includes(x))
+const called = (c: TailnetComputer): string[] => [...new Set([...(c.names ?? []), ...(c.url ? namesOf({ url: c.url, machineId: c.machineId }) : [])])]
+const signKey = (c: TailnetComputer, b: Backend): string => `${b.id}\n${c.url}\n${b.token}`
+
+export class AutoPair {
+  private no = new Map<string, { error: string; times: number; until: number }>()
+  /** What each paired server last said about this computer's sign-in, and when to ask again. */
+  private sign = new Map<string, DeviceProof>()
+  private due = new Map<string, number>()
+  private seen: readonly TailnetComputer[] = []
+  private busy: Promise<void> | null = null
+  private more = false
+  constructor(private d: AutoPairDeps) {}
+
+  /** The owner's computers, each with what happens by itself. */
+  async look(): Promise<TailnetComputer[]> {
+    const own = await this.d.own()
+    let list = await this.computers(own)
+    if ((await Promise.all(list.map((c) => this.tend(c)))).some(Boolean)) list = await this.computers(own)
+    return list.map((c) => this.plan(c, own))
+  }
+
+  /** One round. Called while one runs, that one goes round once more, since it may have looked before the change. */
+  run(): Promise<void> {
+    this.more = true
+    return (this.busy ??= (async () => {
+      while (this.more) { this.more = false; try { await this.round() } catch { /* the next one tries again */ } }
+    })().finally(() => { this.busy = null }))
+  }
+
+  /** The owner just changed what it goes by: earlier answers may be about how it was before. */
+  now(): Promise<void> { this.no.clear(); this.due.clear(); return this.run() }
+
+  /** The entry in the list and the id that the computer last seen at this address belongs to, so pairing with it by hand makes no second entry. */
+  known(url: string): { id?: string; machineId?: string } {
+    const c = this.seen.find((x) => x.url === url)
+    return { ...(c?.backendId ? { id: c.backendId } : {}), ...(c?.machineId ? { machineId: c.machineId } : {}) }
+  }
+
+  private away = (own?: Own): string[][] => [...this.d.removed(), ...(own?.revoked ?? [])]
+  private computers = async (own?: Own): Promise<readonly TailnetComputer[]> => (this.seen = await this.d.computers(this.away(own)))
+  private entry = (c: TailnetComputer): Backend | undefined => (c.paired ? this.d.backends().find((b) => b.id === c.backendId) : undefined)
+
+  private plan(c: TailnetComputer, own?: Own): TailnetComputer {
+    const b = this.entry(c), names = [...called(c), ...(b ? namesOf(b) : [])], here = own?.inside.find((g) => meet(g, names)), on = !!own?.open && own.on && !own.wait
+    if (c.paired) {
+      const sign = b && this.sign.get(signKey(c, b)), { paired: _p, moved: _m, ...not } = c, over = { ...not, ...(own?.open ? {} : { alone: 'closed' as const }) }
+      if (sign === 'revoked') return { ...not, removed: true, ...(here ? { inside: here[0]! } : {}) }
+      // Only a sign-in that ran out is replaced by itself: whoever else is at that address cannot say so, and the old one may still work.
+      if (sign === 'expired' && on && b?.grant === 'owner' && !b.noServe) return this.asking(not)
+      if (sign === 'expired' || sign === 'stranger' || c.moved) return { ...over, said: OVER }
+      if (here) return { ...c, both: true }
+      return on && c.auto && b && !b.noServe && this.d.now() - b.pairedAt < SOON ? { ...c, alone: 'soon' } : c
+    }
+    if (c.removed) return here ? { ...c, inside: here[0]! } : c
+    if (!c.auto || !c.url) return c
+    if (!own?.open) return { ...c, alone: 'closed' }
+    if (!on) return c
+    if (refusedBefore(this.d.backends(), { url: c.url, machineId: c.machineId ?? '' })) return { ...c, said: UNSURE } // only a press pairs it
+    return this.asking(c)
+  }
+  private asking(c: TailnetComputer): TailnetComputer {
+    const no = this.no.get(c.url!)
+    return no && no.until > this.d.now() ? { ...c, said: no.error } : { ...c, alone: 'soon' }
+  }
+
+  private async still(c: At): Promise<boolean> {
+    const own = await this.d.own(), names = called(c), taken = [...this.d.backends().filter((b) => b.kind === 'remote' && b.id !== c.backendId).map(namesOf), ...this.away(own)]
+    return !!own?.open && own.on && !own.wait && !taken.some((t) => meet(t, names))
+  }
+
+  /** Looks now and then whether a paired one still takes this computer's sign-in, and adds the address it moved to. True when it did that. */
+  private async tend(c: TailnetComputer): Promise<boolean> {
+    const b = this.entry(c)
+    if (!b || !c.url || !c.auto) return false
+    const k = signKey(c, b)
+    if ((this.due.get(k) ?? 0) > this.d.now()) return false
+    const at = { ...c, url: c.url }, said = await this.d.check(at, b)
+    if (said === 'silent') return false
+    this.sign.set(k, said); this.due.set(k, this.d.now() + 10 * MIN)
+    if (said !== 'proved' || !c.moved) return false
+    await this.d.follow(at, b)
+    return true
+  }
+
+  private async round(): Promise<void> {
+    const own = await this.d.own()
+    if (own?.open && own.on) { // before Tailscale is asked anything: this is every minute on every computer
+      if (own.wait) return this.d.tell()
+      await this.d.identify()
+      for (const c of await this.computers(own)) await this.one(c, own)
+    }
+    if (own?.news.length) await this.d.cameIn(own.news)
+  }
+  private async one(c: TailnetComputer, own: Own): Promise<void> {
+    if (!c.url) return
+    await this.tend(c)
+    const now = this.plan(c, own)
+    if (now.paired || now.alone !== 'soon') return
+    const at = { ...c, url: c.url }, r = await this.d.pair(at, () => this.still(at))
+    if (r === 'later') return
+    if (r === 'paired') { this.no.delete(c.url); return }
+    if (r.removed) this.d.remember(namesOf({ url: c.url })) // where it was asked, not the id it gave: that may be another computer's
+    const times = this.no.get(c.url)?.times ?? 0
+    this.no.set(c.url, { error: r.error, times: times + 1, until: this.d.now() + WAITS[Math.min(times, WAITS.length - 1)]! })
+  }
+}

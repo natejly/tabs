@@ -26,6 +26,7 @@ let port = 0
 let extra: Server | null = null
 let hosts = [LOCAL_HOST]
 let gen = 0
+let taken = '' // the address another program held when this one last asked for it
 
 export function bindHosts(): string[] { return hosts.slice() }
 
@@ -64,6 +65,7 @@ function listen(host: string | null): Promise<{ restartRequired: boolean }> {
   if (!reqListener || !port) return Promise.resolve({ restartRequired: host !== null })
   if (host !== null && !isTailnetBindHost(host)) return Promise.resolve({ restartRequired: true })
   const g = ++gen
+  taken = ''
   const drop = () => new Promise<void>((resolve) => {
     const prev = extra
     extra = null
@@ -77,9 +79,10 @@ function listen(host: string | null): Promise<{ restartRequired: boolean }> {
     const s = createServer(reqListener!)
     configureServer(s)
     if (onUpgrade) s.on('upgrade', onUpgrade)
-    const fail = (err: Error) => {
+    const fail = (err: NodeJS.ErrnoException) => {
       log.error('server', '[server] extra bind', { extra: err.message })
       s.close()
+      if (g === gen && err.code === 'EADDRINUSE') taken = host
       if (g === gen) resolve({ restartRequired: true })
     }
     s.once('error', fail)
@@ -100,5 +103,5 @@ export function bindView(ctx: Ctx): BindStatus {
   const bound = live.find((h) => isTailnetBindHost(h))
   const tailnetIp = bound ?? saved ?? undefined
   const restartRequired = !!(saved && saved !== bound)
-  return { hosts: live.slice(), ...(tailnetIp ? { tailnetIp } : {}), ...(restartRequired ? { restartRequired: true } : {}) }
+  return { hosts: live.slice(), ...(tailnetIp ? { tailnetIp } : {}), ...(restartRequired ? { restartRequired: true } : {}), ...(restartRequired && taken === saved ? { taken: true } : {}) }
 }

@@ -7,9 +7,6 @@ export const deviceKindLabel = (k: DeviceKind) => (k === 'home' ? 'Home' : k ===
 /** Settings > Serving badge for a paired device; undefined for rows that have no grant (the home computer). */
 export const grantLabel = (g: PairGrant | undefined): string | undefined => (g === 'owner' ? 'Full control' : g === 'device' ? 'Limited' : undefined)
 
-/** The phone that was not there before (`before`: every device id then), once the server lists it. */
-export const freshPhone = (before: ReadonlySet<string>, now: readonly Pick<Device, 'id' | 'kind' | 'label'>[]): Pick<Device, 'id' | 'label'> | undefined => now.find((d) => d.kind === 'phone' && !before.has(d.id))
-
 /**
  * What was typed or pasted in the address box of "Pair another computer": a join link (it carries its own code), the terminal command from Add a computer or `pnpm pair` (address and code), or an address.
  * A phone's pair link gives its address only: its code is typed by hand, as when the link is opened.
@@ -36,7 +33,7 @@ export const backText = (name: string, back: PairBack | undefined): string => ({
   both: `${name} and this computer can now use each other.`,
   asked: `To finish, answer the question Tabs is showing on ${name}. Until then it works one way.`,
   waiting: `${name} has not answered yet. Open Tabs there and it finishes by itself.`,
-  off: 'It works one way: other computers cannot use this one yet. Turn on "Let other computers use this server" below, then press Pair both ways.',
+  off: `${name} cannot open this computer's own server yet. Turn on "Let other computers use this server" at the top of Settings > Serving, then press Pair both ways.`,
   old: `It works one way: update Tabs on ${name}, then press Pair both ways.`,
   limited: `${name} gave this computer limited access, so it works one way. Pair with an "Add a computer" code from there for both.`,
   failed: 'The other direction did not work. Press Pair both ways to try again.',
@@ -66,7 +63,7 @@ export function pairGate(
   if (!ts.connected) return { text: opts.dev ? 'Open Tailscale and sign in, then press Check again.' : 'The private-network app is installed but not signed in. Open it, sign in, then press Check again.', recheck: true }
   if (ts.funnel) return { text: opts.dev ? 'Funnel is on. Tabs only pairs over your tailnet. Run tailscale funnel off.' : 'Phone access is open to the public internet. Turn that off, then try again.' }
   if (!opts.at) return {
-    text: 'Your phone cannot reach this computer yet. Turn on access to let your phone and your other computers reach Tabs privately. Nothing is opened to the public internet.',
+    text: 'Your phone cannot reach this computer yet. Turn on access to let your phone and your other computers reach Tabs privately. Your own computers can then pair with this one by themselves. Nothing is opened to the public internet.',
     action: 'open',
   }
   return { text: '', action: 'code' }

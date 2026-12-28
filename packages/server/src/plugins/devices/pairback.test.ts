@@ -10,7 +10,8 @@ import type { Caller } from './tailnetid.js'
 test('pair back: who may offer, what address, when the owner is asked, and one hand-over', async () => {
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
   const real = tailnetSeam.callerAt
-  let caller: Caller = 'own'
+  const own: Caller = { name: 'studio', names: ['nS', '100.64.0.7', 'studio.t1.ts.net'] }
+  let caller: Caller = own
   tailnetSeam.callerAt = async () => caller
   try {
     const owner = ensureToken(root), app = createApp(ctx, owner)
@@ -33,13 +34,17 @@ test('pair back: who may offer, what address, when the owner is asked, and one h
     for (const url of ['http://100.64.0.8:4000', 'http://127.0.0.1:4000', 'http://192.168.1.4:4000']) assert.equal((await call('POST', '/api/devices/pair/back', full, { ...offer, url }, '100.64.0.7')).status, 400, url)
 
     const ask = async (o: object = {}) => ((await (await call('POST', '/api/devices/pair/back', full, { ...offer, ...o }, '100.64.0.7')).json()) as { ask: boolean }).ask
-    assert.equal(await ask(), true) // the switch is off: the owner is asked
+    assert.equal(await ask(), false) // the switch is on until the owner turns it off
+    assert.equal((await call('PUT', '/api/devices/pair/tailnet', owner, { on: false })).status, 200)
+    assert.equal(await ask(), true) // then the owner is asked
     assert.equal((await call('PUT', '/api/devices/pair/tailnet', owner, { on: true })).status, 200)
-    assert.equal(await ask(), false)
     assert.equal(await ask({ url: 'https://studio.example.ts.net' }), true) // a name cannot be checked here
     for (const c of ['other', 'unknown'] as const) { caller = c; assert.equal(await ask(), true, c) }
-    caller = 'own'
-    assert.equal(await ask(), false)
+    caller = own
+    for (const refused of [['studio.t1.ts.net'], ['m-other']]) { // one the owner said no to is asked about, whatever name it is known by
+      assert.equal((await call('PUT', '/api/devices/pair/tailnet', owner, { lists: { removed: [], refused: [refused], unsure: false } })).status, 200)
+      assert.equal(await ask(), refused[0] !== 'm-other')
+    }
 
     // The code goes to the app alone, once.
     for (const t of [full, limited, ensureCliToken(root)]) for (const [m, p] of [['GET', 'waiting'], ['POST', 'claim']] as const) assert.equal((await call(m, `/api/devices/pair/back/${p}`, t)).status, 403)

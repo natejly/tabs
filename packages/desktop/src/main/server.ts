@@ -2,6 +2,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { WorkspaceInfo } from '@boathouse/protocol'
 import { dataRootId } from '@boathouse/protocol/dataroot'
+import { cliToken, ownServerProof, type OwnProof } from '@boathouse/protocol/proof'
 import { rememberSecret } from '@boathouse/protocol/redact'
 import { getBackendState, getRemoteOnly, getRemoteServer, touchBackend } from './local-settings'
 import { attachDecision, isServerCommand, pidAlive, rotateLog, rotateLogInPlace, sseBackoffMs } from './logic'
@@ -40,8 +41,18 @@ function ownsLock(pid: number): boolean {
 }
 const lockedPid = (): number => { try { return Number(readFileSync(pidFile(), 'utf8')) } catch { return 0 } }
 
-/** True when a server answers /health and is ours; throws when the port is held by a Boathouse server on another data folder (a stray dev/test server would 401 every call). */
+/** It answers as this computer's own server but cannot prove it, and could not have: no server that proves itself has used this data folder yet. */
+const tooOldToProve = (p: OwnProof): boolean => p === 'unknown' && !cliToken(dataRoot())
+
+/** True when a server answers /health and is ours; throws when the port is held by something else: a stray dev/test server would 401 every call, and any program there would be given the owner token. */
 async function healthy(): Promise<boolean> {
+  if (!remoteServer() && process.env.BOATHOUSE_E2E !== '1') { // e2e may put a proxy in front of the server, and the proof is bound to the port the server itself hears
+    const p = await ownServerProof(serverUrl(), dataRoot(), fetch, 1500)
+    if (p === 'down') return false
+    if (p !== 'proved' && !tooOldToProve(p)) return heldPort()
+    if (p !== 'proved') warnUnverified()
+    return true
+  }
   let res: Response
   try {
     // Remote links get an adaptive timeout (4-10 s); loopback keeps a short one so a dead local server is noticed fast.
@@ -54,15 +65,17 @@ async function healthy(): Promise<boolean> {
   if (!res.ok || remoteServer()) return res.ok // a remote server has its own data folder
   const served = ((await res.json().catch(() => null)) as { dataRootId?: unknown } | null)?.dataRootId
   const verdict = attachDecision(dataRootId(dataRoot()), typeof served === 'string' ? served : undefined)
-  if (verdict === 'refuse') {
-    const msg = `port ${new URL(serverUrl()).port} is held by another Tabs server using a different data folder. Quit it, or free the port, then restart the app.`
-    console.error('[desktop]', msg)
-    throw new Error(msg[0]!.toUpperCase() + msg.slice(1))
-  }
-  if (verdict === 'attach-unverified' && !warnedUnverified) (warnedUnverified = true, console.warn('[desktop] attached to a server that does not report its data folder (older build)'))
+  if (verdict === 'refuse') return heldPort()
+  if (verdict === 'attach-unverified') warnUnverified()
   return true
 }
+function heldPort(): never {
+  const msg = `port ${new URL(serverUrl()).port} is held by another program, or by another Tabs server (a different data folder, or an older version). Quit it, or free the port, then restart the app.`
+  console.error('[desktop]', msg)
+  throw new Error(msg[0]!.toUpperCase() + msg.slice(1))
+}
 let warnedUnverified = false
+const warnUnverified = (): void => { if (!warnedUnverified) (warnedUnverified = true, console.warn('[desktop] attached to a server that cannot prove it uses this data folder (older build)')) }
 
 /** Resolves once the server answers /health; spawns and supervises it if it is down (rejects only on a crash loop or quit). Remote mode never spawns: it retries with backoff until the app quits. E2E never spawns either: Playwright already started the server, and a second one would boot on the same data dir and mark live sessions idle. */
 export async function ensureServer(): Promise<void> {
@@ -145,6 +158,19 @@ export function readLocalToken(): string {
   const raw = JSON.parse(readFileSync(dataFile('server.json'), 'utf8')) as { token?: string }
   if (!raw.token) throw new Error('server.json has no token')
   return raw.token
+}
+
+/**
+ * The owner token, for a call to LOCAL_URL that is not this run's own connection: only once the server there proved it is the one using this data folder. While the app works on another server this computer's own may not run,
+ * and a tunnel or a second copy of Tabs can hold the port. A server from before the proof counts only when this run started or attached to it.
+ */
+let ownProved = false
+export async function ownServerToken(): Promise<string> {
+  const p = await ownServerProof(LOCAL_URL, dataRoot())
+  if (p === 'down') throw new Error("This computer's own server does not answer.")
+  if (p === 'proved') ownProved = true
+  else if (!tooOldToProve(p) || ownProved || run !== 'local') throw new Error(`Another server answers at ${LOCAL_URL}, not this computer's own. Nothing was sent to it.`)
+  return readLocalToken()
 }
 
 // The configured home server, read once per run: saving a new server in Settings only takes effect after a restart.
