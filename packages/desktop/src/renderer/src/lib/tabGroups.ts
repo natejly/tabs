@@ -66,8 +66,10 @@ export const runs = (ids: readonly string[], gs: readonly TabGroup[]): string[] 
 /**
  * The strip order with the whole of group `g` moved to sit before the tab `before` (null: last). `split`: the split on show, drawn whole where its first tab sits, so that tab stays its first.
  * With that tab in the group, the split's loose tabs go along. A tab of another group (`gs`) in it stays with that group, or the group would be pulled after it.
+ * `theirs`: a Bot's tabs, drawn apart from yours. They stay in their order, also one that is still in a group.
  */
-export function moveGroup(ids: readonly string[], g: Pick<TabGroup, 'tabs'>, before: string | null, split: readonly string[] | null = null, gs: readonly TabGroup[] = []): string[] {
+export function moveGroup(ids: readonly string[], g: Pick<TabGroup, 'tabs'>, before: string | null, split: readonly string[] | null = null, gs: readonly TabGroup[] = [], theirs: ReadonlySet<string> = new Set()): string[] {
+  if (ids.some((x) => theirs.has(x))) return [...moveGroup(ids.filter((x) => !theirs.has(x)), g, before, theirs.has(ids.find((x) => split?.includes(x)) ?? '') ? null : split, gs), ...ids.filter((x) => theirs.has(x))]
   const lead = ids.find((x) => split?.includes(x)), own = !!lead && g.tabs.includes(lead)
   const led = (o: string[]): string[] => {
     const early = lead ? o.slice(0, o.indexOf(lead)).filter((x) => split!.includes(x)) : [], kept = o.filter((x) => !early.includes(x)), i = kept.indexOf(lead!) + 1
@@ -88,9 +90,11 @@ export function bandShift(ids: readonly string[], g: Pick<TabGroup, 'tabs'>, fro
 }
 /**
  * What the strip draws side by side: a loose tab, a split or a whole group. `first`: the first of its tabs in strip order, for a group even one drawn in a split elsewhere (the group sits where that tab is).
- * `split`: the split on show is drawn in it. `bare`: a group whose tabs are all drawn in that split, so only its name is left; it can only come after the split.
+ * `split`: the split on show is drawn in it. `bare`: a group that split holds the leading tabs of (isBare); it can only come after the split.
  */
 export interface StripUnit { left: number; right: number; first: string; pinned: boolean; split?: boolean; bare?: boolean }
+/** Whether a group is `bare`. `lead`: its first tab in strip order. Pinned tabs come first in the strip, so with `lead` pinned and drawn in a split elsewhere, a group left with loose tabs only cannot get in front of that split either. */
+export const isBare = (lead: string, drawn: readonly string[], pinned: (id: string) => boolean): boolean => !drawn.some((x) => pinned(x) === pinned(lead))
 /**
  * Where a dragged group (`units[own]`) lands with the pointer at `x`: beside the unit under it, on the half the pointer is over, so never inside another group. Null: where it already is.
  * `before`: the tab it goes before (null: last); `line`: the middle of the gap it lands in. Pinned tabs stay first: a group with a pinned tab moves among them, any other lands after them.
