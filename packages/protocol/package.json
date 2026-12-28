@@ -19,7 +19,8 @@
     "./chromecrypto": "./src/chromecrypto.ts",
     "./linuxbrowser": "./src/linuxbrowser.ts",
     "./priority": "./src/priority.ts",
-    "./proof": "./src/proof.ts"
+    "./proof": "./src/proof.ts",
+    "./access": "./src/access.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

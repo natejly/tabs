@@ -2,6 +2,7 @@ import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { isTailnetBindHost, isTailnetIpv4, type TailnetComputer, type TailscaleStatus } from '@tabs/protocol'
+import { isTailnetName } from '@tabs/protocol/access'
 import { smallJson } from '@tabs/protocol/proof'
 
 export const TAILSCALE_APP = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
@@ -133,7 +134,7 @@ type Alone = { machineId?: string } | false
 const pairsAlone = async (url: string): Promise<Alone> => {
   try {
     const j = rec(await smallJson(await fetch(`${url}/pair/tailnet`, { signal: AbortSignal.timeout(2500), redirect: 'error' })))
-    return j.on === true && (typeof j.machineId === 'string' && /^\S{1,200}$/.test(j.machineId) ? { machineId: j.machineId } : {})
+    return j.on === true && (typeof j.machineId === 'string' && /^\S{1,200}$/.test(j.machineId) && !isTailnetName(j.machineId) ? { machineId: j.machineId } : {})
   } catch { return false }
 }
 
@@ -151,7 +152,9 @@ export async function computers(known: readonly { id: string; urls: readonly str
     const direct = urls.at(-1)!
     const auto = !!ok.at(-1) && !p.tagged && await (d.auto ?? pairsAlone)(direct), machineId = auto ? auto.machineId : undefined // only the direct address: behind `tailscale serve` the server cannot see whose computer asks
     const url = auto ? direct : urls.find((_, i) => ok[i])
-    const its = urls.map((u) => u.toLowerCase()), here = known.find((k) => k.urls.some((u) => its.includes(u.replace(/\/+$/, '').toLowerCase())))
+    const its = urls.map((u) => u.toLowerCase()), is = (u: string) => its.includes(u.replace(/\/+$/, '').toLowerCase())
+    const other = (k: (typeof known)[number]) => !!machineId && !!k.machineId && k.machineId !== machineId // an address moves to another computer: one that an entry only had besides its own says nothing about who has it now
+    const here = known.find((k) => k.urls.some((u, i) => is(u) && (i === 0 || !other(k))))
     // A machine id moves with the data folder, so a copy has it too. A server in the list that has another of these computers' addresses is on that one, also while it is off or restarting: this one only has its id.
     const holder = (k: (typeof known)[number]) => peers.find((o) => o !== p && k.urls.some((u) => [o.ip, o.dns?.toLowerCase()].includes(hostIn(u))))
     const same = known.filter((k) => machineId && k.machineId === machineId), mine = here ?? same.find((k) => !holder(k)), twin = here || !machineId ? undefined : machineId === d.self ? '' : mine ? undefined : same.map(holder)[0]?.name

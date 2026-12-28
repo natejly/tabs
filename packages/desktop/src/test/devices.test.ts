@@ -240,3 +240,19 @@ test('a row for one whose access was ended says that, and never that the two use
   assert.match(computerText(row, true), /^Paired one way/)
   assert.match(computerText({ ...row, paired: undefined, removed: true, inside: 'd' }, true), /^That computer removed this one, but/)
 })
+
+test('one paired while this computer\'s own server does not run: the row says that it cannot be checked, not "one way"', () => {
+  const row = { name: 'n', os: 'linux', online: true, paired: true, backendId: 'b', alone: 'down' as const }
+  assert.match(computerText(row, true), /^Paired: this computer can use it\. This computer's own server is not running/)
+  assert.equal(computerText({ ...row, online: false }, true), 'Offline')
+})
+
+test('an address that a listed server only had besides its own says nothing once another computer has it; its own address does', async () => {
+  const st = { BackendState: 'Running', Self: { UserID: 1 }, Peer: { a: { UserID: 1, OS: 'linux', Online: true, DNSName: 'new.t.ts.net.', TailscaleIPs: ['100.64.0.8'] } } }
+  const at = async (urls: string[], machineId: string | undefined, says: string) => (await computers([{ id: 'x', urls, ...(machineId ? { machineId } : {}) }], { cli: 'x', run: async () => JSON.stringify(st), answers: async (u) => u.startsWith('http:'), auto: async () => ({ machineId: says }) }))[0]!.backendId
+  const OLD = 'http://100.64.0.8:4000', NOW = 'http://100.64.0.9:4000'
+  assert.equal(await at([NOW, OLD], 'm1', 'm2'), undefined)
+  assert.equal(await at([NOW, OLD], 'm1', 'm1'), 'x')
+  assert.equal(await at([NOW, OLD], undefined, 'm2'), 'x') // it never said which computer it is
+  assert.equal(await at([OLD], 'm1', 'm2'), 'x')
+})

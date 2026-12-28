@@ -38,7 +38,7 @@ test('pair back: every way it stays one way, and no code is made when it cannot 
   assert.deepEqual(await back({ paired: true }), ['both', false])
   assert.deepEqual(await back({ serving: false }), ['off', false])
   assert.deepEqual(await back({ who: 404 }), ['old', false])
-  assert.deepEqual(await back({ who: 401 }), ['failed', false])
+  assert.deepEqual(await back({ who: 401 }), ['ended', false])
   assert.deepEqual(await back({}, { ...B, grant: 'device' }), ['limited', false])
   assert.deepEqual(await back({ ask: true }), ['asked', true])
   assert.deepEqual(await back({}), ['waiting', true])
@@ -70,4 +70,9 @@ test('machineOf: that computer\'s own id, or nothing', async () => {
   assert.equal(await machineOf(THERE, 'their-token', rig({ who: 403 }).d.fetch), undefined)
   assert.equal(await machineOf(THERE, 'their-token', rig({ id: null }).d.fetch), undefined)
   assert.equal(await machineOf(THERE, 't', (async () => { throw new Error('down') }) as unknown as typeof fetch), undefined)
+})
+
+test('a server that gives what Tailscale calls a computer as its id has said none: it would stand for that other computer', async () => {
+  const says = (id: string) => machineOf('http://100.64.0.2:4000', 't', (async () => Response.json({ server: id })) as unknown as typeof fetch)
+  assert.deepEqual([await says('m-1'), await says('100.64.0.3'), await says('studio.tail1.ts.net')], ['m-1', undefined, undefined])
 })

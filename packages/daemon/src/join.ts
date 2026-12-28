@@ -4,7 +4,7 @@ import { verifyDevice } from '@tabs/protocol/proof'
 import { runningDaemon } from './control.js'
 import { describeError, explain } from './errors.js'
 import { machineId } from './machine-id.js'
-import { checkDevice, loadServers, saveServer, serversFileError, urlKey } from './servers.js'
+import { checkDevice, joinedNow, loadServers, saveServer, serversFileError, urlKey } from './servers.js'
 import { readStatus, serverStatus } from './status.js'
 
 // `tabs-daemon join`: redeem a pairing code as this computer, store the device token in daemon-servers.json, then prove the daemon connected.
@@ -47,10 +47,12 @@ export async function enroll(o: EnrollOpts, f: typeof fetch = fetch): Promise<Jo
     const fail = (error: string, hint = explain(error, t.url)) => out.push({ url: t.url, ok: false, error, ...(hint ? { hint } : {}) })
     const all = loadServers(o.dataRoot), here = all.filter((e) => urlKey(e.url) === urlKey(t.url)), rest = all.filter((e) => !here.includes(e))
     const works = (l: typeof all) => Promise.all(l.map((e) => checkDevice(t.url, e.deviceToken, f).then((c) => c.ok && (!c.deviceId || c.deviceId === id))))
-    if ((await works(here)).includes(true)) { out.push({ url: t.url, ok: true, already: true }); continue }
+    const ok = await works(here), live = here.find((_, i) => ok[i])
+    if (live) { joinedNow(o.dataRoot, live.deviceToken); out.push({ url: t.url, ok: true, already: true }); continue }
     const proved = await Promise.all(rest.map((e) => verifyDevice(t.url, e.deviceToken, f))), moved = rest.find((_, i) => proved[i])
     if (moved && (await works([moved])).includes(true)) {
       saveServer(o.dataRoot, { url: t.url, deviceToken: moved.deviceToken, ...(moved.label ? { label: moved.label } : {}) })
+      joinedNow(o.dataRoot, moved.deviceToken)
       out.push({ url: t.url, ok: true, already: true, moved: true })
       continue
     }
@@ -71,7 +73,7 @@ export async function enroll(o: EnrollOpts, f: typeof fetch = fetch): Promise<Jo
       fail(error, said ? undefined : explain(`HTTP ${r.status}`, t.url))
       continue
     }
-    saveServer(o.dataRoot, { url: t.url, deviceToken: j.deviceToken, label: t.name ?? o.label })
+    saveServer(o.dataRoot, { url: t.url, deviceToken: j.deviceToken, label: t.name ?? o.label, joinedAt: Date.now() })
     out.push({ url: t.url, ok: true, already: false, ...(j.grant ? { grant: j.grant } : {}) })
   }
   return out

@@ -479,3 +479,57 @@ test('a link that is ended while the other server asks for a sign-in gives none'
     assert.deepEqual(live(b), [])
   } finally { a.close(); b.close() }
 })
+
+test('a device revoked at a server gets nothing new there through the linked one it signed in with, also before that one heard of it', async () => {
+  const a = await node('mac'), p = await node('sliger')
+  const join = async (t: string) => (await p.json<MeshJoinResponse>('POST', '/api/mesh/join', {}, t)).body.servers.find((s) => s.name === 'mac')!
+  const ends = async (t: string, id: string) => assert.equal((await a.json('DELETE', `/api/devices/${(await a.json<{ deviceId: string }>('GET', '/api/devices/me', undefined, t)).body.deviceId}`)).status, 200, id)
+  try {
+    await link(a, p)
+    const pId = await idOf(p)
+    for (const [who, enter] of [['a phone', () => pair(p, 'ios', { grant: 'owner' })], ['a computer', () => pair(p, 'linux', { grant: 'owner' })]] as const) {
+      const d = await enter(), first = (await join(d.deviceToken)).deviceToken!
+      await p.stop()
+      await ends(first, who) // the notice for p waits: it is off
+      await meshIdle(a.ctx)
+      await p.start()
+      const again = await join(d.deviceToken) // before a's next round
+      assert.equal(again.deviceToken, undefined, who)
+      assert.match(again.error!, /said no to that computer/)
+      await flushMeshOutbox(a.ctx)
+      assert.equal((await p.json('GET', '/api/devices/me', undefined, d.deviceToken)).status, 401, who)
+      assert.deepEqual(live(a).filter((r) => r.meshOrigin), [], who)
+    }
+    // The same computer paired there again: this server's no still stands, until it is paired here with a code. A new link between the two is no word about it, nor is its own server's Revoke.
+    const redeem = async (n: Node) => { const r = await fetch(n.base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: await code(n, { grant: 'owner' }), label: 'box', platform: 'linux', machineId: 'm1' }) }); assert.equal(r.status, 200); return ((await r.json()) as { deviceToken: string }).deviceToken }
+    await ends((await join(await redeem(p))).deviceToken!, 'm1')
+    await meshIdle(a.ctx)
+    const asLink = await fetch(a.base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: await code(a, { grant: 'owner', scope: 'code' }), label: 'box', platform: 'linux', machineId: 'm1' }) })
+    assert.equal(asLink.status, 403) // nor by itself, under its own id
+    const t = await redeem(p)
+    assert.equal((await join(t)).deviceToken, undefined)
+    await redeem(a)
+    assert.ok((await join(t)).deviceToken)
+    assert.equal((await p.json('DELETE', '/api/devices/m1')).status, 200)
+    await meshIdle(p.ctx)
+    const back = await redeem(p)
+    assert.ok((await join(back)).deviceToken)
+    assert.equal((await a.json('DELETE', `/api/mesh/peers/${pId}`)).status, 200)
+    await meshIdle(a.ctx)
+    assert.equal((await link(a, p)).status, 200)
+    assert.ok((await join(back)).deviceToken)
+  } finally { a.close(); p.close() }
+})
+
+test('one that came in without a code cannot list or forward ports of the linked servers', async () => {
+  const a = await node('mac'), b = await node('sliger'), sha = (t: string) => createHash('sha256').update(t).digest('hex'), now = Date.now()
+  try {
+    await link(a, b)
+    for (const [id, more, want] of [['alone', { alone: true }, 409], ['coded', {}, 200]] as const) {
+      a.ctx.store('devices').put({ id, label: id, platform: 'linux', tokenHash: sha(id), createdAt: now, lastSeenAt: now, expiresAt: now + 1e6, grant: 'owner', ...more } as never)
+      assert.equal((await a.json('GET', '/api/mesh/remote-ports', undefined, id)).status, want, id)
+    }
+    const no = await a.json<{ error: string }>('POST', '/api/mesh/forward', { peer: await idOf(b), port: 5173 }, 'alone')
+    assert.deepEqual([no.status, /without a code/.test(no.body.error)], [409, true])
+  } finally { a.close(); b.close() }
+})

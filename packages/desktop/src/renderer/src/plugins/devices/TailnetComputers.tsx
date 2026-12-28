@@ -43,7 +43,7 @@ export function TailnetComputers({ busy, again = 0, onCode, onPair, onBack, onPa
           ? <Button size="sm" disabled={busy} aria-label={t('Pair with {name}', { name: c.name })} onClick={() => onPair(c.url!, c.name)}>{t('Pair')}</Button>
           : <Button size="sm" disabled={busy} aria-label={t('Enter a code for {name}', { name: c.name })} onClick={() => onCode(c.url!)}>{t('Enter a code')}</Button>
         : c.both ? <span className="badge ok">{t('Paired')}</span>
-        : c.paired && c.online && c.alone !== 'soon' && c.backendId && onBack && <Button size="sm" disabled={busy} loading={busy} aria-label={t('Pair both ways with {name}', { name: c.name })} onClick={() => onBack(c.backendId!, c.name)}>{t('Pair both ways')}</Button>}
+        : c.paired && c.online && !c.alone && c.backendId && onBack && <Button size="sm" disabled={busy} loading={busy} aria-label={t('Pair both ways with {name}', { name: c.name })} onClick={() => onBack(c.backendId!, c.name)}>{t('Pair both ways')}</Button>}
     </SettingRow>
   ))
 }

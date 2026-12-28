@@ -1,12 +1,15 @@
 import os from 'node:os'
-import type { CodeEvent, CodeMachine, CodePeer, CodeSession, PairCompleteResponse, Platform } from '@tabs/protocol'
+import type { CodeEvent, CodeMachine, CodePeer, CodeSession, PairCompleteResponse, Platform, Principal } from '@tabs/protocol'
 import type { Context } from 'hono'
+import { outsideActor } from '../../actor.js'
 import { RELAYED_PHONE_HEADER } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { age, allowedRoutes, askProof } from '../../linkproof.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, errMsg, uid } from '../../util.js'
+import { needAsked } from '../devices/alone.js'
+import { deviceIdOf } from '../devices/index.js'
 import { instanceName } from '../../instance.js'
 import { forgetDeleted, listRow, repoOf, sessions, noteDeleted, wasDeleted } from './store.js'
 import { machineLabel } from './machines.js'
@@ -82,15 +85,16 @@ async function findRoute(ctx: Ctx, p: PeerRow): Promise<string> {
   throw new NoRoute(`${p.name} is not reachable`)
 }
 
-/** One request to a linked server with its own token, at an address that proved it is that server. Throws when there is none or it does not answer. */
+/** One request to a linked server with its own token, at an address that proved it is that server. Throws when there is none or it does not answer, and for a device that may not reach it (HttpError). */
 async function call(ctx: Ctx, p: PeerRow, path: string, init: RequestInit = {}, ms = 8000): Promise<Response> {
+  needAsked(ctx)
   const url = await routeOf(ctx, p)
   const headers = new Headers(init.headers)
   headers.set('authorization', `Bearer ${tokenOf(ctx, p)}`)
   try { return await fetch(url + path, { ...init, headers, signal: init.signal ?? AbortSignal.timeout(ms) }) } catch (e) { linkOf(ctx, p.id).route = undefined; throw e } // the next request looks for the address again
 }
 
-const reasonOf = (e: unknown, name: string): string => (e instanceof NoRoute ? e.message : e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError') ? `${name} did not answer` : `${name} is not reachable`)
+const reasonOf = (e: unknown, name: string): string => (e instanceof NoRoute || e instanceof HttpError ? e.message : e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError') ? `${name} did not answer` : `${name} is not reachable`)
 
 /** Offline: the last list stays, and it is asked again later and later (up to a minute apart). */
 function down(ctx: Ctx, p: PeerRow, e: unknown): Seen {
@@ -100,8 +104,8 @@ function down(ctx: Ctx, p: PeerRow, e: unknown): Seen {
   return s
 }
 
-/** Refresh one peer's session list (and the machine it runs on). Failures keep the last list and mark it offline. One request at a time per peer. */
-const refresh = (ctx: Ctx, p: PeerRow): Promise<Seen> => { const l = linkOf(ctx, p.id); return (l.asking ??= ask(ctx, p).finally(() => { l.asking = undefined })) }
+/** Refresh one peer's session list (and the machine it runs on). Failures keep the last list and mark it offline. One request at a time per peer, for this server itself, whoever asked first. */
+const refresh = (ctx: Ctx, p: PeerRow): Promise<Seen> => { const l = linkOf(ctx, p.id); return (l.asking ??= outsideActor(() => ask(ctx, p)).finally(() => { l.asking = undefined })) }
 async function ask(ctx: Ctx, p: PeerRow): Promise<Seen> {
   const from = Date.now()
   try {
@@ -159,8 +163,9 @@ function wake(ctx: Ctx, id: string): void {
   linkOf(ctx, id).route = undefined
 }
 
-/** Every linked server's sessions as light list rows (store.ts listRow), tagged with who owns them. `peerSession` reads one in full. */
-export async function peerSessions(ctx: Ctx): Promise<CodeSession[]> {
+/** Every linked server's sessions as light list rows (store.ts listRow), tagged with who owns them. `peerSession` reads one in full. `via`: the paired device that asks, when it is no owner (a phone). */
+export async function peerSessions(ctx: Ctx, via?: string): Promise<CodeSession[]> {
+  try { needAsked(ctx, via) } catch { return [] }
   const out: CodeSession[] = []
   for (const { p, s } of await fresh(ctx, SOFT_MS, FIRST_LIST_MS)) for (const x of s.sessions) out.push({ ...x, peer: { id: p.id, label: p.name, online: s.online }, machineLabel: x.machineLabel ?? p.machine?.label ?? p.name })
   return out
@@ -259,7 +264,7 @@ export async function unlinkPeer(ctx: Ctx, id: string, by: string): Promise<void
   const p = peerById(ctx, id)
   if (!p) throw new HttpError(404, 'No such linked server')
   let revoked = false
-  try { revoked = (await call(ctx, p, '/api/devices/me', { method: 'DELETE' }, 5000)).ok } catch { /* offline: the other server's owner can revoke it in Settings > Serving */ }
+  try { revoked = (await outsideActor(() => call(ctx, p, '/api/devices/me', { method: 'DELETE' }, 5000))).ok } catch { /* offline: the other server's owner can revoke it in Settings > Serving */ }
   rows(ctx).del(id)
   cache(ctx).delete(id)
   links.get(ctx)?.delete(id)
@@ -271,6 +276,7 @@ const FORWARD = ['content-type', 'accept', 'last-event-id', 'content-length']
 const BACK = ['content-type', 'content-disposition', 'cache-control', 'x-accel-buffering']
 /** Send this request to the owning server unchanged (path and query), with its token in place of ours. The reply streams back, so a live transcript works. */
 export async function relay(ctx: Ctx, p: PeerRow, c: Context, path: string, opts: { query?: URLSearchParams; body?: BodyInit | null } = {}): Promise<Response> {
+  needAsked(ctx, deviceIdOf(c.get('principal' as never) as Principal | undefined))
   const src = new URL(c.req.url)
   const q = opts.query ?? src.searchParams
   const headers = new Headers()
@@ -312,7 +318,7 @@ export async function startOnPeer(ctx: Ctx, p: PeerRow, b: Record<string, unknow
   const { machineId: _m, botId: _b, stage: _s, attachments: _a, repoId, ...rest } = b
   if (repoId) rest.path = pathOnPeer(ctx, p, String(repoId))
   let r: Response
-  try { r = await call(ctx, p, '/api/claude-code/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(rest) }, 60_000) } catch (e) { throw new HttpError(503, `${reasonOf(e, p.name)}, so nothing was started.`) }
+  try { r = await call(ctx, p, '/api/claude-code/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(rest) }, 60_000) } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(503, `${reasonOf(e, p.name)}, so nothing was started.`) }
   const body = (await r.json().catch(() => ({}))) as { id?: string; error?: string; message?: string }
   if (r.ok && body.id) {
     ownerMap(ctx).set(body.id, p.id)
@@ -343,5 +349,5 @@ export async function relayJson(ctx: Ctx, p: PeerRow, method: string, path: stri
     const r = await call(ctx, p, path, { method, headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, ms)
     const j = (await r.json().catch(() => null)) as { message?: string; error?: string } | null
     return { ok: r.ok, status: r.status, message: j?.message ?? j?.error ?? `HTTP ${r.status}`, body: j }
-  } catch (e) { return { ok: false, status: 502, message: reasonOf(e, p.name), body: null } }
+  } catch (e) { return { ok: false, status: e instanceof HttpError ? e.status : 502, message: reasonOf(e, p.name), body: null } }
 }

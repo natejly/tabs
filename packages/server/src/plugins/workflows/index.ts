@@ -1,5 +1,5 @@
 import path from 'node:path'
-import type { WorkflowsView } from '@tabs/protocol'
+import type { Principal, WorkflowsView } from '@tabs/protocol'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { denyCli, denyNonApp, denyNonOwner } from '../../auth.js'
@@ -13,6 +13,8 @@ import { Loader, MAX_SOURCE } from './loader.js'
 import { migrateAuthoringSkill } from './skill.js'
 import { rowsOf, makeStore } from './store.js'
 import { relayRun, runsOf, servers, ALL, THIS } from './servers.js'
+import { needAsked } from '../devices/alone.js'
+import { deviceIdOf } from '../devices/index.js'
 import { botTools, hooks } from './tools.js'
 import { KINDS, setTrigger, tickTriggers, triggerHookRoutes, triggerViews } from './triggers.js'
 
@@ -117,15 +119,17 @@ const plugin: PluginManifest = {
       return st(ctx).engine.list().filter((r) => (!status || r.status === status) && (!name || r.workflow === name)).reverse().slice(0, 200)
     }
     app.get('/api/workflows/servers', own(() => servers(ctx)))
+    const mayAsk = (c: Context): void => needAsked(ctx, deviceIdOf(c.get('principal') as Principal | undefined)) // also a phone's: the link does not know it from the owner
     app.get('/api/workflows/runs', own(async (c) => {
       guardLinked(c)
       const s = server(c)
       if (s === THIS || linked(c)) return here(c)() // a linked server asks about this one only: no hop through us to a third
+      try { mayAsk(c) } catch (e) { if (s !== ALL) throw e; return here(c)() }
       const q = new URLSearchParams(); for (const k of ['status', 'workflow']) { const v = c.req.query(k); if (v) q.set(k, v) }
       const merged = await runsOf(ctx, s, here(c), `/api/workflows/runs${q.size ? `?${q}` : ''}`)
       return merged.runs
     }))
-    const peerOf = (c: Context): string | undefined => { const s = server(c); return s === THIS || s === ALL || linked(c) ? undefined : s }
+    const peerOf = (c: Context): string | undefined => { const s = server(c); if (s === THIS || s === ALL || linked(c)) return undefined; mayAsk(c); return s }
     // Starting spends models and may run with a step grant, so it is the owner's own act: not a phone, a linked computer or a Bot's shell.
     app.post('/api/workflows/runs', async (c) => {
       const no = denyNonOwner(c, 'Only this computer\'s owner starts a workflow.') ?? denyCli(c)

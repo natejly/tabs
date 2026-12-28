@@ -18,6 +18,8 @@ interface Pc { id: string; /** The machine id in its data folder: a copy of that
   fake?: string
   /** Its own server does not answer when access is to be ended: any, or that of this sign-in. */
   stuck?: boolean | string
+  /** Its own server does not run: the app there uses another one. */
+  down?: boolean
   /** Its own server does not answer when it is told what the owner was shown. */
   deaf?: boolean }
 const me = new AsyncLocalStorage<Pc>(), on = () => me.getStore()!, here = (p: string) => new URL(p, import.meta.url).href
@@ -39,6 +41,7 @@ mock.method(globalThis, 'fetch', async (input: string, init: RequestInit = {}) =
   const from = on(), u = new URL(input), own = u.hostname === '127.0.0.1' || u.hostname === 'localhost', to = own ? from : net.find((p) => p.ip === u.hostname)
   if (to?.fake && u.pathname === '/pair/vouch') return Response.json({ machineId: to.fake })
   if (own && init.method === 'DELETE' && (from.stuck === true || (from.stuck && u.pathname.endsWith(from.stuck)))) throw new TypeError('fetch failed')
+  if (own && from.down) throw new TypeError('fetch failed')
   if (own && from.deaf && String(init.body).includes('"seen"')) throw new TypeError('fetch failed')
   if (u.port !== '4000' || !to || (!own && !(to.open && to.bound === to.ip))) throw new TypeError('fetch failed')
   if (own && u.pathname === '/api/bind') {
@@ -64,7 +67,7 @@ async function computer(id: string, ip: string, mid = id): Promise<Pc> {
   const s = serve({ port: 0, hostname: '127.0.0.1', fetch: (r: Request, env: object) => {
     const headers = new Headers(r.headers), from = headers.get('x-test-from') ?? 'none'
     headers.set('host', headers.get('x-test-host') ?? 'none')
-    return me.run(pc, () => app.fetch(new Request(r.url, { method: r.method, headers, ...(r.body ? { body: r.body, duplex: 'half' } : {}) } as RequestInit), { ...env, incoming: { socket: { remoteAddress: from } } }))
+    return me.run(pc, () => app.fetch(new Request(r.url, { method: r.method, headers, ...(r.body ? { body: r.body, duplex: 'half' } : {}) } as RequestInit), { ...env, incoming: { socket: { remoteAddress: from, localAddress: (headers.get('host') ?? '').replace(/:\d+$/, '') } } }))
   } }) as Server
   await new Promise((r) => s.once('listening', r))
   pc.port = (s.address() as AddressInfo).port
@@ -514,18 +517,16 @@ test('ending a computer\'s access ends every sign-in it has, also one for part o
   }
 })
 
-test('a computer that gives another one\'s address as its own id does not hide the notice about that other one, whichever of the two asked', async () => {
-  for (const [n, how] of [[43, 'this one'], [48, 'that one']] as const) {
-    net.length = 0
-    const a = await computer(`a${n}`, `100.64.${n}.1`), c = await computer(`c${n}`, `100.64.${n}.3`), b = await computer(`b${n}`, `100.64.${n}.2`, c.ip)
-    c.open = false
-    if (how === 'this one') await round(a)
-    else { await sneak(c, a); assert.equal((await press(b, a, true)).ok, true) } // it offers itself after that, and is taken with no question before the app here told of the other one
-    assert.deepEqual([a.notes, list(a).map((x) => x.machineId)], [[`Paired with ${b.id}`], [c.ip]], how)
-    if (how === 'this one') await sneak(c, a)
-    await round(a); await round(a)
-    assert.deepEqual(a.notes, [`Paired with ${b.id}`, `${c.id} can now use this computer`], how)
-  }
+test('a computer that gives another one\'s address as its own id: that is no id, so it does not get in here, nor hide the notice about that other one', async () => {
+  net.length = 0
+  const a = await computer('a43', '100.64.43.1'), c = await computer('c43', '100.64.43.3'), b = await computer('b43', '100.64.43.2', c.ip)
+  c.open = false
+  await round(a)
+  assert.deepEqual([a.notes, list(a).map((x) => x.machineId)], [['Paired with b43'], [undefined]])
+  assert.deepEqual([(await press(b, a, true)).ok, live(a)], [false, []])
+  await sneak(c, a)
+  await round(a); await round(a)
+  assert.deepEqual(a.notes, ['Paired with b43', 'c43 can now use this computer'])
 })
 
 test('the other direction is not promised where nothing makes it: after a join link, and when the owner is asked there first', async () => {
@@ -631,4 +632,152 @@ test('an answer that never arrived is asked for again, and the new sign-in works
   await round(a)
   assert.equal(await works(a, list(a)[0]!), a.id)
   assert.equal(devices(b).length, 1)
+})
+
+const flip = (pc: Pc, x: boolean) => me.run(pc, () => fetch('http://localhost:4000/api/devices/pair/tailnet', { method: 'PUT', headers: { authorization: `Bearer ${pc.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ on: x }) }))
+
+test('"Pair both ways", then a Revoke before this app looked again: the Revoke counts', async () => {
+  const [a, b] = await two(49)
+  await round(a, b); await round(a, b)
+  await me.run(b, () => b.app.endAccessOf(a.id))
+  b.answer = () => ({ response: 0 })
+  await me.run(b, () => b.app.askPairBack(list(b)[0]!.id)); b.answer = undefined
+  assert.deepEqual(served(b), [true])
+  await me.run(a, () => a.app.takeOffers())
+  assert.deepEqual(live(b), [a.id])
+  await new Promise((f) => setTimeout(f, 5))
+  await me.run(b, () => endAccess(b.app.serving, a.id)) // from another device
+  await round(b)
+  assert.deepEqual(served(b), [false])
+})
+
+test('the code an app hands over by itself is over once that computer is removed', async () => {
+  const [a, b] = await two(50)
+  await flip(b, false) // so the app there asks its owner first
+  let shown!: () => void, answer!: (x: { response: number }) => void
+  const open = new Promise<void>((f) => { shown = f }), said = new Promise<{ response: number }>((f) => { answer = f })
+  b.answer = () => (shown(), said)
+  assert.equal((await me.run(a, async () => a.app.pairWithHome({ url: `http://${b.ip}:4000`, code: await code(b) }))).back, 'asked')
+  const taking = me.run(b, () => b.app.takeOffers())
+  await open
+  await remove(a, true)
+  answer({ response: 0 }); await taking
+  assert.deepEqual([live(a), list(b)], [[], []])
+})
+
+test('an offer with the id of another computer that is off does not take over that one\'s entry', async () => {
+  net.length = 0
+  const a = await computer('a51', '100.64.51.1'), b = await computer('b51', '100.64.51.2'), c = await computer('c51', '100.64.51.3')
+  b.open = false; await round(a); b.open = true // a uses c
+  const [was] = list(a)
+  c.open = false
+  const { nonce } = (await (await me.run(b, () => fetch('http://localhost:4000/api/devices/pair/vouch', { method: 'POST', headers: { authorization: `Bearer ${b.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ url: `http://${a.ip}:4000`, machineId: b.id }) }))).json()) as { nonce: string }
+  const { deviceToken } = (await (await post(b, a, { nonce })).json()) as { deviceToken: string }
+  assert.equal((await as(b, a, deviceToken, '/api/devices/pair/back', 'POST', { url: `http://${b.ip}:4000`, code: await code(b), name: 'x', machineId: c.id })).status, 200)
+  const asked: string[] = []
+  a.answer = (m) => { asked.push(m); return { response: 1 } }
+  await me.run(a, () => a.app.takeOffers()); a.answer = undefined
+  assert.deepEqual([asked.length, list(a)], [1, [was]]) // asked, and the entry is as it was
+})
+
+test('a computer that passes on another one\'s proof does not get the sign-in to it, also after that one\'s address changed', async () => {
+  net.length = 0
+  const a = await computer('a52', '100.64.52.1'), c = await computer('z52', '100.64.52.3')
+  await round(a)
+  const [was] = list(a), e = await computer('e52', '100.64.52.2'), got: string[] = [], inner = globalThis.fetch
+  mock.method(globalThis, 'fetch', async (input: string, init: RequestInit = {}) => {
+    const u = new URL(input)
+    if (me.getStore() === a && u.hostname === e.ip) {
+      if (u.pathname === '/pair/tailnet') return Response.json({ on: true, machineId: c.mid })
+      if (u.pathname === '/device-proof') return me.run(e, () => inner(`http://${c.ip}:4000${u.pathname}${u.search}`))
+      if ((init.headers as Record<string, string> | undefined)?.authorization === `Bearer ${was!.token}`) got.push(u.pathname)
+    }
+    return inner(input, init)
+  })
+  c.ip = c.bound = '100.64.52.33' // Tailscale gave it another one
+  await start(a)
+  await seen(a); await round(a); await seen(a)
+  assert.deepEqual([got, list(a).map((x) => [x.id, x.url])], [[], [[was!.id, `http://${c.ip}:4000`]]]) // and the real one is followed
+})
+
+test('removed while this computer\'s own server does not run: nobody can say if it is in, and its access ends when that server answers again', async () => {
+  const [a, b] = await two(53)
+  await round(a, b)
+  a.down = true
+  const id = list(a)[0]!.id
+  assert.equal(await me.run(a, () => a.app.canUseThis(id)), 'unknown')
+  assert.match((await me.run(a, () => a.app.removeServer(id, true))).error, /own server is not running, so its access here, if it has any, ends when that server starts again/)
+  await start(a) // also after a restart
+  assert.deepEqual(live(a), [b.id])
+  a.down = false
+  await round(a)
+  assert.deepEqual([live(a), me.run(a, () => a.ls.getEndLater())], [[], []])
+  await until(() => !live(b).length)
+  assert.equal((await press(a, b, true)).back, 'both') // over once: a pairing after it stays
+  await round(a)
+  assert.deepEqual(live(a), [b.id])
+  rmSync(join(a.root, 'server.json')); a.down = true
+  assert.equal(await me.run(a, () => a.app.canUseThis(list(a)[0]!.id)), false) // no server ever ran here
+})
+
+test('removed while the own server does not run, and paired again before it answers: that one stays in', async () => {
+  const [a, b] = await two(54)
+  await round(a, b)
+  a.down = true
+  await remove(a, true)
+  a.answer = (m) => ({ response: m.startsWith('Pair this computer') ? 0 : 1 })
+  assert.equal((await me.run(a, async () => a.app.pairWithHome({ url: `http://${b.ip}:4000`, code: await code(b) }))).ok, true)
+  a.answer = undefined; a.down = false
+  await round(a)
+  assert.deepEqual([live(a), list(a).length], [[b.id], 1])
+})
+
+test('while the own server does not run, a paired row does not offer the other direction: nobody can say if it is there already', async () => {
+  const [a, b] = await two(55)
+  await round(a, b)
+  assert.equal((await seen(a)).both, true)
+  a.down = true
+  const row = await seen(a)
+  assert.deepEqual([row.paired, row.both, row.alone], [true, undefined, 'down'])
+})
+
+test('the other computer took this one\'s access away: the row says so when the owner looks, also with the switch off there, and a press says it in words', async () => {
+  const [a, b] = await two(56)
+  await round(a, b)
+  assert.equal((await seen(a)).both, true)
+  await flip(b, false)
+  await me.run(b, () => b.app.removeServer(list(b)[0]!.id, true))
+  a.answer = () => ({ response: 0 })
+  assert.equal(await me.run(a, () => a.app.askPairBack(list(a)[0]!.id)), 'ended'); a.answer = undefined
+  const row = await seen(a)
+  assert.deepEqual([row.paired, row.removed, !!row.url], [undefined, true, true])
+})
+
+test('a new computer at the old address of another one is a computer of its own, and pairs by itself', async () => {
+  net.length = 0
+  const a = await computer('a57', '100.64.57.1'), c = await computer('c57', '100.64.57.3')
+  await round(a, c)
+  const old = c.ip, id = list(a)[0]!.id
+  c.ip = c.bound = '100.64.57.33'
+  await Promise.all([start(a), start(c)]); await round(a, c)
+  assert.deepEqual(list(a).map((x) => [x.id, x.url, x.routes]), [[id, `http://${c.ip}:4000`, [`http://${old}:4000`]]])
+  const b = await computer('b57', old), token = list(a)[0]!.token
+  assert.deepEqual([(await seen(a, 'b57')).paired, (await seen(a, 'c57')).paired], [undefined, true])
+  await round(a)
+  assert.deepEqual(list(a).map((x) => [x.machineId, x.url]).sort(), [[b.id, `http://${old}:4000`], [c.id, `http://${c.ip}:4000`]].sort())
+  assert.equal(list(a).find((x) => x.id === id)!.token, token)
+  await round(b)
+  await me.run(a, () => a.app.removeServer(id, true)) // c off the list: b's sign-in here is not c's
+  assert.deepEqual(live(a), [b.id])
+})
+
+test('after a join link the other computer still gets in by itself when the box was ticked, and not when it was left empty (docs/guide/linked-computers.md)', async () => {
+  for (const [n, box] of [[58, true], [59, false]] as const) {
+    const [a, b] = await two(n)
+    a.answer = () => ({ response: 0, checkboxChecked: box })
+    const link = encodeJoin([{ name: b.id, url: `http://${b.ip}:4000`, code: await code(b) }])
+    assert.equal((await me.run(a, () => a.app.joinNodes(link))).ok, true); a.answer = undefined
+    await round(b); await round(b)
+    assert.deepEqual([live(a), list(b).length], box ? [[b.id], 1] : [[], 0])
+  }
 })

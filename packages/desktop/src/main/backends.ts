@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Backend, BackendView, PairGrant } from '@tabs/protocol'
+import { endedAt, type Access } from '@tabs/protocol/access'
 import { isPairableUrl } from '@tabs/protocol/joinlink'
 // The list of servers this computer is paired to. Pure (no electron, no fs) so it can be unit-tested; local-settings.ts persists it.
 
@@ -7,8 +8,8 @@ export const LOCAL_ID = 'local'
 
 /** What only this app keeps with an entry. */
 export interface Entry extends Backend {
-  /** The owner said by hand that its server may run things here. The server here may still have it as revoked, until that computer is back in: that alone is no new no. */
-  letIn?: true
+  /** When the owner said by hand that its server may run things here. The server here may still have it as revoked, until that computer is back in: a no from before this is no new one. */
+  letIn?: number
   /** `noServe` because its access here was ended: over once the owner lets it in again with a code. Without this it is the owner's own no, which stays. */
   ended?: true
   /** The other direction does not follow by itself: it came from a join link, or its owner is asked there first. */
@@ -33,7 +34,7 @@ function clean(b: unknown, now: number): Entry | null {
   const r = b as Partial<Entry> | null
   if (!r || typeof r.id !== 'string' || r.id === LOCAL_ID || typeof r.url !== 'string' || typeof r.token !== 'string' || !r.url || !r.token) return null
   const grant = grantOf(r.grant)
-  return { id: r.id, name: typeof r.name === 'string' && r.name.trim() ? r.name : hostOf(r.url), url: r.url, token: r.token, kind: 'remote', pairedAt: num(r.pairedAt, now), lastUsedAt: num(r.lastUsedAt, now), ...(grant && { grant }), ...(r.secrets === true && { secrets: true }), ...(r.noServe === true && { noServe: true }), ...(Array.isArray(r.routes) && r.routes.length && { routes: r.routes.filter((u): u is string => typeof u === 'string') }), ...(Array.isArray(r.was) && r.was.length && { was: r.was.filter((u): u is string => typeof u === 'string').slice(0, MAX_ROUTES) }), ...(r.pinned === true && { pinned: true }), ...(typeof r.machineId === 'string' && r.machineId && { machineId: r.machineId }), ...(r.letIn === true && { letIn: true }), ...(r.ended === true && { ended: true }), ...(r.oneWay === true && { oneWay: true }) }
+  return { id: r.id, name: typeof r.name === 'string' && r.name.trim() ? r.name : hostOf(r.url), url: r.url, token: r.token, kind: 'remote', pairedAt: num(r.pairedAt, now), lastUsedAt: num(r.lastUsedAt, now), ...(grant && { grant }), ...(r.secrets === true && { secrets: true }), ...(r.noServe === true && { noServe: true }), ...(Array.isArray(r.routes) && r.routes.length && { routes: r.routes.filter((u): u is string => typeof u === 'string') }), ...(Array.isArray(r.was) && r.was.length && { was: r.was.filter((u): u is string => typeof u === 'string').slice(0, MAX_ROUTES) }), ...(r.pinned === true && { pinned: true }), ...(typeof r.machineId === 'string' && r.machineId && { machineId: r.machineId }), ...(typeof r.letIn === 'number' && { letIn: r.letIn }), ...(r.ended === true && { ended: true }), ...(r.oneWay === true && { oneWay: true }) }
 }
 
 /**
@@ -98,23 +99,15 @@ const hostsOf = (b: Pick<Backend, 'url' | 'routes'>): string[] => namesOf({ url:
 export const signInsOf = (b: Pick<Backend, 'url' | 'routes' | 'machineId'>, inside: readonly string[][]): string[] => signIns(inside, (g) => g[0] === b.machineId || g.slice(1).some((n) => hostsOf(b).includes(n)))
 export const signInsWith = (id: string, inside: readonly string[][]): string[] => signIns(inside, (g) => g[0] === id)
 
-/** What this computer's server has: who it let in, and whose access was ended (localserving.ts Own). */
-export interface Here { revoked: readonly string[][]; inside: readonly string[][] }
-/**
- * The access of a computer in the list was ended here. Its own sign-in counts, by its machine id, or one it got by itself (Tailscale's node id is among the names then).
- * A link for coding sessions ends and starts again without the owner, so that says nothing.
- */
-export function endedHere(b: Backend, list: readonly Backend[], here: Here): boolean {
-  const id = b.machineId, shared = sharesId(b, list), its = (g: readonly string[]) => (g[0] === id && (!shared || g.length === 1)) || ((!id || shared || g.length > 2) && g.slice(1).some((n) => hostsOf(b).includes(n)))
-  return here.revoked.some(its) && !here.inside.some(its)
-}
+/** When the access of a computer in the list was ended here (localserving.ts Own); undefined: it was not. */
+export const endedHere = (b: Backend, list: readonly Backend[], here: Access): number | undefined => endedAt({ ...(b.machineId ? { machineId: b.machineId } : {}), hosts: hostsOf(b), shared: sharesId(b, list) }, here)
 /** The list once this computer's server has these: one whose access was ended runs nothing here either, until the owner pairs the two by hand again. Null when nothing changes. */
-export function afterRevoked(list: readonly Entry[], here: Here): Entry[] | null {
+export function afterRevoked(list: readonly Entry[], here: Access): Entry[] | null {
   let changed = false
   const next = list.map((b): Entry => {
     if (b.kind !== 'remote') return b
-    const out = endedHere(b, list, here)
-    if (out ? b.noServe || b.letIn : !b.letIn) return b
+    const at = endedHere(b, list, here), out = at !== undefined
+    if (out ? (b.letIn === undefined ? b.noServe : at <= b.letIn) : b.letIn === undefined) return b
     changed = true
     const { letIn: _was, ...rest } = b
     return out ? { ...rest, noServe: true, ended: true } : rest
@@ -139,15 +132,20 @@ export function keepOut(list: readonly Backend[], removed: readonly string[][], 
 export function upsertRemote(list: readonly Entry[], p: { url: string; token: string; name: string; id?: string; grant?: PairGrant; secrets?: boolean; /** The owner's answer whether its server may run things here; absent: they were not asked, so an earlier one stays. */ noServe?: boolean; oneWay?: boolean; machineId?: string; /** It is another computer than the one listed with this machine id. */ apart?: boolean }, now = Date.now(), newId: () => string = () => randomUUID().slice(0, 8)): { backends: Entry[]; id: string } {
   const remotes = list.filter((b) => b.kind === 'remote')
   const hit = remotes.find((b) => b.token === p.token) ?? remotes.find((b) => b.id === p.id) ?? remotes.find((b) => keyOf(b.url) === keyOf(p.url)) ?? (p.apart ? undefined : remotes.find((b) => !!p.machineId && b.machineId === p.machineId))
-  const url = hit?.token === p.token ? hit.url : p.url // the one the token was given at
+  const url = hit?.token === p.token ? hit.url : p.url, letIn = p.noServe === undefined ? hit?.letIn : p.noServe ? undefined : now // the url the token was given at
   const routes = (prev?: Backend): string[] => {
     const had = prev ? [prev.url, ...(prev.routes ?? [])].filter((u) => keyOf(u) !== keyOf(url)) : []
     return [url, ...had].some((u) => keyOf(u) === keyOf(p.url)) ? had.slice(0, MAX_ROUTES) : [...had.slice(0, MAX_ROUTES - 1), p.url]
   }
-  const entry = (id: string, prev?: Entry): Entry => ({ id, name: prev?.name ?? p.name, url, token: p.token, kind: 'remote', pairedAt: now, lastUsedAt: prev?.lastUsedAt ?? now, ...(p.grant && { grant: p.grant }), ...(p.secrets && { secrets: true }), ...((p.noServe ?? prev?.noServe) && { noServe: true }), ...(routes(prev).length && { routes: routes(prev) }), ...(prev?.was && { was: prev.was }), ...(prev?.pinned && { pinned: true }), ...((p.machineId ?? prev?.machineId) && { machineId: p.machineId ?? prev?.machineId }), ...((p.noServe === undefined ? prev?.letIn : !p.noServe) && { letIn: true }), ...(p.noServe === undefined && prev?.ended && { ended: true }), ...((p.oneWay ?? prev?.oneWay) && { oneWay: true }) })
-  if (hit) return { backends: list.map((b) => (b === hit ? entry(hit.id, hit) : b)), id: hit.id }
+  const entry = (id: string, prev?: Entry): Entry => ({ id, name: prev?.name ?? p.name, url, token: p.token, kind: 'remote', pairedAt: now, lastUsedAt: prev?.lastUsedAt ?? now, ...(p.grant && { grant: p.grant }), ...(p.secrets && { secrets: true }), ...((p.noServe ?? prev?.noServe) && { noServe: true }), ...(routes(prev).length && { routes: routes(prev) }), ...(prev?.was && { was: prev.was }), ...(prev?.pinned && { pinned: true }), ...((p.machineId ?? prev?.machineId) && { machineId: p.machineId ?? prev?.machineId }), ...(letIn !== undefined && { letIn }), ...(p.noServe === undefined && prev?.ended && { ended: true }), ...((p.oneWay ?? prev?.oneWay) && { oneWay: true }) })
+  const others = (all: readonly Entry[]): Entry[] => all.map((b) => { // another computer was at this address before: it is no way to that one any more
+    if (b === hit || !p.machineId || !b.machineId || b.machineId === p.machineId || !b.routes?.some((u) => keyOf(u) === keyOf(p.url))) return b
+    const { routes, ...rest } = b, left = routes.filter((u) => keyOf(u) !== keyOf(p.url))
+    return { ...rest, ...(left.length && { routes: left }), was: [p.url, ...(b.was ?? [])].slice(0, MAX_ROUTES) }
+  })
+  if (hit) return { backends: others(list).map((b) => (b === hit ? entry(hit.id, hit) : b)), id: hit.id }
   const id = newId()
-  return { backends: [...list, entry(id)], id }
+  return { backends: [...others(list), entry(id)], id }
 }
 
 export function renameBackend(list: readonly Backend[], id: string, name: string): Backend[] | null {

@@ -22,6 +22,8 @@ const made = (ctx: Ctx): Map<string, Nonce> => nonces.get(ctx) ?? (nonces.set(ct
 
 /** The caller's own address: the socket's, whatever a header or a trusted proxy says. */
 export const callerIp = (c: Context): string => (socketAddr(c) ?? '').replace(/^::ffff:/i, '')
+/** This computer's own address that the connection came in at. */
+export const localIp = (c: Context): string => ((c.env as { incoming?: { socket?: { localAddress?: string } } } | undefined)?.incoming?.socket?.localAddress ?? '').replace(/^::ffff:/i, '')
 const FORWARDED = ['forwarded', 'x-forwarded-for', 'x-real-ip', 'via']
 /** A direct tailnet call that no web page can make: no Origin, the Host is a tailnet address, not a name (DNS rebinding), and no proxy in between (the socket would not say who asks). */
 export const plainTailnet = (c: Context): boolean => isTailnet(c) && c.req.header('origin') === undefined && !FORWARDED.some((h) => c.req.header(h) !== undefined) && isTailnetBindHost((c.req.header('host') ?? '').replace(/:\d+$/, ''))

@@ -1,12 +1,13 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Principal } from '@tabs/protocol'
+import { currentVia } from '../../actor.js'
 import { appOwner } from '../../auth.js'
 import { readExtraBind } from '../../bind.js'
 import { cleanLabel } from '../../bridge.js'
 import type { Ctx } from '../../ctx.js'
-import { uid } from '../../util.js'
-import { cut, expiryOf, revokeTree, rows, type DeviceRow } from './index.js'
+import { HttpError, uid } from '../../util.js'
+import { cut, dropCode, expiryOf, revokeTree, rows, type DeviceRow } from './index.js'
 import { idOut } from './rules.js'
 
 // Pairing by itself, the owner's side of it: whether it is on, and which computers stay out. A computer is known by names (machine id, Tailscale address, DNS name and node id), as any one of them can change.
@@ -32,7 +33,8 @@ export const autoPairTold = (ctx: Ctx): void => { if (store(ctx).get('tailnet-pa
 const lists = (ctx: Ctx): Lists => { const r = store(ctx).get('tailnet-away'); return { removed: r?.removed ?? [], refused: r?.refused ?? [], unsure: r?.unsure === true } }
 const namesOf = (d: DeviceRow): string[] => [d.id, ...(d.names ?? [])]
 const computers = (ctx: Ctx): DeviceRow[] => rows(ctx).list().filter((d) => d.platform !== 'ios')
-const revoked = (ctx: Ctx): string[][] => computers(ctx).filter((d) => d.revokedAt && !d.left).map(namesOf)
+const out = (ctx: Ctx): DeviceRow[] => computers(ctx).filter((d) => d.revokedAt && !d.left)
+const revoked = (ctx: Ctx): string[][] => out(ctx).map((d) => [...namesOf(d), ...(d.shut ? [d.meshOrigin!.deviceId] : [])]) // the id it has at the server that vouched for it is its machine id
 /** Made by the app or a server for one job (coding sessions, a server link): it says nothing about what the owner lets that computer do. */
 export const isLink = (d: Pick<DeviceRow, 'scope'>): boolean => d.scope === 'code' || d.scope === 'mesh'
 const inside = (ctx: Ctx): DeviceRow[] => computers(ctx).filter((d) => !d.revokedAt && d.scope !== 'runner' && Date.now() <= expiryOf(d)) // a runner cannot use this server
@@ -78,15 +80,22 @@ export function unasked(ctx: Ctx, d: DeviceRow): boolean {
   for (let x: DeviceRow | undefined = d; x && !seen.has(x.id); x = x.parentDeviceId ? rows(ctx).get(x.parentDeviceId) : undefined) { if (x.alone) return true; seen.add(x.id) }
   return false
 }
+/** Short: with what a caller puts before it, the app shows an error of up to 160 characters. */
+export const UNASKED = 'This device got in here without a code, so it cannot use the servers linked here. Pair it again with a code.'
+/** This server's word opens the others, and their owners said yes to this server, not to whatever comes in here with no code. `id`: the device that asks, else the one the running request or turn is for. */
+export function needAsked(ctx: Ctx, id: string | undefined = currentVia()): void {
+  const d = id ? rows(ctx).get(id) : undefined
+  if (d && unasked(ctx, d)) throw new HttpError(409, UNASKED)
+}
 /** For a server with no app to show a notice: who came in by itself, by Tailscale's name. `gone`: it left, or its access ended, and no app told of it yet. */
 export function cameAlone(ctx: Ctx): { name: string; gone?: true }[] {
   const now = inside(ctx).filter((d) => d.alone && !d.unused), names = new Set(now.map((d) => d.label))
   const gone = new Set(notices(ctx).came.filter((x) => !now.some((d) => meet(namesOf(d), x.names))).map((x) => x.name).filter((n) => !names.has(n)))
   return [...[...names].map((n) => ({ name: cleanLabel(n) })), ...[...gone].map((n) => ({ name: cleanLabel(n), gone: true as const }))]
 }
-/** The owner paired this computer with a code: one revoked earlier under another machine id no longer keeps its address out. */
+/** The owner paired this computer with a code: one revoked earlier under another machine id no longer keeps its address out, nor what it got through a linked server its id. */
 export function letBack(ctx: Ctx, id: string, names: readonly string[]): void {
-  for (const d of computers(ctx)) if (d.id !== id && d.revokedAt && d.names && meet(d.names, names)) rows(ctx).put({ ...d, names: undefined })
+  for (const d of computers(ctx)) if (d.id !== id && d.revokedAt && (meet(d.names ?? [], names) || (d.shut && d.meshOrigin!.deviceId === id))) rows(ctx).put({ ...d, names: undefined, shut: undefined })
 }
 
 const group = z.array(z.string().min(1).max(300)).max(20), names = z.array(group).max(500)
@@ -98,7 +107,7 @@ export function aloneRoutes(app: Hono, ctx: Ctx, ended: (d: DeviceRow[]) => void
     const now = autoPair(ctx), here = inside(ctx)
     // `gone`: nothing it got by itself works any more.
     const news = notices(ctx).came.map((x) => ({ id: x.id, name: x.name, times: x.times, ...(here.some((d) => d.alone && meet(namesOf(d), x.names)) ? {} : { gone: true }) }))
-    return { on: now !== 'off', ...(now === 'wait' ? { wait: true } : {}), lists: lists(ctx), revoked: revoked(ctx), inside: here.map((d) => [...new Set([idOut(d.id), ...namesOf(d)])]), news }
+    return { on: now !== 'off', ...(now === 'wait' ? { wait: true } : {}), lists: lists(ctx), revoked: revoked(ctx), revokedAt: out(ctx).map((d) => d.revokedAt!), inside: here.map((d) => [...new Set([idOut(d.id), ...namesOf(d)])]), news }
   }
   app.get('/api/devices/pair/tailnet', (c) => c.json(view()))
   app.put('/api/devices/pair/tailnet', async (c) => {
@@ -106,7 +115,9 @@ export function aloneRoutes(app: Hono, ctx: Ctx, ended: (d: DeviceRow[]) => void
     if (!appOwner(p) || p?.kind !== 'owner' || p.via) return c.json({ error: 'Only the home device, in the app, can change this' }, 403)
     const b = body.parse(await c.req.json())
     if (b.lists) {
+      const had = lists(ctx), old = new Set([...had.removed, ...had.refused].map((g) => JSON.stringify(g)))
       store(ctx).put({ id: 'tailnet-away', ...b.lists })
+      dropCode(ctx, [...b.lists.removed, ...b.lists.refused].filter((g) => !old.has(JSON.stringify(g))).flat())
       // One the owner says no to may have come in by itself before the no.
       for (const d of inside(ctx)) if (d.alone && b.lists.refused.some((g) => meet(g, namesOf(d)))) ended(revokeTree(ctx, d.id, 'owner').revoked)
     }

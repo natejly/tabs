@@ -13,6 +13,7 @@ import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { HttpError, uid } from '../../util.js'
+import { needAsked } from './alone.js'
 import { isLinkRow, peerLink, peerNames, peerReach } from './mesh.js'
 import { listServers } from '../boathouse-browser/servers.js'
 
@@ -77,6 +78,7 @@ export function tunnelRoutes(app: Hono, ctx: Ctx): void {
   // ---- client (owner): list a peer's ports, forward one, stop forwarding
   app.get('/api/mesh/remote-ports', async (c) => {
     if (!noScope(c)) return c.json({ error: 'Only the home device can do that' }, 403)
+    needAsked(ctx)
     const peers = await Promise.all(peerNames(ctx).map(async (p) => {
       const no = (error: string) => ({ ...p, ports: [] as RemotePort[], any: false, error })
       const r = await peerReach(ctx, p.id, '/api/mesh/ports')
@@ -88,6 +90,7 @@ export function tunnelRoutes(app: Hono, ctx: Ctx): void {
   })
   app.post('/api/mesh/forward', async (c) => {
     if (!noScope(c)) return c.json({ error: 'Only the home device can do that' }, 403)
+    needAsked(ctx)
     const b = z.object({ peer: z.string().min(1).max(100), port: z.number().int().min(1024).max(65535) }).parse(await c.req.json())
     const link = peerLink(ctx, b.peer)
     if (!link) throw new HttpError(404, 'No such linked server')

@@ -10,7 +10,7 @@ import { encodeJoin } from '@tabs/protocol/joinlink'
 import { describeError, explain } from './errors.js'
 import { enroll, parseTargets, verifyConnected } from './join.js'
 import { machineId } from './machine-id.js'
-import { describeCheck, loadServers, removeServer, saveServer, serveRules, serversFile } from './servers.js'
+import { describeCheck, loadServers, removeServer, saveServer, serveRules, serversFile, type ServerEntry } from './servers.js'
 import { claimDaemonState } from './state.js'
 import { createStatusWriter, readStatus, serverStatus } from './status.js'
 
@@ -72,7 +72,8 @@ test('enroll: redeems as this computer and writes daemon-servers.json (0600); on
     assert.match((res[2] as { hint: string }).hint, /Nothing is listening/)
     const p = s.st.pairs.at(-1)
     assert.deepEqual([p.machineId, p.label, p.platform], [machineId(root), 'sliger', process.platform]) // the same id the daemon says hello with
-    assert.deepEqual(loadServers(root), [{ url: s.url, deviceToken: 'tok-12345678', label: 'Mac' }])
+    const [{ joinedAt, ...kept }] = loadServers(root) as [ServerEntry]
+    assert.deepEqual([kept, Date.now() - joinedAt! < 10_000], [{ url: s.url, deviceToken: 'tok-12345678', label: 'Mac' }, true])
     assert.equal(statSync(serversFile(root)).mode & 0o777, 0o600)
     assert.ok(!readFileSync(join(root, 'machine-id'), 'utf8').includes('tok-'))
   } finally { s.close() }
@@ -82,11 +83,12 @@ test('enroll: already joined with a working token spends no code; a dead token r
   const s = await fakeServer()
   const root = tmp()
   try {
-    saveServer(root, { url: s.url, deviceToken: 'tok-live' })
+    saveServer(root, { url: s.url, deviceToken: 'tok-live', joinedAt: 1 })
     s.st.tokens.add('tok-live')
     const again = await enroll({ dataRoot: root, label: 'x', targets: [{ url: `${s.url}/`, code: '111111' }] })
     assert.deepEqual(again, [{ url: s.url, ok: true, already: true }])
     assert.equal(s.st.pairs.length, 0, 'the code was not redeemed')
+    assert.ok(loadServers(root)[0]!.joinedAt! > 1) // the owner says yes to it again: an earlier Revoke here is over
 
     s.st.tokens.delete('tok-live') // removed on the server
     s.st.codes.set('222222', 200)
@@ -108,7 +110,9 @@ test('enroll: a server that moved proves at the new address that it gave the sto
     s.st.codes.set('555555', 409); stranger.st.codes.set('555555', 409)
     assert.deepEqual(await enroll({ dataRoot: root, label: 'x', targets: [{ url: s.url, code: '555555' }] }), [{ url: s.url, ok: true, already: true, moved: true }])
     assert.equal(s.st.pairs.length, 0)
-    assert.deepEqual(loadServers(root), [{ url: old, deviceToken: 'tok-live', label: 'Box' }, { url: s.url, deviceToken: 'tok-live', label: 'Box' }]) // what runs here is filed under the old address
+    const now = loadServers(root)
+    assert.ok(now.every((e) => e.joinedAt! > 0)) // both: it is one pairing
+    assert.deepEqual(now.map(({ joinedAt: _, ...e }) => e), [{ url: old, deviceToken: 'tok-live', label: 'Box' }, { url: s.url, deviceToken: 'tok-live', label: 'Box' }]) // what runs here is filed under the old address
     const no = await enroll({ dataRoot: root, label: 'x', targets: [{ url: stranger.url, code: '555555' }] })
     assert.deepEqual([no[0]!.ok, stranger.st.meCalls], [false, 0], 'an address that proves nothing is not shown a token')
     assert.match((no[0] as { hint: string }).hint, /no token stored here works at this address/)

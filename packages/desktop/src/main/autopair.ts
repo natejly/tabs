@@ -40,6 +40,8 @@ const MIN = 60_000
 const WAITS = [50_000, 5 * MIN, 15 * MIN, 60 * MIN]
 /** How long the other direction is expected by itself: the other computer looks every minute. */
 const SOON = 3 * MIN
+/** How old an answer about a sign-in may be: for a round, and for the owner, who is looking. */
+const TEND = 10 * MIN, LOOK = 5000
 const OVER = 'That server does not know this computer any more. Press Pair to connect it again.'
 const UNSURE = "Tabs can't tell if this is a computer you said no to, so it waits for you. Press Pair if it is not."
 const meet = (a: readonly string[], b: readonly string[]): boolean => a.some((x) => b.includes(x))
@@ -48,9 +50,9 @@ const signKey = (c: TailnetComputer, b: Backend): string => `${b.id}\n${c.url}\n
 
 export class AutoPair {
   private no = new Map<string, { error: string; times: number; until: number }>()
-  /** What each paired server last said about this computer's sign-in, and when to ask again. */
+  /** What each paired server last said about this computer's sign-in, and when. */
   private sign = new Map<string, DeviceProof>()
-  private due = new Map<string, number>()
+  private asked = new Map<string, number>()
   private seen: readonly TailnetComputer[] = []
   private busy: Promise<void> | null = null
   private more = false
@@ -60,7 +62,7 @@ export class AutoPair {
   async look(): Promise<TailnetComputer[]> {
     const own = await this.d.own()
     let list = await this.computers(own)
-    if ((await Promise.all(list.map((c) => this.tend(c)))).some(Boolean)) list = await this.computers(own)
+    if ((await Promise.all(list.map((c) => this.tend(c, LOOK)))).some(Boolean)) list = await this.computers(own)
     return list.map((c) => this.plan(c, own))
   }
 
@@ -73,12 +75,21 @@ export class AutoPair {
   }
 
   /** The owner just changed what it goes by: earlier answers may be about how it was before. */
-  now(): Promise<void> { this.no.clear(); this.due.clear(); return this.run() }
+  now(): Promise<void> { this.no.clear(); this.asked.clear(); return this.run() }
+
+  /** A server just refused this computer's sign-in: what it said before is old. */
+  recheck(): void { this.asked.clear() }
 
   /** The entry in the list and the id that the computer last seen at this address belongs to, so pairing with it by hand makes no second entry. `apart`: it only shares its id with the one in the list, which keeps its own. */
   known(url: string): { id?: string; machineId?: string; apart?: true } {
     const c = this.seen.find((x) => x.url === url)
     return { ...(c?.backendId ? { id: c.backendId } : {}), ...(c?.machineId ? { machineId: c.machineId } : {}), ...(c?.twin !== undefined ? { apart: true as const } : {}) }
+  }
+
+  /** Another of the owner's computers has an address of this server, also while it is off: one that gives its machine id from elsewhere is not it. */
+  async held(b: Backend, url: string): Promise<boolean> {
+    const its = namesOf({ url: b.url, ...(b.routes ? { routes: b.routes } : {}) })
+    return (await this.computers(await this.d.own())).some((c) => c.url !== url && !called(c).includes(new URL(url).hostname) && meet((c.names ?? []).filter((n) => n !== c.machineId), its))
   }
 
   private away = (own?: Own): string[][] => [...this.d.removed(), ...(own?.revoked ?? [])]
@@ -96,10 +107,11 @@ export class AutoPair {
       const sign = b && this.sign.get(signKey(c, b)), { paired: _p, moved: _m, ...not } = c, over = { ...not, ...(own?.open ? {} : { alone: 'closed' as const }) }
       if (sign === 'revoked') return { ...not, removed: true, ...(here ? { inside: here[0]! } : {}) }
       // Only a sign-in that ran out is replaced by itself: whoever else is at that address cannot say so, and the old one may still work.
-      if (sign === 'expired' && on && b?.grant === 'owner' && !b.noServe) return this.asking(not)
+      if (sign === 'expired' && on && c.auto && b?.grant === 'owner' && !b.noServe) return this.asking(not)
       if (sign === 'expired' || sign === 'stranger' || c.moved) return { ...over, said: OVER }
       const ended = !!own?.revoked.some((g) => meet(g, names)) // the owner took its access here away: it stays out until a code
       if (b?.noServe) return { ...c, ...this.oneWay(here, !!b.ended) }
+      if (!own) return { ...c, alone: 'down' }
       if (here) return { ...c, both: true }
       return on && !ended && c.auto && b && !b.oneWay && this.d.now() - b.pairedAt < SOON ? { ...c, alone: 'soon' } : c
     }
@@ -122,19 +134,22 @@ export class AutoPair {
   }
 
   private async still(c: At): Promise<boolean> {
-    const own = await this.d.own(), names = called(c), taken = [...(c.backendId ? [] : this.d.backends().filter((b) => b.kind === 'remote').map(namesOf)), ...this.away(own)]
+    const own = await this.d.own(), names = called(c), other = (b: Entry) => !!c.machineId && !!b.machineId && b.machineId !== c.machineId // it is not that one, though that one was at its address (tailscale.ts computers)
+    const taken = [...(c.backendId ? [] : this.d.backends().filter((b) => b.kind === 'remote').map((b) => namesOf(other(b) ? { url: b.url } : b))), ...this.away(own)]
     return !!own?.open && own.on && !own.wait && !taken.some((t) => meet(t, names))
   }
 
   /** Looks now and then whether a paired one still takes this computer's sign-in, and adds the address it moved to. True when it did that. */
-  private async tend(c: TailnetComputer): Promise<boolean> {
+  private async tend(c: TailnetComputer, old = TEND): Promise<boolean> {
     const b = this.entry(c)
-    if (!b || !c.url || !c.auto) return false
+    if (!b || !c.url) return false
     const k = signKey(c, b)
-    if ((this.due.get(k) ?? 0) > this.d.now()) return false
+    if (this.d.now() - (this.asked.get(k) ?? -Infinity) < old) return false
     const at = { ...c, url: c.url }, said = await this.d.check(at, b)
     if (said === 'silent') return false
-    this.sign.set(k, said); this.due.set(k, this.d.now() + 10 * MIN)
+    this.asked.set(k, this.d.now())
+    if (said === 'stranger' && !c.auto) this.sign.delete(k) // it may be a Tabs from before the proof
+    else this.sign.set(k, said)
     if (said !== 'proved' || !c.moved) return false
     await this.d.follow(at, b)
     return true

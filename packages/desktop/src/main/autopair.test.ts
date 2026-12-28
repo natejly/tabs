@@ -167,6 +167,22 @@ test('a paired computer at a new address: the list follows once it proved itself
   assert.deepEqual([r.s.checks, r.s.followed], [2, [A]])
 })
 
+test('the owner looks at the page: what a paired one said a while ago is asked again, also where the switch is off; a Tabs from before the proof stays paired', async () => {
+  const r = rig([c(A, { paired: true, backendId: A, auto: undefined, machineId: undefined })])
+  r.s.backends = [listed(A)]; r.s.at = 4 * MIN
+  assert.deepEqual(await row(r), { ...none, paired: true })
+  r.s.proof = 'revoked'
+  assert.equal((await row(r)).paired, true) // asked a moment ago
+  r.s.at += 6000
+  assert.deepEqual(await row(r), { ...none, removed: true })
+  r.s.proof = 'stranger'; r.s.at += 6000
+  assert.deepEqual(await row(r), { ...none, paired: true })
+  r.s.proof = 'expired'; r.auto.recheck()
+  assert.equal((await row(r)).alone, undefined) // it lets nobody in without a code
+  await r.auto.run()
+  assert.deepEqual(r.s.asked, [])
+})
+
 test('paired one way: the other direction is expected for a few minutes, then offered', async () => {
   const r = rig([c(A, { paired: true, backendId: A })])
   r.s.backends = [listed(A)]

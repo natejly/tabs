@@ -8,8 +8,8 @@ import { describeError } from './errors.js'
 import { writePrivateText } from './state.js'
 
 /** A server this computer joined as a computer (`tabs-daemon join`): its address and this computer's own device token there. */
-/** `source: 'desktop'`: handed over by the Tabs app on this computer (its stored device token); the app owns and prunes these entries. `also`: the server's other addresses the app knows; the token goes to one of them only once it proved itself. `was`: addresses taken off it, never connected to; what runs here for it may be filed under one. `id`: the app's own entry for it. */
-export interface ServerEntry { url: string; deviceToken: string; label?: string; source?: 'desktop'; id?: string; also?: string[]; was?: string[] }
+/** `source: 'desktop'`: handed over by the Tabs app on this computer (its stored device token); the app owns and prunes these entries. `also`: the server's other addresses the app knows; the token goes to one of them only once it proved itself. `was`: addresses taken off it, never connected to; what runs here for it may be filed under one. `id`: the app's own entry for it. `joinedAt`: when the owner joined it in the terminal. */
+export interface ServerEntry { url: string; deviceToken: string; label?: string; source?: 'desktop'; id?: string; also?: string[]; was?: string[]; joinedAt?: number }
 
 export const serversFile = (root: string): string => join(root, 'daemon-servers.json')
 /** Same server regardless of a trailing slash or host case. */
@@ -35,7 +35,7 @@ export function loadServers(root: string): ServerEntry[] {
     seen.add(`${urlKey(e.url)}\n${e.deviceToken}`)
     const urls = (v: unknown): string[] => (Array.isArray(v) ? v.filter((u): u is string => typeof u === 'string' && isPairableUrl(u) && urlKey(u) !== urlKey(e.url)).map((u) => u.replace(/\/+$/, '')) : [])
     const also = urls(e.also), was = urls(e.was)
-    return [{ url: e.url.replace(/\/+$/, ''), deviceToken: e.deviceToken, ...(typeof e.label === 'string' && e.label ? { label: e.label } : {}), ...(e.source === 'desktop' ? { source: 'desktop' as const } : {}), ...(typeof e.id === 'string' && e.id ? { id: e.id } : {}), ...(also.length ? { also } : {}), ...(was.length ? { was } : {}) }]
+    return [{ url: e.url.replace(/\/+$/, ''), deviceToken: e.deviceToken, ...(typeof e.label === 'string' && e.label ? { label: e.label } : {}), ...(e.source === 'desktop' ? { source: 'desktop' as const } : {}), ...(typeof e.id === 'string' && e.id ? { id: e.id } : {}), ...(also.length ? { also } : {}), ...(was.length ? { was } : {}), ...(typeof e.joinedAt === 'number' ? { joinedAt: e.joinedAt } : {}) }]
   })
 }
 
@@ -61,17 +61,34 @@ export function removeServer(root: string, url: string): ServerEntry | undefined
   return all[0]
 }
 
+/** The owner joined with this pairing again, at whichever address: what was ended here before that is over (ended.ts). */
+export function joinedNow(root: string, token: string): void {
+  writePrivateText(serversFile(root), JSON.stringify(readList(root).map((x) => (isEntry(x) && x.deviceToken === token ? { ...x, joinedAt: Date.now() } : x)), null, 2))
+}
+
+/** Takes these pairings out, at every address they are at. */
+export function dropServers(root: string, tokens: ReadonlySet<string>): void {
+  writePrivateText(serversFile(root), JSON.stringify(readList(root).filter((x) => !isEntry(x) || !tokens.has(x.deviceToken)), null, 2))
+}
+
 /** When the app last put a settings.json aside that it could not read (<file>.corrupt-<ts>, desktop jsonFile.ts) and started a new list; 0: never. */
 export function listLostAt(root: string): number {
   try { return Math.max(0, ...readdirSync(root).map((n) => Number(/^settings\.json\.corrupt-(\d+)$/.exec(n)?.[1] ?? 0))) } catch { return 0 }
 }
 
-interface AppEntry { id?: unknown; kind?: unknown; url?: unknown; token?: unknown; routes?: unknown; was?: unknown; noServe?: unknown }
+interface AppEntry { id?: unknown; kind?: unknown; url?: unknown; token?: unknown; routes?: unknown; was?: unknown; noServe?: unknown; letIn?: unknown; machineId?: unknown }
 /** The app's list of servers (settings.json). Undefined: it has none yet. Throws when it cannot be read. */
 function appList(root: string): { list?: AppEntry[]; old?: unknown } {
   let s: { backends?: unknown; remoteServer?: { url?: unknown } | null } | null = {}
   try { s = JSON.parse(readFileSync(join(root, 'settings.json'), 'utf8')) as typeof s } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e }
   return Array.isArray(s?.backends) ? { list: (s.backends as (AppEntry | null)[]).filter((b): b is AppEntry => !!b && b.kind !== 'local') } : { old: s?.remoteServer?.url }
+}
+
+/** What the app's list says about the server with this id: when the owner last said by hand that it may run things here (0: did not), and which computer it is on. */
+export function appSays(root: string, id: string | undefined): { letIn: number; machineId?: string } {
+  let b: AppEntry | undefined
+  try { b = id ? appList(root).list?.find((x) => x.id === id) : undefined } catch { /* not readable: nothing said */ }
+  return { letIn: typeof b?.letIn === 'number' ? b.letIn : 0, ...(typeof b?.machineId === 'string' && b.machineId ? { machineId: b.machineId } : {}) }
 }
 
 /** The app's own entry for a pairing (by its token) or for what is filed under an id: that id, and the token's fingerprint. A server listed twice goes by the first. Undefined: not in its list. */

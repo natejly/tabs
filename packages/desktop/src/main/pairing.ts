@@ -1,8 +1,10 @@
+import { existsSync } from 'node:fs'
 import { hostname, networkInterfaces } from 'node:os'
+import { join } from 'node:path'
 import { BrowserWindow, dialog } from 'electron'
 import type { Backend, JoinResult, PairBack, PairBackOffer, PairGrant, TailnetComputer } from '@tabs/protocol'
 import { machineId, syncDaemonServers } from './daemon'
-import { addBackend, addRemovedComputer, dropRevoked, getBackendState, getRemovedComputers, keepOutLists, letServe, renameBackend, setBackendMachine, setBackendOneWay, setBackendRoutes } from './local-settings'
+import { addBackend, addRemovedComputer, dropRevoked, getBackendState, getEndLater, getRemovedComputers, keepOutLists, letServe, renameBackend, setBackendMachine, setBackendOneWay, setBackendRoutes, setEndLater } from './local-settings'
 import { mintJoinBundle, parseJoin, phoneThatPaired, type PhoneWatch } from './join'
 import { checkedToken, localToken, serverUrl } from './server'
 import { dropDeadJoin, dropJoin, heldPairing, joinedInTerminal, reusablePairing } from './handoff'
@@ -83,12 +85,12 @@ async function anew(url: string, token: string): Promise<string> {
   if (!r.ok || !j?.deviceToken) throw new Error(j?.error ?? `Pairing failed (${r.status})`)
   return j.deviceToken
 }
-/** Which entry a new sign-in at `url` is for. A server keeps one sign-in per computer: one that is listed with this id and still takes its own is another server, so it keeps its entry (`apart`). */
+/** Which entry a new sign-in at `url` is for. A server keeps one sign-in per computer: one that is listed with this id and still takes its own is another server, so it keeps its entry (`apart`); so does one that is off, on a computer that is still there. */
 async function entryAt(url: string, id?: string): Promise<{ id?: string; machineId?: string; apart?: true }> {
   const at = auto.known(url), machineId = id ?? at.machineId
   if (at.id || at.apart || !machineId) return { ...at, ...(machineId ? { machineId } : {}) }
   const b = getBackendState().backends.find((x) => x.kind === 'remote' && x.machineId === machineId)
-  return { machineId, ...(b && !namesOf(b).includes(new URL(url).hostname) && (await deviceProof(b.url, b.token)) === 'proved' ? { apart: true as const } : {}) }
+  return { machineId, ...(b && !namesOf(b).includes(new URL(url).hostname) && ((await deviceProof(b.url, b.token)) === 'proved' || (await auto.held(b, url))) ? { apart: true as const } : {}) }
 }
 
 /** Saves a sign-in before anything uses it (a server gives it once). The daemon then serves that server too, no relaunch. */
@@ -160,6 +162,7 @@ export async function letItUseThis(backendId: string): Promise<PairBack> {
   setBackendOneWay(backendId, same || r.back === 'asked') // its owner is asked there first when that computer removed or refused this one
   void own() // it is in, or not yet: the owner's yes has done its work once it is (backends.ts letIn)
   if (same) return 'same'
+  if (r.back === 'ended') auto.recheck()
   if (b.name === new URL(b.url).host) { const n = await nameOf(b.url, b.token); if (n !== b.name) renameBackend(backendId, n) }
   return r.back
 }
@@ -201,18 +204,28 @@ const apartOf = (b: Backend): Backend => (sharesId(b, getBackendState().backends
 async function inStep(now: Own): Promise<boolean> {
   const lost = dropRevoked(now) ?? [], list = getBackendState().backends
   for (const token of lost) try { dropJoin(dataRoot(), token) } catch { /* the list of the terminal is not readable: left as it is */ }
-  const maybe = list.filter((b) => b.ended && !endedHere(b, list, now)), full = maybe.length ? await fullControl(serving).catch(() => []) : []
+  const maybe = list.filter((b) => b.ended && endedHere(b, list, now) === undefined), full = maybe.length ? await fullControl(serving).catch(() => []) : []
   const back = maybe.filter((b) => signInsOf(apartOf(b), now.inside).some((id) => full.includes(id)))
   for (const b of back) letServe(b.id)
   if (!lost.length && !back.length) return false
   void syncDaemonServers().catch(() => {})
   return true
 }
+/** The computers taken off the list while this computer's own server did not answer: their access ends now, unless the owner paired one again since. */
+async function endLate(now: Own): Promise<boolean> {
+  const late = getEndLater()
+  if (!late.length) return false
+  const list = new Set(getBackendState().backends.filter((b) => b.kind === 'remote').flatMap(namesOf)), due = late.filter((b) => !namesOf(b).some((n) => list.has(n)))
+  const left = await Promise.all(due.map(async (b) => (await Promise.all(signInsOf(b, now.inside).map((id) => endAccess(serving, id).then(() => true, () => false)))).every(Boolean) ? [] : [b])) // tried again at the next look
+  setEndLater(left.flat())
+  return true
+}
 let saying: Promise<unknown> = Promise.resolve()
 /** This computer's own server, told on the way which computers to keep out, and what it says is taken over (inStep). One at a time: an earlier call must not put back what a later one just changed. */
 function own(): Promise<Own | undefined> {
   const r = saying.then(async () => {
-    const now = await ownPairing(serving, keepOutLists)
+    let now = await ownPairing(serving, keepOutLists)
+    if (now && (await endLate(now))) now = await ownPairing(serving, keepOutLists)
     return now && (await inStep(now)) ? ownPairing(serving, keepOutLists) : now // a computer that lost it is among those to keep out now
   })
   saying = r.catch(() => undefined)
@@ -261,9 +274,9 @@ async function identify(): Promise<void> {
   }))
 }
 async function check(c: At, b: Backend) {
-  const said = await deviceProof(c.url, b.token)
+  const said = await deviceProof(c.url, b.token, fetch, 3000, c.auto === true) // each Tabs that pairs by itself says where it was asked
   if (said === 'stranger' && !c.moved && b.url !== c.url && (await deviceProof(b.url, b.token)) === 'proved') return 'proved' // that computer has two servers, and the list has the other one
-  if (said === 'proved') { const id = await machineOf(c.url, b.token, fetch); if (id) setBackendMachine(b.id, id) } // the call also tells that server where this computer is now
+  if (said === 'proved' && c.auto) { const id = await machineOf(c.url, b.token, fetch); if (id) setBackendMachine(b.id, id) } // the call also tells that server where this computer is now
   return said
 }
 /** That server is at `c.url` too: first when its old address does not answer as it any more. */
@@ -300,7 +313,11 @@ async function insideAs(b: Backend): Promise<string[] | undefined> {
   return id ? signInsWith(id, inside) : []
 }
 const remote = (id: string) => getBackendState().backends.find((b) => b.id === id && b.kind === 'remote')
-export const canUseThis = async (id: string): Promise<boolean> => { const b = remote(id); return !!b && !!(await insideAs(b))?.length }
+/** `unknown`: this computer's own server does not answer, and one ran here before, so that computer may be in. */
+export const canUseThis = async (id: string): Promise<boolean | 'unknown'> => {
+  const b = remote(id), its = b ? await insideAs(b) : []
+  return its ? its.length > 0 : existsSync(join(dataRoot(), 'server.json')) && 'unknown'
+}
 /** Ends these sign-ins here, as Revoke does, and answers the names of those that still work. */
 async function endSignIns(ids: readonly string[]): Promise<string[]> {
   const no = (await Promise.all(ids.map((id) => endAccess(serving, id).then(() => '', () => id)))).filter(Boolean)
@@ -316,17 +333,19 @@ export async function endAccessOf(id: string): Promise<{ ok: boolean; error?: st
 /** Takes a server off the list. This computer's server hears it at once, since that computer may be asking it now; then its access here ends (`end`) with what its server runs here, and that server forgets this computer. */
 export async function removeServer(id: string, end: boolean): Promise<{ ok: boolean; error?: string }> {
   const b = remote(id), active = getBackendState().activeId === id, its = b && end ? await insideAs(b) : []
+  if (b && !its) { const { machineId = await machineOf(b.url, b.token, fetch) } = b; setEndLater([...getEndLater(), apartOf({ ...b, ...(machineId ? { machineId } : {}) })]) }
   let left: string[] | undefined // unknown until the server here said it
   const r = await removeBackendAndSwitch(id, async () => {
     if (b && end) try { dropJoin(dataRoot(), b.token) } catch { /* the list of the terminal is not readable: left as it is */ }
-    await own()
+    const now = await own()
     if (its) left = await endSignIns(its)
+    else if (now && !getEndLater().length) left = [] // it answers again, and has ended it
     const gone = b ? leave(b) : undefined
     if (active) await gone // the app restarts after this
     void autoPairNow()
   })
   if (!r.ok || !end || left?.length === 0) return r
-  return { ok: false, error: left ? t('It is off the list, but it can still use this computer. Press Revoke under Paired devices next to: {names}.', { names: left.join(', ') }) : t('It is off the list, but it can still use this computer. Press Revoke next to it under Paired devices.') }
+  return { ok: false, error: left ? t('It is off the list, but it can still use this computer. Press Revoke under Paired devices next to: {names}.', { names: left.join(', ') }) : t("It is off the list. This computer's own server is not running, so its access here, if it has any, ends when that server starts again.") }
 }
 /** So a code from it pairs again at once. Not while something else here has the same sign-in; an older server, or one that is off, keeps this computer until it is revoked there. */
 async function leave(b: Backend): Promise<void> {

@@ -30,15 +30,16 @@ export async function smallJson(r: Pick<Response, 'body'>, max = 16_384, ms = 50
 /**
  * Is `url` the server this device token was issued by? The server answers HMAC(sha256(token), nonce) at /device-proof, asked with only a 12-character prefix of that hash and a fresh nonce, so nothing sent can be turned into the answer
  * and a stranger on a saved LAN address (cafe Wi-Fi, a hotel) cannot give it. An older server has no such route: unproven, so never chosen.
+ * `bound`: it must also say that it was asked at this very address, so a computer that passes the question on to the real server gets nothing. For a server known to say so (it pairs own computers by itself).
  */
-export async function deviceProof(url: string, token: string, fetchFn: typeof fetch = fetch, timeoutMs = 3000): Promise<DeviceProof> {
+export async function deviceProof(url: string, token: string, fetchFn: typeof fetch = fetch, timeoutMs = 3000, bound = false): Promise<DeviceProof> {
   const key = createHash('sha256').update(token).digest('hex'), nonce = randomBytes(16).toString('hex')
   try {
     const r = await fetchFn(`${bare(url)}/device-proof?k=${key.slice(0, 12)}&nonce=${nonce}`, { signal: AbortSignal.timeout(timeoutMs), redirect: 'error' })
     if (r.status >= 500) return 'silent'
-    const j = (await smallJson(r, 4096, timeoutMs)) as { proof?: unknown; revoked?: unknown; expired?: unknown } | null
+    const j = (await smallJson(r, 4096, timeoutMs)) as { proof?: unknown; at?: unknown; revoked?: unknown; expired?: unknown } | null
     const said = (got: unknown, text: string): boolean => sameHex(got, createHmac('sha256', key).update(text).digest('hex'))
-    return r.ok && said(j?.proof, nonce) ? 'proved' : said(j?.revoked, `revoked:${nonce}`) ? 'revoked' : said(j?.expired, `expired:${nonce}`) ? 'expired' : 'stranger'
+    return r.ok && said(j?.proof, nonce) && (!bound || said(j?.at, `at:${new URL(url).hostname}:${nonce}`)) ? 'proved' : said(j?.revoked, `revoked:${nonce}`) ? 'revoked' : said(j?.expired, `expired:${nonce}`) ? 'expired' : 'stranger'
   } catch { return 'silent' }
 }
 export const verifyDevice = async (url: string, token: string, fetchFn: typeof fetch = fetch, timeoutMs = 3000): Promise<boolean> => (await deviceProof(url, token, fetchFn, timeoutMs)) === 'proved'

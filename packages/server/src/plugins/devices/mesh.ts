@@ -14,7 +14,7 @@ import { CtxWeakMap } from '../../rawctx.js'
 import { age, askProof } from '../../linkproof.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, uid } from '../../util.js'
-import { keptOut, unasked } from './alone.js'
+import { keptOut, needAsked } from './alone.js'
 import { machineIdIn } from './rules.js'
 // Cycle with index.ts on purpose: both sides use each other only inside functions, never at load.
 import { deviceIdOf, ended, grantOf, revokeTree, rows, serveOrigin, sha, TOKEN_TTL_MS, type DeviceRow } from './index.js'
@@ -298,8 +298,7 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
     if (!row || row.revokedAt) throw new HttpError(400, 'Pair this client first')
     if (row.meshOrigin) throw new HttpError(409, 'This token came from another server. Join through the server this client paired with.')
     if (!APP_PLATFORMS.includes(row.platform)) return c.json({ error: 'Only the Tabs app can do that' }, 403)
-    // This server's word opens the others, and their owners said yes to this server, not to whatever comes in here with no code.
-    if (unasked(ctx, row)) throw new HttpError(409, 'This one got into this server without a code, so it gets no sign-in for the linked servers here. Pair it with each linked server, or remove it here and pair it again with a code.')
+    needAsked(ctx, row.id)
     const self = await selfServer(ctx)
     const servers = await Promise.all(peers(ctx).list().map(async (rec): Promise<MeshJoinResult> => {
       const r = await peerCall(ctx, rec, 'POST', '/api/mesh/issue', { originDeviceId: row.id, label: row.label, platform: row.platform, ...(grantOf(row) === 'owner' ? { grant: 'owner' } : {}) }, 5000)
@@ -329,8 +328,8 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
     if (!a?.rec) return c.json(FORBID, 403)
     const b = issueBody.parse(await c.req.json())
     if (ended(ctx, a.via)) return c.json(FORBID, 403)
-    const out = keptOut(ctx, [b.originDeviceId])
-    if (out === 'removed' || out === 'refused') return c.json({ error: 'The owner of this server said no to that computer. To use this server from it, pair it here with a code.' }, 409)
+    const out = keptOut(ctx, [b.originDeviceId]), shut = rows(ctx).list().some((r) => r.shut && r.meshOrigin!.server === a.rec!.id && r.meshOrigin!.deviceId === b.originDeviceId) // the notice of that may not have reached the caller yet
+    if (shut || out === 'removed' || out === 'refused') return c.json({ error: 'The owner of this server said no to that computer. To use this server from it, pair it here with a code.' }, 409)
     const now = Date.now(), token = crypto.randomBytes(32).toString('hex')
     const live = rows(ctx).list().find((r) => !r.revokedAt && r.meshOrigin?.server === a.rec!.id && r.meshOrigin.deviceId === b.originDeviceId)
     const deviceId = live?.id ?? uid() // a re-join rotates the token on the existing row; the old one dies with it

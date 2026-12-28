@@ -22,11 +22,11 @@ after(async () => {
   for (const r of roots) { await createSupervisorHost(r, createSpawnRegistry(r, { bootId: 'end' })).sweep(() => false); rmSync(r, { recursive: true, force: true }) } // a supervisor left behind would wait two days for a daemon
 })
 
-/** `uses`: the data root this server proves it uses, with its command token; `token`: the device token it gave out, `strict`: the only one it takes, `proves: false`: a server from before /device-proof; `port`: listen there. */
-async function server(o: { uses?: string; cli?: string; token?: string; strict?: boolean; proves?: boolean; port?: number } = {}) {
-  const got: string[] = [], hellos: { auth: string; liveSpawns: string[] }[] = [], frames: { type: string; requestId: string; event?: string; pid?: number }[] = [], watchers: ServerResponse[] = []
-  /** `queue`: frames for whoever presents `auth`; `takes`: the credential accepted on /uc (unset: any); `revoked`: this computer was removed there. */
-  const st: { queue: { auth: string; frame: { requestId: string } }[]; takes?: string; revoked?: boolean } = { queue: [] }
+/** `uses`: the data root this server proves it uses, with its command token; `token`: the device token it gave out, `strict`: the only one it takes, `proves: false`: a server from before /device-proof; `port`: listen there; `machine`: the computer it says it is on. */
+async function server(o: { uses?: string; cli?: string; token?: string; strict?: boolean; proves?: boolean; port?: number; machine?: string } = {}) {
+  const got: string[] = [], hellos: { auth: string; liveSpawns: string[]; app?: true }[] = [], frames: { type: string; requestId: string; event?: string; pid?: number }[] = [], watchers: ServerResponse[] = []
+  /** `queue`: frames for whoever presents `auth`; `takes`: the credential accepted on /uc (unset: any); `revoked`: this computer was removed there; `access`: whose access was ended here, for the owner (plugins/devices/alone.ts). */
+  const st: { queue: { auth: string; frame: { requestId: string } }[]; takes?: string; revoked?: boolean; access?: { revoked: string[][]; revokedAt: number[]; inside: string[][] } } = { queue: [] }
   const s = createServer(async (q, a) => {
     const u = new URL(q.url!, 'http://x'), auth = (q.headers.authorization ?? '-').replace(/^Bearer /, '')
     got.push(`${q.method} ${u.pathname} ${q.headers.authorization ?? '-'}`)
@@ -40,8 +40,10 @@ async function server(o: { uses?: string; cli?: string; token?: string; strict?:
       return st.revoked ? json({ error: 'Unknown', revoked: createHmac('sha256', key).update(`revoked:${nonce}`).digest('hex') }, 404) : json({ proof: createHmac('sha256', key).update(nonce).digest('hex') })
     }
     if (u.pathname === '/api/uc/credential') return st.revoked || (o.strict && auth !== o.token) ? json({}, 401) : json({ credential: 'minted' })
+    if (u.pathname === '/api/devices/me' && o.machine && auth === o.token) return json({ server: o.machine })
+    if (u.pathname === '/api/devices/pair/tailnet' && st.access && auth === OWNER) return json(st.access)
     if (u.pathname.startsWith('/uc/') && (st.revoked || (st.takes !== undefined && auth !== st.takes))) return json({}, 401)
-    if (u.pathname === '/uc/hello') hellos.push({ auth, liveSpawns: (JSON.parse(text) as { liveSpawns?: string[] }).liveSpawns ?? [] })
+    if (u.pathname === '/uc/hello') { const h = JSON.parse(text) as { liveSpawns?: string[]; capabilities?: { app?: true } }; hellos.push({ auth, liveSpawns: h.liveSpawns ?? [], ...(h.capabilities?.app && { app: true }) }) }
     if (u.pathname === '/uc/submit') frames.push(...(JSON.parse(text) as { frames: typeof frames }).frames)
     if (u.pathname === '/uc/watch') { a.writeHead(200, { 'content-type': 'text/event-stream' }); watchers.push(a); return void a.write('event: connected\ndata: {}\n\n') }
     if (u.pathname === '/uc/poll') { const mine = st.queue.filter((x) => x.auth === auth); st.queue = st.queue.filter((x) => x.auth !== auth); return json({ requests: mine.map((x) => ({ id: `q-${x.frame.requestId}`, frame: x.frame, enqueuedAtMs: 0 })) }) }
@@ -445,4 +447,53 @@ test('with nothing left to serve, what the owner said no to while no daemon ran 
   await until(() => cli.exitCode !== null)
   assert.ok(!alive(its) && alive(stays))
   assert.deepEqual((JSON.parse(readFileSync(join(other, 'daemon-servers.json'), 'utf8')) as { url: string }[]).map((e) => e.url), [away.url])
+})
+
+test('a computer whose access was ended here: its server runs nothing here any more, with no app open; one the owner let in since stays', { skip: !supervisionAvailable() }, async () => {
+  const at = Date.now(), ends = { revoked: [['ma', 'far.ts.net'], ['mb'], ['mc'], ['md'], ['l1', 'localhost'], ['mf']], revokedAt: [at, at, at, at, at, at], inside: [] }
+  const [byHand, handedOver, again, joinedAgain, linked] = await Promise.all(['ma', 'mb', 'mc', 'md', 'me'].map((machine) => server({ token: `t-${machine}`, machine })))
+  const root = dataRoot(), own = await server({ uses: root }), b = remote('mb', handedOver!.url), c = remote('mc', again!.url, { letIn: at + 1 })
+  list(root, [b, c])
+  file(root, [{ url: byHand!.url, deviceToken: 't-ma', joinedAt: at - 1 }, handed(b), handed(c), { url: joinedAgain!.url, deviceToken: 't-md', joinedAt: at + 1 }, { url: linked!.url, deviceToken: 't-me' }])
+  const off = { ...remote('off', 'http://100.99.2.51:4000'), machineId: 'mf' } // that server is off; a session of it still runs here from before
+  list(root, [b, c, off])
+  file(root, [...JSON.parse(readFileSync(join(root, 'daemon-servers.json'), 'utf8')) as unknown[], handed(off)])
+  const orphan = await leftBehind(root, 'o1', off.url, 'off')
+  const { p, log } = daemon(root, own.port), all = [byHand!, handedOver!, again!, joinedAgain!, linked!]
+  await until(() => all.every((s) => s.hellos.length > 0))
+  for (const [i, s] of all.entries()) s.send('minted', spawnFrame(`e${i}`))
+  await until(() => all.every((s, i) => pidOf(s, `e${i}`) > 0))
+  assert.ok(alive(orphan))
+  own.st.access = ends // Revoke, on this computer's own server
+  const runs = () => all.map((s, i) => alive(pidOf(s, `e${i}`)))
+  await until(() => !runs()[0] && !runs()[1] && !alive(orphan))
+  await later(1500)
+  assert.deepEqual(runs(), [false, false, true, true, true]) // the last one ended a link for coding sessions, which says nothing about the server
+  assert.deepEqual((JSON.parse(readFileSync(join(root, 'daemon-servers.json'), 'utf8')) as { url: string }[]).map((e) => e.url), [again!.url, joinedAgain!.url, linked!.url])
+  assert.match(log(), /its access to this computer's server was ended/)
+  p.kill('SIGTERM')
+})
+
+test('under the app: one joined only in the terminal whose access was ended here is dropped too; the app sees to its own', async () => {
+  const at = Date.now(), byHand = await server({ token: 't-ma', machine: 'ma' }), its = await server({ token: 't-mb', machine: 'mb' }), root = dataRoot(), own = await server({ uses: root }), b = remote('mb', its.url)
+  list(root, [b])
+  file(root, [{ url: byHand.url, deviceToken: 't-ma' }, handed(b)])
+  own.st.access = { revoked: [['ma'], ['mb']], revokedAt: [at, at], inside: [] }
+  const { p } = daemon(root, own.port, ['--supervised'])
+  hand(p, [])
+  await until(() => !readFileSync(join(root, 'daemon-servers.json'), 'utf8').includes(byHand.url))
+  assert.ok(readFileSync(join(root, 'daemon-servers.json'), 'utf8').includes(its.url))
+  p.kill('SIGTERM')
+})
+
+test('the background service says that the app is open here while it is, so "Local" is this computer', async () => {
+  const said = async (beat?: { pid: number; at: number }) => {
+    const root = dataRoot(), own = await server({ uses: root })
+    if (beat) writeFileSync(join(root, 'local-exec-supervisor.json'), JSON.stringify(beat))
+    const { p } = daemon(root, own.port)
+    await until(() => own.hellos.length > 0)
+    p.kill('SIGTERM')
+    return own.hellos[0]!.app
+  }
+  assert.deepEqual(await Promise.all([said({ pid: process.pid, at: Date.now() }), said({ pid: process.pid, at: Date.now() - 100_000 }), said()]), [true, undefined, undefined])
 })

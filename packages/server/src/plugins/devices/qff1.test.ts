@@ -143,7 +143,10 @@ test('sec-5-03: /device-proof answers only for a live device token, and only wit
     const ask = (k: string, n = nonce) => fetch(`${r.base}/device-proof?k=${k}&nonce=${n}`)
     const good = await ask(key.slice(0, 12))
     assert.equal(good.status, 200)
-    assert.equal(((await good.json()) as { proof: string }).proof, createHmac('sha256', key).update(nonce).digest('hex'))
+    const said = (await good.json()) as { proof: string; at: string }
+    assert.equal(said.proof, createHmac('sha256', key).update(nonce).digest('hex'))
+    assert.equal(said.at, createHmac('sha256', key).update(`at:127.0.0.1:${nonce}`).digest('hex')) // the address the connection came in at, whatever the request says
+    assert.equal(((await (await fetch(`${r.base}/device-proof?k=${key.slice(0, 12)}&nonce=${nonce}`, { headers: { 'x-forwarded-host': '100.64.0.9' } })).json()) as { at: string }).at, said.at)
     assert.equal((await ask('0'.repeat(12))).status, 404)
     assert.equal((await ask('zz')).status, 400)
     assert.equal((await ask(key.slice(0, 12), 'nothex')).status, 400)

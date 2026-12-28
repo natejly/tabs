@@ -235,3 +235,88 @@ test('a computer that is removed while its request is still coming gets no machi
     }
   } finally { r.cleanup() }
 })
+
+test('no computer can take the id of the `tabs` command, or what Tailscale calls another one', async () => {
+  const r = rig()
+  try {
+    for (const id of ['cli', '100.64.0.10', 'studio.t1.ts.net', 'nCabcCNTRL', 'fd7a:115c:a1e0::9']) {
+      r.who.caller = { ...BOX, names: ['nB', `100.64.8.${id.length}`] } // tries are counted per address
+      assert.equal((await r.alone(id)).status, 400, id)
+      assert.equal((await r.redeem(await r.code({ grant: 'owner' }), id)).status, 400, id)
+    }
+    assert.deepEqual(r.live(), [])
+  } finally { r.cleanup() }
+})
+
+test('after Revoke, a computer that comes over IPv6, as `tailscale serve` can pass on, is still that computer', async () => {
+  const r = rig(), v6 = 'fd7a:115c:a1e0::9', link = { grant: 'owner', scope: 'code' }
+  const serve = async (body: object) => r.app.request('/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', host: 'mac.t1.ts.net', 'x-forwarded-for': v6, 'tailscale-user-login': 'me@x' }, body: JSON.stringify({ label: 'x', platform: 'linux', ...body }) }, { incoming: { socket: { remoteAddress: '127.0.0.1' } } })
+  try {
+    r.who.caller = { ...BOX, names: [...BOX.names, v6] }
+    assert.equal((await serve({ code: await r.code({ grant: 'owner' }), machineId: 'm1' })).status, 200)
+    assert.deepEqual(rows(r.ctx).get('m1')!.names, [v6])
+    assert.equal(await r.revoke('m1'), 200)
+    assert.deepEqual(await r.said('m2'), [409, 'removed'])
+    assert.equal((await serve({ code: await r.code(link) })).status, 403)
+    // One it knows by its IPv4 address learns the other kind beside it.
+    r.who.caller = STUDIO
+    const t = await r.withCode({ grant: 'owner' }, 'm3')
+    await r.app.request('/api/devices/me', { headers: { authorization: `Bearer ${t}`, host: 'mac.t1.ts.net', 'x-forwarded-for': 'fd7a:115c:a1e0::10', 'tailscale-user-login': 'me@x' } }, { incoming: { socket: { remoteAddress: '127.0.0.1' } } })
+    assert.deepEqual(rows(r.ctx).get('m3')!.names, ['100.64.0.10', 'fd7a:115c:a1e0::10'])
+  } finally { r.cleanup() }
+})
+
+test('a copy of a revoked computer\'s data that pairs with a code does not undo that Revoke; the computer itself does', async () => {
+  const r = rig()
+  try {
+    await r.enter('m1')
+    assert.equal(await r.revoke('m1'), 200)
+    r.who.caller = STUDIO
+    const copy = await r.withCode({ grant: 'owner' }, 'm1')
+    r.who.caller = BOX
+    assert.deepEqual(await r.said('zz'), [409, 'removed'])
+    r.who.caller = STUDIO
+    await r.leave(copy)
+    r.who.caller = BOX
+    assert.deepEqual(await r.said('m1'), [409, 'removed'])
+    r.who.caller = { ...BOX, names: ['nB', '100.64.0.19', 'box.t1.ts.net'] } // the same computer at a new address, by a code from the owner
+    await r.leave(await r.withCode({ grant: 'owner' }, 'm1'))
+    assert.equal(await r.said('m1'), 'in')
+  } finally { r.cleanup() }
+})
+
+test('a code the app handed to a computer by itself ends when the owner says no to that computer; one a person was shown does not', async () => {
+  const r = rig(), full = { grant: 'owner' }, to = ['m1', '100.64.0.9'], lists = (more: object) => ({ lists: { removed: [], refused: [], unsure: false, ...more } })
+  try {
+    const works = async (c: string) => (await r.redeem(c, 'm1')).status
+    const other = await r.enter('m-other') // another sign-in of that computer
+    const revoked = await r.code({ ...full, to })
+    assert.equal(await r.revoke('m-other'), 200)
+    assert.equal(await works(revoked), 400)
+    assert.equal(await r.status('/api/devices/me', other), 401)
+    for (const more of [{ removed: [['m1', 'box.t1.ts.net']] }, { refused: [['100.64.0.9']] }]) {
+      const c = await r.code({ ...full, to })
+      await r.put(lists(more))
+      assert.equal(await works(c), 400, JSON.stringify(more))
+      const now = await r.code({ ...full, to }) // made after that: the owner pressed "Pair both ways"
+      await r.put(lists(more))
+      r.who.caller = { ...BOX, names: ['nB', '100.64.0.9'] }
+      assert.equal(await works(now), 200)
+      assert.equal(await r.revoke('m1'), 200)
+      await r.put(lists({}))
+    }
+    const shown = await r.code(full)
+    await r.put(lists({ removed: [['m1', '100.64.0.9']] }))
+    assert.equal(await works(shown), 200)
+  } finally { r.cleanup() }
+})
+
+test('the app and the daemon hear when each access was ended', async () => {
+  const r = rig(), from = Date.now()
+  try {
+    await r.enter('m1')
+    await r.revoke('m1')
+    const v = (await r.view()) as unknown as { revoked: string[][]; revokedAt: number[] }
+    assert.deepEqual([v.revoked.length, v.revokedAt.length, v.revokedAt[0]! >= from], [1, 1, true])
+  } finally { r.cleanup() }
+})

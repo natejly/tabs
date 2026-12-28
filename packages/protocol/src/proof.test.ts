@@ -21,6 +21,13 @@ test('a server says with a proof that this device was removed there; anything el
   assert.equal(await deviceProof('https://a', 'tok', asFetch(() => Response.json({ error: 'Unknown' }, { status: 404 }))), 'stranger')
 })
 
+test('bound: only a server that says it was asked at that very address, so nobody can pass its answer on', async () => {
+  const real = (askedAt?: string) => asFetch((u) => { const n = u.searchParams.get('nonce')!; return Response.json({ proof: hmac(sha('t'), n), ...(askedAt ? { at: hmac(sha('t'), `at:${askedAt}:${n}`) } : {}) }) })
+  const ask = (f: typeof fetch, bound: boolean) => deviceProof('http://100.64.0.2:4000', 't', f, 3000, bound)
+  assert.deepEqual([await ask(real('100.64.0.2'), true), await ask(real('100.64.0.3'), true), await ask(real(), true)], ['proved', 'stranger', 'stranger'])
+  assert.deepEqual([await ask(real('100.64.0.3'), false), await ask(real(), false)], ['proved', 'proved']) // behind a proxy, and a Tabs from before it
+})
+
 test('provenAddress: with no proof the token goes only to the address it was given at', async () => {
   const A = 'https://a', B = 'https://b', none = asFetch(() => Response.json({}, { status: 404 }))
   const at = (host: string) => asFetch((u) => (u.hostname === host ? Response.json({ proof: hmac(sha('t'), u.searchParams.get('nonce')!) }) : Response.json({}, { status: 404 })))

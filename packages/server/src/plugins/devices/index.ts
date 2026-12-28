@@ -18,7 +18,7 @@ import { closeForwards, tunnelRoutes, tunnelUpgrades } from './ports.js'
 import { dropLinkedPeers, meshRoutes, notifyRevoked, selfAddresses, startMesh, phoneAddress } from './mesh.js'
 import { idIn, idOut, machineIdIn, phoneClick, pingReason } from './rules.js'
 import { callerAt } from './tailnetid.js'
-import { callerIp, isJson, nonceRoute, plainTailnet, vouched, vouchRoute } from './vouch.js'
+import { callerIp, isJson, localIp, nonceRoute, plainTailnet, vouched, vouchRoute } from './vouch.js'
 import { CtxWeakMap, rawCtx } from '../../rawctx.js'
 
 export interface DeviceRow { id: string; label: string; platform: Platform; tokenHash: string; createdAt: number; lastSeenAt: number; pairedVia?: string; revokedAt?: number
@@ -38,6 +38,8 @@ export interface DeviceRow { id: string; label: string; platform: Platform; toke
   meshOrigin?: { server: string; deviceId: string }
   /** Origin rows only: the linked servers this device joined, so revoking it tells them. */
   meshIssued?: string[]
+  /** One with a `meshOrigin` that the owner revoked here: that server's word does not bring it back. */
+  shut?: true
   /** Paired without a code and its token not used yet: that computer may never have got it (it quit, or the answer was lost), so it may ask again. */
   unused?: true
   /** Paired by itself, with no code. */
@@ -154,7 +156,8 @@ const completeBody = z.object({ code: z.string().min(1).max(64), label: z.string
 /** Test seam: who a tailnet caller is (tailnetid.ts asks tailscaled), and whether the Tabs there asked (vouch.ts asks it). */
 export const tailnetSeam = { callerAt, vouched }
 /** The Tailscale address a request comes from, itself or through `tailscale serve` here. */
-const placeOf = (c: Context): string[] => { const ip = clientKey(c).replace(/^::ffff:/i, ''); return isTailnetIpv4(ip) ? [ip] : [] }
+const placeOf = (c: Context): string[] => { const ip = clientKey(c).replace(/^::ffff:/i, ''); return isTailnetIpv4(ip) || TAILNET6.test(ip) ? [ip] : [] }
+const TAILNET6 = /^fd7a:115c:a1e0:/i
 /** This server's own computer. */
 export const homeId = (ctx: Ctx): string | undefined => ctx.bridge.listMachines().find((m) => m.home)?.machineId
 const asked = new CtxWeakMap<Map<string, { own: Promise<boolean>; until: number }>>()
@@ -209,13 +212,13 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
   app.get('/device-proof', (c) => {
     const k = c.req.query('k') ?? '', nonce = c.req.query('nonce') ?? ''
     if (!/^[0-9a-f]{12}$/.test(k) || !/^[0-9a-f]{16,64}$/.test(nonce)) return c.json({ error: 'Bad request' }, 400)
-    const now = Date.now()
+    const now = Date.now(), said = (key: string, text: string) => crypto.createHmac('sha256', key).update(text).digest('hex')
     for (const d of rows(ctx).list()) {
       if (d.revokedAt || now > expiryOf(d)) continue
-      for (const h of [d.tokenHash, ...(d.prevTokenHash && (d.prevValidUntil ?? 0) > now ? [d.prevTokenHash] : [])]) if (h.startsWith(k)) return c.json({ proof: crypto.createHmac('sha256', h).update(nonce).digest('hex') })
+      for (const h of [d.tokenHash, ...(d.prevTokenHash && (d.prevValidUntil ?? 0) > now ? [d.prevTokenHash] : [])]) if (h.startsWith(k)) return c.json({ proof: said(h, nonce), at: said(h, `at:${localIp(c)}:${nonce}`) }) // `at`: the address this was asked at, so another computer cannot pass the answer on as its own
     }
     // Its owner removed it here: said with the same kind of proof, so that computer ends what it runs for this server instead of waiting for it to come back. One that was away too long hears that too, so it can ask for a new token without giving up one that still works.
-    const why = (word: string, l: DeviceRow[]) => { const h = l.flatMap((d) => [d.tokenHash, d.prevTokenHash ?? '']).find((x) => x.startsWith(k)); return h && { [word]: crypto.createHmac('sha256', h).update(`${word}:${nonce}`).digest('hex') } }
+    const why = (word: string, l: DeviceRow[]) => { const h = l.flatMap((d) => [d.tokenHash, d.prevTokenHash ?? '']).find((x) => x.startsWith(k)); return h && { [word]: said(h, `${word}:${nonce}`) } }
     const all = rows(ctx).list()
     return c.json({ error: 'Unknown', ...(why('revoked', all.filter((d) => d.revokedAt)) ?? why('expired', all.filter((d) => !d.revokedAt && now > expiryOf(d)))) }, 404)
   })
@@ -238,9 +241,11 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
       ctx.audit.log('device_pair_replayed', undefined, { deviceId: replay.deviceId }) // never the token or code
       return c.json(replay)
     }
-    const names = placeOf(c), isLinkCode = () => { const m = p.minted(); return !!m && isLink(m) }
+    const names = placeOf(c)
+    // The sign-in under this machine id was revoked, and it was that of a computer at another address: this one may be a copy of its data folder.
+    const old = b.machineId ? rows(ctx).get(b.machineId) : undefined, other = (l: string[]) => !!old?.revokedAt && !old.left && !!l.length && !!old.names?.length && !old.names.some((n) => l.includes(n))
     // Asked before the code is checked: nothing may come between that and spending it.
-    const who = names[0] && isLinkCode() && rows(ctx).list().some((d) => d.revokedAt) ? await tailnetSeam.callerAt(names[0]) : undefined
+    const who = names[0] && rows(ctx).list().some((d) => d.revokedAt) ? await tailnetSeam.callerAt(names[0]) : undefined, its = [...names, ...(typeof who === 'object' ? who.names : [])]
     // Code first (without spending it) so a caller with no valid code learns nothing about paired ids; then the paired check, so a refused re-pair keeps the code. An expired or revoked row is replaceable.
     const done = p.check(b.code, ip)
     if (done === 'expired') return c.json({ error: 'That code expired. Get a new code on the computer that runs the server.', reason: 'expired' }, 400)
@@ -253,10 +258,11 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     if (b.platform === 'ios' && !minted.phone) return c.json({ error: 'That code cannot pair a phone. Show a pairing code in Settings > Serving, on the computer that runs the server.' }, 403)
     if (tooWide(minted.scope)) return c.json(HERE, 403) // the code stays unspent
     // The computer here that runs things for that server makes such a code when it asks, so this is no yes of the owner.
-    if (isLink(minted) && shutOut(ctx, [...(b.machineId ? [b.machineId] : []), ...names, ...(typeof who === 'object' ? who.names : [])])) return c.json({ error: 'The owner of this server ended the access of this computer. To pair again, use a code with full control from there.', reason: 'removed' }, 403)
+    if (isLink(minted) && shutOut(ctx, [...(b.machineId ? [b.machineId] : []), ...its])) return c.json({ error: 'The owner of this server ended the access of this computer. To pair again, use a code with full control from there.', reason: 'removed' }, 403)
     p.complete(b.code, ip)
+    if (other(its)) rows(ctx).put({ ...old!, id: uid(), meshIssued: undefined }) // that no was for the other computer, and stays
     const out = enroll(ctx, b, minted, names, login)
-    if (b.platform !== 'ios' && minted.grant === 'owner' && !minted.scope) letBack(ctx, out.deviceId, names) // a code for less does not open the way to full control
+    if (b.platform !== 'ios' && minted.grant === 'owner' && !minted.scope) letBack(ctx, out.deviceId, its) // a code for less does not open the way to full control
     p.remember(b.code, { label: b.label, platform: b.platform, machineId: b.machineId, ip }, out) // a lost response can be retried with the same request
     return c.json(out)
   })
@@ -303,13 +309,15 @@ function commandsView(ctx: Ctx, m: Machine): DeviceCommands {
   return { setting: r.setting, level: r.level, ...(r.follows ? { follows: { id: r.follows.machineId, name: r.follows.label } } : {}), ...(r.capped ? { capped: true } : {}) }
 }
 
+/** Ends the open code if one of these made it, or the app handed it to one of them by itself: it would outlive the no. */
+export const dropCode = (ctx: Ctx, names: readonly string[]): void => pairing(ctx).drop(names)
 /** Ends one sign-in, with what it left waiting here: its open streams, a code nobody used yet, an offer. Returns its row as it was. */
 export function cut(ctx: Ctx, id: string, more: Partial<DeviceRow> = {}): DeviceRow | undefined {
   const row = rows(ctx).get(id)
   if (row) rows(ctx).put({ ...row, revokedAt: Date.now(), left: undefined, ...more })
   ctx.bridge.revokeCredential(id)
   closeSessions(ctx, id)
-  pairing(ctx).drop(id)
+  dropCode(ctx, [id])
   dropOffer(ctx, id)
   return row
 }
@@ -353,7 +361,7 @@ function routes(app: Hono, ctx: Ctx): void {
     const id = deviceIdOf(p)
     if (!id) return c.json({ kind: 'owner' })
     const d = rows(ctx).get(id), at = placeOf(c)
-    if (d && d.platform !== 'ios' && at.length && !d.names?.includes(at[0]!)) rows(ctx).put({ ...d, names: [...(d.names ?? []).filter((n) => !isTailnetIpv4(n)), ...at] }) // paired before names were kept, or its address changed
+    if (d && d.platform !== 'ios' && at.length && !d.names?.includes(at[0]!)) rows(ctx).put({ ...d, names: [...(d.names ?? []).filter((n) => !(TAILNET6.test(at[0]!) ? TAILNET6.test(n) : isTailnetIpv4(n))), ...at] }) // paired before names were kept, or its address changed
     // Computers only; a phone's shape is unchanged. `online`: whether its daemon is connected now, so `tabs-daemon join` can confirm the pairing from the server's side. `server`: which computer this is, so the app knows it at another address.
     return c.json({ deviceId: id, label: d?.label ?? '', expiresAt: d ? expiryOf(d) : 0, ...(d && d.platform !== 'ios' ? { online: ctx.bridge.isOnline(id), server: homeId(ctx) } : {}), ...(p?.kind === 'owner' ? { grant: 'owner' } : {}) })
   })
@@ -434,6 +442,9 @@ function routes(app: Hono, ctx: Ctx): void {
     let reset = false
     for (const x of [id, ...(d ? alsoAlone(ctx, d) : [])]) {
       const r = revokeTree(ctx, x, deviceIdOf(p) ?? 'owner', machineOnly)
+      const row = rows(ctx).get(x)
+      if (row?.meshOrigin) rows(ctx).put({ ...row, shut: true })
+      dropCode(ctx, row?.names ?? [])
       notifyRevoked(ctx, r.revoked) // a mesh-issued or origin row is revoked on every linked server too
       reset ||= r.reset
     }
@@ -487,7 +498,7 @@ function routes(app: Hono, ctx: Ctx): void {
     return c.json({ topic, ntfyUrl: `ntfy://ntfy.sh/${topic}` })
   })
   app.post('/api/devices/pair/start', async (c) => {
-    const { url, grant, secrets, label, scope, phone } = z.object({ phone: z.boolean().optional(), url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false), scope: z.enum(['code', 'mesh', 'chat', 'files', 'settings', 'runner']).optional(), label: z.string().trim().min(1).max(200).optional() }).parse(await c.req.json())
+    const { url, grant, secrets, label, scope, phone, to } = z.object({ to: z.array(z.string().max(300)).max(20).optional(), phone: z.boolean().optional(), url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false), scope: z.enum(['code', 'mesh', 'chat', 'files', 'settings', 'runner']).optional(), label: z.string().trim().min(1).max(200).optional() }).parse(await c.req.json())
     // A secrets code is the real owner's alone. An owner-grant device (`via`) may mint a device or owner code; the device that redeems it is its child and goes when it goes.
     const p = c.get('principal' as never) as Principal | undefined
     if (secrets && isViaDevice(p)) return c.json({ error: 'Only the home device can mint a secrets code' }, 403)
@@ -502,7 +513,7 @@ function routes(app: Hono, ctx: Ctx): void {
     rememberServe(ctx, url)
     const at = phone ? await phoneAddress(ctx, url) : url, by = p?.kind === 'owner' ? p.via : undefined
     if (ended(ctx, by)) return c.json({ error: 'unauthorized' }, 401)
-    const out = pr.start(at, grant, secrets, label, by, scope, { phone }, needsApproval)
+    const out = pr.start(at, grant, secrets, label, by, scope, { phone, to }, needsApproval)
     ctx.audit.log('pair_code_minted', undefined, { grant, ...(scope ? { scope } : {}), canUseSaved: secrets, expiresAt: out.expiresAt, ...(needsApproval ? { awaitingApproval: true } : {}) }) // never the code; not named `secrets`, which the audit scrubber redacts; an owner-grant minter is stamped as viaDevice
     const wait = pr.awaiting()
     if (wait) ctx.hub.publish('pairrequest', wait)

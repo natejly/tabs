@@ -10,18 +10,19 @@ import { resolveLoginPath } from '@tabs/protocol/loginpath'
 import { deviceProof, ownServerProof, provenAddress, removedError } from '@tabs/protocol/proof'
 import { createAudit } from './audit.js'
 import { looksLikeDaemon } from './control.js'
+import { endedServers } from './ended.js'
 import { scrubProcessEnv } from './env.js'
 import { machineId as readMachineId } from './machine-id.js'
 import { makeLinkOffer, ownServer, ownServerUrls } from './linkoffer.js'
 import { createMesh, specsFrom, type ServerSpec } from './mesh.js'
 import { effectivePermission } from './permission.js'
-import { LOCAL, appEntry, checkDevice, listLostAt, loadServers, mayRunOn, mintCredential, sameServer, serveRules, serverKey, serversFile, serversFileError, tokenKey, type ServerEntry } from './servers.js'
+import { LOCAL, appEntry, checkDevice, dropServers, listLostAt, loadServers, mayRunOn, mintCredential, sameServer, serveRules, serverKey, serversFile, serversFileError, tokenKey, type ServerEntry } from './servers.js'
 import { createStatusWriter } from './status.js'
 import { dataRoot, loadSettings } from './settings.js'
 import { createGuard, createSpawnRegistry, reapOrphans } from './spawnreg.js'
 import { createSupervisorHost, sweepRefused } from './supervisor.js'
 import { startWatchdog } from './watchdog.js'
-import { STATE_CHECK_MS, claimDaemonState, exitReason, pidAlive, readDaemonState, readSupervisor, standaloneOwner } from './state.js'
+import { STATE_CHECK_MS, appOpen, claimDaemonState, exitReason, pidAlive, readDaemonState, readSupervisor, standaloneOwner } from './state.js'
 
 /** Fresh per process: the server fails what the previous process held when this changes. */
 const bootId = randomUUID()
@@ -198,7 +199,7 @@ async function main() {
     return {
       label: hostname(), localRoot: s.localRoot, supervised, localToolPermission: effectivePermission(s), // its own level, not what a server asked: other computers may match it
       ...(s.localToolPermissionCeiling ? { localToolPermissionCeiling: s.localToolPermissionCeiling } : {}),
-      capabilities: { shell: true, read: true, ls: true, upload: true, download: true, spawn: true, ...(supervised && process.env.TABS_HOST_APP ? { app: true as const } : {}), ...(process.platform === 'darwin' ? { chrome: true as const, imsg: true as const, desktop: true as const } : {}) },
+      capabilities: { shell: true, read: true, ls: true, upload: true, download: true, spawn: true, ...((supervised && process.env.TABS_HOST_APP) || appOpen(root) ? { app: true as const } : {}), ...(process.platform === 'darwin' ? { chrome: true as const, imsg: true as const, desktop: true as const } : {}) },
       platform: process.platform as Platform, bootId, caps: [CHUNKED_TRANSFER],
       ...(reapedSpawns.length ? { reapedSpawns } : {}),
     }
@@ -255,6 +256,23 @@ async function main() {
     void mesh.close()
     setTimeout(() => process.exit(code), 300).unref()
   }
+  let asking = false
+  /** One the owner took the access from runs nothing here either (ended.ts). The app's own servers are its care while it runs this. */
+  const dropEnded = async () => {
+    if (envCredential || asking || serversFileError(root)) return
+    asking = true
+    try {
+      const gone = (await endedServers(root, ownUrls())).filter((e) => standalone || e.source !== 'desktop')
+      if (!gone.length) return
+      for (const e of gone) log(`[${e.url}] its access to this computer's server was ended, so it runs nothing here any more`)
+      dropServers(root, new Set(gone.map((e) => e.deviceToken)))
+      const was = refused
+      refused = new Set([...was, ...gone.flatMap((e) => (e.id ? [e.id] : []))]) // the app's list still has it as allowed, and its sessions go by that
+      reload()
+      refused = was
+    } catch { /* this computer's own server is not running: asked again */ } finally { asking = false }
+  }
+  void dropEnded()
   let lastTick = Date.now()
   let net = netSignature()
   setInterval(() => {
@@ -268,6 +286,7 @@ async function main() {
       startedAt: me.startedAt, inflight: mesh.inflight, now, lastTick,
     })
     lastTick = now
+    void dropEnded()
     if (why === 'superseded' && supervised && readDaemonState(root)?.standalone) quit('superseded by the standalone daemon (one daemon per computer); the desktop app will hand its servers over', YIELD_EXIT)
     else if (why) quit(why)
   }, STATE_CHECK_MS).unref()

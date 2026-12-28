@@ -45,6 +45,12 @@ export function claimDaemonState(root = dataRoot(), pid = process.pid, now = Dat
 
 export const pidAlive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' } }
 
+/** Tabs is open on this computer. The app writes its heartbeat also while a standalone daemon serves the computer. */
+export function appOpen(root = dataRoot(), now = Date.now()): boolean {
+  const s = readSupervisor(root)
+  return !!s && now - s.at < SUPERVISOR_STALE_MS && pidAlive(s.pid)
+}
+
 /**
  * One daemon per computer, decided the same way every time: a live standalone (headless service) daemon always wins.
  * A supervised (desktop) daemon that finds one at start must not claim; it returns that daemon's state so the caller yields.

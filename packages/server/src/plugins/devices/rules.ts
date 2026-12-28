@@ -1,11 +1,14 @@
-import type { Entry } from '@tabs/protocol'
+import { CLI_VIA, type Entry } from '@tabs/protocol'
+import { isTailnetName } from '@tabs/protocol/access'
 import { z } from 'zod'
 
 /** What stands in an address where a device id does (/api/devices/me): as an id it could not be reached there. A test holds it against the routes. */
 const WORDS = new Set(['me', 'pair', 'phone'])
 const reachable = (id: string): boolean => !WORDS.has(id) && !/^\.*$|^~/.test(id) // dots alone are taken out of an address before it is sent
-/** An id a caller gives for a computer. It becomes a device id, so it has to be one that Revoke can name. */
-export const machineIdIn = z.string().refine((id) => /^[A-Za-z0-9._:-]{1,200}$/.test(id) && reachable(id), 'That is not a usable computer id')
+/** Another's: the `tabs` command signs in under its own word, and a Tailscale name stands for the computer that has it. */
+const taken = (id: string): boolean => id === CLI_VIA || isTailnetName(id)
+/** An id a caller gives for a computer. It becomes a device id, so it has to be one that Revoke can name, and that is nobody else's. */
+export const machineIdIn = z.string().refine((id) => /^[A-Za-z0-9._:-]{1,200}$/.test(id) && reachable(id) && !taken(id), 'That is not a usable computer id')
 /** A device id as lists show it and addresses carry it: itself, unless it was stored before ids were checked and no address can carry it. */
 export const idOut = (id: string): string => (reachable(id) ? id : `~${Buffer.from(id).toString('base64url')}`)
 export const idIn = (s: string): string => (s.startsWith('~') ? Buffer.from(s.slice(1), 'base64url').toString() : s)

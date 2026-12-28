@@ -38,6 +38,7 @@ export const backText = (name: string, back: PairBack | undefined): string => ({
   old: `It works one way: update Tabs on ${name}, then press Pair both ways.`,
   limited: `${name} gave this computer limited access, so it works one way. Pair with an "Add a computer" code from there for both.`,
   same: `It works one way: ${name} has the same id as another computer that uses this one, so it cannot use it too.`,
+  ended: t("{name} does not take this computer's sign-in any more. To pair again, use a code from it.", { name }),
   failed: 'The other direction did not work. Press Pair both ways to try again.',
 } satisfies Record<PairBack, string>)[back ?? 'failed']
 
@@ -74,6 +75,7 @@ export function computerText(c: TailnetComputer, back: boolean, said?: string): 
     : c.inside && c.backendId ? t('That computer removed this one, but it can still use this computer: run Bots and commands here.')
     : c.inside ? t('Not in your list, but it can still use this computer: run Bots and commands here.')
     : !c.online ? t('Offline')
+    : c.paired && c.alone === 'down' ? t("Paired: this computer can use it. This computer's own server is not running, so Tabs can't check if it can use this one too.")
     : c.both ? t('Paired. Each can run Bots and coding sessions on the other.')
     : c.paired && c.alone === 'soon' ? t('Paired. The other direction follows by itself.')
     : c.paired ? (back ? t('Paired one way: this computer can use it. Let it open this computer\'s server too?') : t('Already paired'))

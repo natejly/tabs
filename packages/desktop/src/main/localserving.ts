@@ -55,7 +55,7 @@ export async function keepAddress(d: ServingDeps): Promise<void> {
 }
 
 /** This computer's own server, as pairing by itself goes by it. Computers are groups of names (backends.ts namesOf). `wait`: the owner was not told yet that it pairs by itself. */
-export interface Own { open: boolean; on: boolean; wait?: boolean; /** Removed from this server. */ revoked: string[][]; /** They can use this server; the device id is first. */ inside: string[][]; news: News[] }
+export interface Own { open: boolean; on: boolean; wait?: boolean; /** Removed from this server, and when. */ revoked: string[][]; revokedAt?: number[]; /** They can use this server; the device id is first. */ inside: string[][]; news: News[] }
 /** A computer that came in by itself, not told yet, by Tailscale's name for it. `times`: how often since the last notice. `gone`: its access has ended already. */
 export interface News { id: string; name: string; times?: number; gone?: boolean }
 type Said = Partial<Omit<Own, 'open'>> & { lists?: KeepOut }
@@ -68,7 +68,7 @@ export async function ownPairing(d: ServingDeps, lists: (there: KeepOut) => Keep
     let p = await call<Said>(d, 'GET', PAIRING)
     const now = lists(p.lists ?? { removed: [], refused: [], unsure: false })
     if (JSON.stringify(p.lists) !== JSON.stringify(now)) p = await call<Said>(d, 'PUT', PAIRING, { lists: now })
-    return { open: port(d) === '4000' && !!bind.tailnetIp && bind.hosts.includes(bind.tailnetIp), on: p.on === true, ...(p.wait ? { wait: true } : {}), revoked: p.revoked ?? [], inside: p.inside ?? [], news: p.news ?? [] }
+    return { open: port(d) === '4000' && !!bind.tailnetIp && bind.hosts.includes(bind.tailnetIp), on: p.on === true, ...(p.wait ? { wait: true } : {}), revoked: p.revoked ?? [], ...(p.revokedAt ? { revokedAt: p.revokedAt } : {}), inside: p.inside ?? [], news: p.news ?? [] }
   } catch { return undefined }
 }
 /** The owner was told that own computers pair by themselves (`told`), which ones came in (`seen`: ids of news), or that the one with these names and this one can use each other (`paired`). */
@@ -84,12 +84,12 @@ export async function setAutoPair(d: ServingDeps, on: boolean): Promise<LocalSer
   return servingStatus(d)
 }
 
-/** A one-time owner-grant code (never secrets) for another computer's daemon, with the command to run there. Refuses unless the server is reachable on the tailnet. */
-export async function mintComputerCode(d: ServingDeps): Promise<ComputerCode> {
+/** A one-time owner-grant code (never secrets) for another computer's daemon, with the command to run there. Refuses unless the server is reachable on the tailnet. `to`: the names of the computer the app hands it to by itself; the code goes when that one's access does. */
+export async function mintComputerCode(d: ServingDeps, to?: string[]): Promise<ComputerCode> {
   const s = await servingStatus(d)
   if (s.state !== 'on' || !s.address) throw new Error('Turn on "Let other computers use this server" first.')
   // No label: the computer names itself (its host name, or join --label), not "Computer" for every one.
-  const c = await call<PairStartResponse>(d, 'POST', '/api/devices/pair/start', { url: s.address, grant: 'owner', secrets: false })
+  const c = await call<PairStartResponse>(d, 'POST', '/api/devices/pair/start', { url: s.address, grant: 'owner', secrets: false, ...(to?.length ? { to } : {}) })
   return { address: s.address, code: c.code, expiresAt: c.expiresAt, command: `tabs-daemon join ${s.address} ${c.code}`, link: encodeJoin([{ name: hostname().replace(/\.local$/, ''), url: s.address, code: c.code }]) }
 }
 

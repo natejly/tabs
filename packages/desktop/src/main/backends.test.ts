@@ -195,22 +195,24 @@ test('one whose access was ended here runs nothing here either; a link for part 
   assert.deepEqual(after([{ ...x, noServe: true }], [['m-x']]), []) // the owner's own no stays that
   const twin = { ...y, machineId: 'm-x' }
   assert.deepEqual(after([x, twin], [['m-x', '100.64.0.6']]), [['x', true, true], ['y', undefined, undefined]]) // a copied data folder: the address tells which
-  assert.equal(endedHere(x, [x, y], { revoked: [['m-x']], inside: [] }), true)
+  assert.equal(endedHere(x, [x, y], { revoked: [['m-x']], revokedAt: [7], inside: [] }), 7)
 })
 
 test('a yes by hand holds while the server here still has the old Revoke, and no longer than that', () => {
   const x = remote({ id: 'x', url: 'http://100.64.0.6:4000', machineId: 'm-x', noServe: true, ended: true }), out = { revoked: [['m-x']], inside: [] as string[][] }
-  const [yes] = upsertRemote([x], { url: x.url, token: x.token, name: 'x', noServe: false }).backends
-  assert.deepEqual([yes!.noServe, yes!.ended, yes!.letIn], [undefined, undefined, true])
+  const [yes] = upsertRemote([x], { url: x.url, token: x.token, name: 'x', noServe: false }, 100).backends
+  assert.deepEqual([yes!.noServe, yes!.ended, yes!.letIn], [undefined, undefined, 100])
   assert.equal(afterRevoked([yes!], out), null)
+  assert.equal(afterRevoked([yes!], { ...out, revokedAt: [99] }), null)
+  assert.deepEqual(afterRevoked([yes!], { ...out, revokedAt: [101] })!.map((b) => [b.noServe, b.ended, b.letIn]), [[true, true, undefined]]) // a Revoke since that yes, also when nobody saw that computer in between
   const [now] = afterRevoked([yes!], { revoked: [], inside: [['m-x']] })!
   assert.equal(now!.letIn, undefined)
   assert.equal(afterRevoked([now!], out)![0]!.noServe, true)
   const [same] = upsertRemote([x], { url: x.url, token: 'T2', name: 'x' }).backends, [no] = upsertRemote([yes!], { url: x.url, token: 'T2', name: 'x', noServe: true }).backends
   assert.deepEqual([same!.noServe, same!.ended], [true, true]) // nobody asked the owner
   assert.deepEqual([no!.noServe, no!.ended, no!.letIn], [true, undefined, undefined])
-  const kept = readBackends({ backends: [L, { ...x, oneWay: true }, { ...remote({ id: 'zz' }), letIn: true }] as never }, L).backends
-  assert.deepEqual(kept.slice(1).map((b) => [b.ended, b.oneWay, b.letIn]), [[true, true, undefined], [undefined, undefined, true]])
+  const kept = readBackends({ backends: [L, { ...x, oneWay: true }, { ...remote({ id: 'zz' }), letIn: 100 }] as never }, L).backends
+  assert.deepEqual(kept.slice(1).map((b) => [b.ended, b.oneWay, b.letIn]), [[true, true, undefined], [undefined, undefined, 100]])
 })
 
 test('the sign-ins of one computer: by its id, its addresses, and all that Tailscale names alike; a claimed id is no address', () => {
