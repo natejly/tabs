@@ -280,23 +280,21 @@ for (const by of ['the owner', 'Tabs'] as const) for (const then of ['', 'NO_REP
   assert.deepEqual([get(x)!.status, openCards(x)], ['resolved', []])
 })
 
-const reactionsOf = (x: X, id: string): string[] => { const b = x.ctx.tx.get(id)!.body; return b.kind === 'user_message' ? (b.reactions ?? []).map((r) => `${r.by} ${r.emoji}`) : [] }
-for (const by of ['the owner', 'Tabs'] as const) t(`${by} runs a failed "thanks" again and the Bot only reacts to it: that is the reply, so the card is done, and no word is written`, async (x) => {
+// A run again does not know which of the messages it goes on from is meant, so the Bot's reaction is refused there and words are asked for.
+for (const by of ['the owner', 'Tabs'] as const) for (const noted of [false, true]) t(`${by} runs a failed "thanks" again (${noted ? 'it failed behind the reaction' : 'the Bot reacts to it now'}): it is answered in words, and the card is done`, async (x) => {
   on(x, by === 'Tabs')
-  await failTurn(x, overloaded(), 'm1', 'thanks')
+  const react = [toolUse('r1', 'react', { emoji: '👍' })]
+  script(x, noted ? [react, { drops: '' }] : [{ drops: '' }])
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm1', text: 'thanks' })
+  await waitFor(() => !!get(x))
+  await idle(x.ctx, x.main)
   await tick(x.ctx, x.clock.t)
-  script(x, [[toolUse('r1', 'react', { emoji: '👍' })], [text('One round too many.')]])
+  script(x, [...(noted ? [] : [react]), [text('NO_REPLY')], [text('Any time.')]])
   await rerun(x, by)
-  assert.deepEqual([get(x)!.status, openCards(x), reactionsOf(x, 'm1')], ['resolved', [], ['bot 👍']])
-  assert.ok(!x.ctx.tx.page(x.main, undefined, 500).some((e) => e.body.kind === 'assistant_text' && e.body.text.trim()))
-})
-t('a reaction to an older message beside the answer, then nothing: silence is right after it (`quietAfter`), so the message counts as answered', async (x) => {
-  await failTurn(x, overloaded(), 'm1', 'what is next?')
-  await tick(x.ctx, x.clock.t)
-  x.ctx.tx.add(x.main, x.sid, { kind: 'user_message', text: 'cool', initiator: 'user' }, undefined, 'older')
-  script(x, [[text('The build is next.'), toolUse('r1', 'react', { emoji: '👍', message_id: 'older' })], []])
-  await rerun(x, 'the owner')
-  assert.deepEqual([get(x)!.status, openCards(x), reactionsOf(x, 'older')], ['resolved', [], ['bot 👍']])
+  const bodies = x.ctx.tx.page(x.main, undefined, 500).map((e) => e.body)
+  assert.deepEqual([get(x)!.status, openCards(x)], ['resolved', []])
+  assert.deepEqual(bodies.flatMap((b) => (b.kind === 'assistant_text' && b.text.trim() ? [b.text] : [])), ['Any time.'])
+  assert.ok(!bodies.some((b) => b.kind === 'user_message' && b.reactions?.length))
 })
 
 // ---- a server that is stopping ----

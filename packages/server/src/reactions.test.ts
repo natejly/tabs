@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isBareAck } from './ack.js'
-import type { Block } from './claude.js'
+import type { Block, Msg } from './claude.js'
+import { kvSet } from './db.js'
+import { loadMemo } from './feel.js'
 import { createApp } from './http.js'
 import { setVoiceLive } from './plugins/voice/thread.js'
-import { FakeBox, FakeClaude, holdFirstCall, makeCtx, text, toolUse, waitFor } from './testutil.js'
+import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 const mk = (script: ConstructorParameters<typeof FakeClaude>[0] = []) => {
@@ -83,17 +84,17 @@ test('reaction turns: 👍 runs a hidden turn (no card), ❤️ only notices, to
   } finally { s.cleanup() }
 })
 
-test('react tool: a bot reaction lands on the answered message, and it is the whole turn', async () => {
-  const s = mk([[toolUse('r1', 'react', { emoji: '👍' })], [text('One round too many.')]])
+test('react tool: a bot reaction lands on the answered message and the turn posts no filler', async () => {
+  const s = mk([[toolUse('r1', 'react', { emoji: '👍' })], [text('')]])
   try {
     await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm1', text: 'thanks!' })
     await s.ctx.loop.idle(s.main.id)
     assert.deepEqual(s.reactions('m1')!.map((r) => [r.emoji, r.by]), [['👍', 'bot']])
-    assert.equal(s.claude.calls.length, 1)
+    assert.ok(!s.ctx.tx.page(s.main.id).some((e) => e.body.kind === 'assistant_text' && e.body.text === 'On it, checking now.'))
     // a message of another chat or kind is refused
     const other = s.ctx.tx.add(s.main.id, s.main.currentSessionId, { kind: 'assistant_text', text: 'x', streaming: false }).entryId
     const react = s.ctx.plugins.get('core')!.tools.find((t) => t.name === 'react')!
-    const c = { ctx: s.ctx, t: { agent: s.main, tAgentId: s.main.id, tSessionId: s.main.currentSessionId, mSessionId: s.main.currentSessionId }, turn: { messageId: 'm1' } } as never
+    const c = { ctx: s.ctx, t: { agent: s.main, tAgentId: s.main.id, tSessionId: s.main.currentSessionId, mSessionId: s.main.currentSessionId }, turn: { messageId: 'm1', soFar: 'nothing' } } as never
     await assert.rejects(react.run({ emoji: '👍', message_id: other }, c), /No such owner message/)
     await assert.rejects(react.run({ emoji: '🍕' }, c), /emoji/)
   } finally { s.cleanup() }
@@ -128,7 +129,8 @@ test('reply_to tool: the rest of the turn replies to the chosen message', async 
 
 test('react tool: an emoji-only text beside the reaction leaves no bubble; real text stays', async () => {
   const shown = (s: ReturnType<typeof mk>) => s.ctx.tx.page(s.main.id).filter((e) => e.body.kind === 'assistant_text' && e.body.text.trim()).map((e) => (e.body as { text: string }).text)
-  const a = mk([[text('👍'), toolUse('r1', 'react', { emoji: '👍' })]])
+  // "👍" before the call (same message) and "👍" after it (next round)
+  const a = mk([[text('👍'), toolUse('r1', 'react', { emoji: '👍' })], [text('👍')]])
   try {
     await a.ctx.loop.sendPrompt({ agentId: a.main.id, messageId: 'm1', text: 'sounds good thanks' })
     await a.ctx.loop.idle(a.main.id)
@@ -143,20 +145,20 @@ test('react tool: an emoji-only text beside the reaction leaves no bubble; real 
   } finally { b.cleanup() }
 })
 
-test('hardening: react then a failing second round leaves one reaction and no reply; a later turn\'s own emoji reply is not swallowed', async () => {
+test('hardening: react then a failing second round leaves neither a reaction nor a reply; a later turn\'s own emoji reply is not swallowed', async () => {
   const shown = (s: ReturnType<typeof mk>) => s.ctx.tx.page(s.main.id).filter((e) => e.body.kind === 'assistant_text' && e.body.text.trim()).map((e) => (e.body as { text: string }).text)
   const boom = (): Block[] => { throw new Error('provider fell over') }
-  const s = mk([[toolUse('r1', 'react', { emoji: '👍' }), toolUse('n1', 'memory_note', {})], boom, [text('🎉')]]) // the failed note gives the turn a second round
+  const s = mk([[toolUse('r1', 'react', { emoji: '👍' })], boom, [text('🎉')]])
   try {
     await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm1', text: 'thanks!' })
     await s.ctx.loop.idle(s.main.id)
-    assert.deepEqual(s.reactions('m1')!.map((r) => [r.emoji, r.by]), [['👍', 'bot']])
+    assert.equal(s.reactions('m1'), undefined)
     assert.deepEqual(shown(s), [])
     // m2 has no bot reaction: its emoji-only answer is the answer
     await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm2', text: 'big news: we shipped' })
     await s.ctx.loop.idle(s.main.id)
     assert.deepEqual(shown(s), ['🎉'])
-    assert.equal(s.reactions('m1')!.length, 1)
+    assert.equal(s.reactions('m2'), undefined)
   } finally { s.cleanup() }
 })
 
@@ -181,7 +183,10 @@ test('hardening: a chosen model whose provider is gone ends the turn with a read
 // ---- a reaction or words, never both ----
 
 const THUMB = (id = 'r1', extra: Record<string, unknown> = {}) => toolUse(id, 'react', { emoji: '👍', ...extra })
-const EXTRA = 'also I just gave your "thanks" a 👍, nothing else ran or changed. I\'m free whenever you want to pick something up.'
+const SILENT = () => [text('NO_REPLY')]
+const NOTED = /^Noted\. The reaction shows once your turn ends with NO_REPLY\./
+const OWED = /^Not added: words are owed here\./
+const WORDS = /^Not added: your words are the reply\./
 const acme = {
   id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: ['acme_find', 'acme_send', 'acme_slow'], outbound: [], defaultEnabled: false,
   tools: [
@@ -190,7 +195,8 @@ const acme = {
     { name: 'acme_slow', description: 'slow', required: [], properties: {}, readOnly: true, summary: () => 's', run: () => new Promise<string>((res) => setTimeout(() => res('built'), 200)) },
   ],
 }
-/** A chat whose model streams a few characters at a time, and every state its reply bubbles ever had, not only the last. */
+const SEND = (id = 'w1') => toolUse(id, 'acme_send', {})
+/** A chat whose model streams a few characters at a time. `ever`: every text its reply bubbles ever had; `pills`: every reaction of the Bot that was ever shown. */
 function chat(script: ConstructorParameters<typeof FakeClaude>[0]) {
   const claude = new FakeClaude(script)
   const orig = claude.stream.bind(claude)
@@ -198,444 +204,293 @@ function chat(script: ConstructorParameters<typeof FakeClaude>[0]) {
   const m = makeCtx(claude, new FakeBox(), [acme as never])
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: ['core', 'memory', 'acme'] })
-  const ever: string[] = []
-  m.ctx.hub.subscribe((ch, p) => { const b = ch === 'entry' ? (p as { body: { kind: string; text?: string } }).body : undefined; if (b?.kind === 'assistant_text' && b.text?.trim()) ever.push(b.text) })
+  const ever: string[] = [], heard: string[] = []
+  let pills = 0
+  m.ctx.plugins.get('acme')!.turnDone = (_c, e) => { heard.push(e.text) }
+  m.ctx.hub.subscribe((ch, p) => {
+    const b = ch === 'entry' ? (p as { body: { kind: string; text?: string; reactions?: { by: string }[] } }).body : undefined
+    if (b?.kind === 'assistant_text' && b.text?.trim()) ever.push(b.text)
+    if (b?.kind === 'user_message' && b.reactions?.some((r) => r.by === 'bot')) pills++
+  })
   const send = (id: string, t: string, extra: Record<string, unknown> = {}) => m.ctx.loop.sendPrompt({ agentId: main.id, messageId: id, text: t, ...extra })
   const idle = () => m.ctx.loop.idle(main.id)
   const bodies = () => m.ctx.tx.page(main.id).map((e) => e.body)
   return {
-    ...m, claude, main, ever, send, idle, bodies,
+    ...m, claude, main, ever, heard, pills: () => pills, send, idle, bodies,
     say: async (id: string, t: string) => { await send(id, t); await idle() },
     bot: (t: string) => m.ctx.tx.add(main.id, main.currentSessionId, { kind: 'assistant_text', text: t, streaming: false }).entryId,
+    owner: (id: string, t: string) => m.ctx.tx.add(main.id, main.currentSessionId, { kind: 'user_message', text: t, initiator: 'user' }, undefined, id),
+    /** Sends `t` as the n-th model step ends: the turn reads it once that reply is finished. */
+    lateAt: (n: number, id: string, t: string) => {
+      const step = claude.stream.bind(claude)
+      claude.stream = async (req, h) => { const r = await step(req, h); if (claude.calls.length === n) await send(id, t); return r }
+    },
     reacted: (id: string) => { const b = m.ctx.tx.get(id)!.body; return b.kind === 'user_message' ? (b.reactions ?? []).filter((r) => r.by === 'bot').map((r) => r.emoji) : [] },
     texts: () => bodies().flatMap((b) => (b.kind === 'assistant_text' && b.text.trim() ? [b.text] : [])),
     notices: () => bodies().flatMap((b) => (b.kind === 'notice' ? [b.text] : [])),
     /** What the model was told by the last call of a tool. */
     told: (tool: string) => bodies().flatMap((b) => (b.kind === 'tool_call' && b.name === tool ? [b.output ?? ''] : [])).at(-1) ?? '',
-    roles: () => m.ctx.msgs.load(main.currentSessionId).map((x) => x.role),
+    history: () => m.ctx.msgs.load(main.currentSessionId),
   }
 }
 type Chat = ReturnType<typeof chat>
 const run = async (script: ConstructorParameters<typeof FakeClaude>[0], fn: (c: Chat) => Promise<void>): Promise<void> => { const c = chat(script); try { await fn(c) } finally { c.cleanup() } }
 const alternates = (roles: string[]) => roles.every((r, i) => r === (i % 2 ? 'assistant' : 'user'))
 
-test('the reported case: "thanks" gets a 👍 and not one character of text, in one model call; the next turn works', () => run([[THUMB()], [text(EXTRA)]], async (c) => {
-  await c.say('m1', 'thanks')
-  assert.deepEqual(c.reacted('m1'), ['👍'])
-  assert.equal(c.claude.calls.length, 1)
-  assert.deepEqual(c.ever, [])
-  assert.deepEqual(c.notices(), [])
-  await c.say('m2', 'what is next?')
-  assert.deepEqual(c.texts(), [EXTRA])
-  assert.ok(alternates(c.roles()), c.roles().join())
-  assert.ok(alternates(c.claude.calls[1].messages.map((m) => m.role)))
-}))
-
-test('short words written before the reaction are never published; without a reaction they show, whole', async () => {
-  await run([[text("You're welcome! I'm free whenever you want to pick something up."), THUMB()]], async (c) => {
-    await c.say('m1', 'ok great, thanks!')
-    assert.deepEqual(c.ever, [])
-    assert.deepEqual(c.reacted('m1'), ['👍'])
-    assert.ok(!c.bodies().some((b) => b.kind === 'assistant_text'), 'no empty bubble either')
-  })
-  await run([[text("You're welcome!")]], async (c) => {
+test('"thanks": the reaction shows once the model is silent, with not one character of text at any moment, no nudge and no blank row; the next turn works', async () => {
+  for (const silent of [SILENT(), [text('')], []]) await run([[THUMB()], silent, [text('The tests.')]], async (c) => {
+    let early = false
+    const step = c.claude.stream.bind(c.claude)
+    c.claude.stream = (req, h) => { if (c.claude.calls.length === 1) early = c.pills() > 0; return step(req, h) }
     await c.say('m1', 'thanks')
-    assert.deepEqual(c.texts(), ["You're welcome!"])
-  })
-  await run([[text('👍')]], async (c) => {
-    await c.say('m1', 'thanks')
-    assert.deepEqual(c.texts(), ['👍'])
-  })
-})
-
-test('Stop while the held words are still coming: nothing shows, nothing is kept as seen, and the chat goes on', () => run([[text('Next one.')]], async (c) => {
-  const orig = c.claude.stream.bind(c.claude)
-  let hung = false
-  c.claude.stream = async (req, h) => {
-    if (hung) return orig(req, h)
-    hung = true
-    h.start('text'); h.delta('text', "You're wel")
-    return new Promise((_, rej) => req.signal?.addEventListener('abort', () => rej(new Error('aborted'))))
-  }
-  await c.send('m1', 'thanks')
-  await waitFor(() => hung)
-  await c.ctx.loop.interrupt(c.main.id)
-  await c.idle()
-  assert.deepEqual(c.ever, [])
-  assert.ok(!JSON.stringify(c.ctx.msgs.load(c.main.currentSessionId)).includes("You're wel"))
-  await c.say('m2', 'and now?')
-  assert.deepEqual(c.texts(), ['Next one.'])
-}))
-
-test('the connection drops while the words are held: the step runs again from the start, and only the reaction shows', () => run([[THUMB()]], async (c) => {
-  const { ProviderError } = await import('./providers/wire.js')
-  const orig = c.claude.stream.bind(c.claude)
-  let dropped = false
-  c.claude.stream = async (req, h) => {
-    if (dropped) return orig(req, h)
-    dropped = true
-    h.start('text'); h.delta('text', "You're wel")
-    throw new ProviderError('anthropic', 529, 'Overloaded')
-  }
-  await c.say('m1', 'thanks')
-  assert.deepEqual([c.ever, c.reacted('m1')], [[], ['👍']])
-  assert.ok(!JSON.stringify(c.claude.calls[0].messages).includes("You're wel"), 'the model is not told it said something nobody saw')
-}))
-
-test('an ordinary answer still streams from its first words, also to "ok do it" and to a yes', async () => {
-  const long = 'Done: the table is booked for nine, under your name.'
-  for (const [before, msg, open] of [['', 'ok do it', true], ['', 'when is it?', true], ['Shall I book the 9am table?', 'ok', true], ['', 'thanks', false]] as const) await run([[text(long)]], async (c) => {
-    if (before) c.bot(before)
-    const orig = c.claude.stream.bind(c.claude)
-    let live: boolean | undefined
-    c.claude.stream = (req, h) => orig(req, Object.create(h, { delta: { value: (k: 'text' | 'thinking', t: string) => { h.delta(k, t); live ??= c.bodies().some((b) => b.kind === 'assistant_text' && b.streaming) } } }) as typeof h)
-    await c.say('m1', msg)
-    assert.equal(live, open, `${msg}: the bubble is ${open ? 'open' : 'held back'} at the first piece`)
-    assert.equal(c.texts().at(-1), long)
-  })
-})
-
-/** The model reacts first and means to work in its next step: the work must run, its answer must show, and no reaction may be seen at any moment. */
-const works = (before: string[], msg: string, o: { emoji?: string; words?: string; beside?: Block[]; replyTo?: number } = {}): Promise<void> => run([[...(o.words ? [text(o.words)] : []), ...(o.beside ?? []), THUMB('r1', { emoji: o.emoji ?? '👍' })], [toolUse('w1', 'acme_send', {})], [text('Done, it went to Bob.')]], async (c) => {
-  const ids = before.map((t) => c.bot(t))
-  let seen = false
-  c.ctx.hub.subscribe((ch, p) => { if (ch === 'entry' && JSON.stringify(p).includes('"by":"bot"')) seen = true })
-  await c.send('m1', msg, o.replyTo === undefined ? {} : { replyTo: ids[o.replyTo] })
-  await c.idle()
-  const at = `${before.at(-1) ?? ''} / ${msg}`
-  assert.equal(c.texts().at(-1), 'Done, it went to Bob.', at)
-  assert.equal(c.claude.calls.length, 3, at)
-  assert.deepEqual([c.reacted('m1'), seen], [[], false], at)
-})
-/** The reaction ends the turn: one model call, no text at any moment. */
-const ends = (before: string, msg: string): Promise<void> => run([[THUMB()], [text(EXTRA)]], async (c) => {
-  if (before) c.bot(before)
-  c.ever.length = 0
-  await c.say('m1', msg)
-  assert.deepEqual([c.reacted('m1'), c.claude.calls.length, c.ever], [['👍'], 1, []], `${before} / ${msg}`)
-})
-
-test('asked for something: the reaction is not put, the work and its answer stay', async () => {
-  for (const [before, msg] of [['', 'ok do it'], ['', 'thanks, now add the tests'], ['', 'can you check the logs?'], ['Shall I book the 9am table?', 'ok']] as const) await works(before ? [before] : [], msg)
-  await run([[THUMB()], [text('')], [text('The logs are clean.')]], async (c) => { // a plain question that is met with silence is asked again
-    await c.say('m1', 'can you check the logs?')
-    assert.match(c.told('react'), /asked for something/)
-    assert.deepEqual([c.texts(), c.reacted('m1')], [['The logs are clean.'], []])
-  })
-  // a yes typed under a question card
-  await run([[toolUse('q1', 'ask_owner', { title: 'Book the table', confirm: {} })], [], [THUMB()], [text('Booked for nine.')]], async (c) => {
-    await c.say('m1', 'find me a table')
-    await c.say('m2', 'yes')
-    assert.deepEqual([c.reacted('m2'), c.texts()], [[], ['Booked for nine.']])
-  })
-  await run([[THUMB()]], async (c) => { c.bot('The table is booked. Anything else?'); await c.say('m1', 'perfect, thanks'); assert.deepEqual([c.reacted('m1'), c.claude.calls.length], [['👍'], 1]) })
-  // the owner asked for the reaction itself
-  for (const m of ['react to this with a thumbs up please', 'can you react to this?', 'give me a thumbs up', 'React with 👍']) await ends('', m)
-})
-
-test('a request is a request in any words: with "React" or "emoji" in it, a verb on no list, no verb, another language, or a 👀 first', async () => {
-  for (const m of ['fix the failing React tests', 'move the settings page to React 19', 'add an emoji picker to the composer', 'can you check why the emoji are broken?', 'thanks, now update the reaction bar', 'react with typescript']) await works([], m)
-  for (const m of ['investigate the outage', 'research flights to Rome in May', 'forward it to Sam', 'what time is my flight', 'busca vuelos a Roma', 'Ruf bitte Bob an', 'the login page is broken on mobile', 'no, the other one', 'same for the other two', 'https://example.com/report']) await works([], m, { emoji: '👀' })
-  await works([], 'ok', { emoji: '👀' }) // the emoji itself says there is more to come
-})
-
-test('short words beside the reaction to a request do not end the turn', async () => {
-  for (const words of ['On it!', 'On it 👍', 'Will do.', 'Got it, working on it now.', 'Great idea, starting now.']) await works([], 'fix the failing tests', { words })
-})
-
-test('a yes to what the Bot offered is a request, however the offer was written, also when the owner quotes an older one', async () => {
-  for (const [before, msg] of [
-    ['Shall I book the 9am table? It is the last one.', 'ok'], ['Shall I book the 9am table? It is the last one.', 'yes, thanks'], ['I can draft the email too if you like.', 'yes'], ['Let me know if I should deploy it.', 'yes'],
-    ['Want me to send it to Bob?\n\n(He is back on Monday.)', 'sure'], ['Reply "ok" and I will send it to Bob.', 'ok'], ['I can draft the email too if you like.', 'ok thanks'],
-  ] as const) await works([before], msg)
-  await works(['Shall I send it to Bob?', 'The logs are clean.'], 'yes', { replyTo: 0 })
-  await works(['The logs are clean.'], 'yes')
-})
-
-test('thanks and praise end on the reaction, also after a question that offers nothing', async () => {
-  for (const [before, msg] of [
-    ["Hi, I'm Bot 01. What can I help you with?", 'sounds good thanks'], ['What would you like to do next?', 'perfect, thank you!'], ['Does that help?', 'great, thanks!'], ['All done. Let me know if you need anything else.', 'ok thanks'],
-    ['Want me to add tests too?', 'no thanks'], ['The header is fixed.', 'nice find!'], ['The header is fixed.', 'great save, thanks'], ['The header is fixed.', 'nice update'], ['The header is fixed.', 'that was a great read'],
-  ] as const) await ends(before, msg)
-})
-
-test('news that asks for nothing: the reaction shows once the Bot has nothing to add, and no text with it', async () => {
-  for (const second of [[text('')], [THUMB('r2')]]) await run([[THUMB()], second, [text(EXTRA)]], async (c) => {
-    await c.say('m1', 'I will be out tomorrow')
-    assert.deepEqual([c.reacted('m1'), c.ever, c.notices(), c.claude.calls.length], [['👍'], [], [], 2])
+    assert.match(c.told('react'), NOTED)
+    assert.deepEqual([early, c.reacted('m1'), c.claude.calls.length, c.ever, c.notices()], [false, ['👍'], 2, [], []])
+    assert.ok(!c.bodies().some((b) => b.kind === 'assistant_text'))
+    assert.deepEqual(c.history().at(-1)!.content, [{ type: 'text', text: 'NO_REPLY' }])
     await c.say('m2', 'what is next?')
-    assert.deepEqual(c.texts(), [EXTRA])
-    assert.ok(alternates(c.roles()), c.roles().join())
+    assert.deepEqual([c.texts(), c.reacted('m2')], [['The tests.'], []])
+    assert.ok(alternates(c.claude.calls[2].messages.map((m) => m.role)))
   })
 })
 
-test('Stop or an error in the step after it: a reaction that waited does not stand for work that was not done', async () => {
+test('words after the call replace the reaction: it never shows, not for a moment', () => run([[THUMB()], [text("You're welcome! Pick the next one whenever you like.")]], async (c) => {
+  await c.say('m1', 'thanks')
+  assert.deepEqual([c.texts(), c.pills(), c.claude.calls.length], [["You're welcome! Pick the next one whenever you like."], 0, 2])
+  assert.deepEqual(c.history().at(-1)!.content, [text("You're welcome! Pick the next one whenever you like.")]) // and the model reads later that it said them
+}))
+
+test('words beside the call are the reply: they stay, no reaction shows, silence is right, and the turn hands them on', () => run([[text('Congratulations, that was a long road!'), THUMB()], SILENT()], async (c) => {
+  const say = 'Congratulations, that was a long road!'
+  await c.say('m1', 'big news: we shipped')
+  assert.match(c.told('react'), WORDS)
+  assert.deepEqual([c.texts(), c.pills(), c.notices(), c.heard, c.claude.calls.length], [[say], 0, [], [say], 2])
+}))
+
+test('the react call beside real work, before it or after it: silence is asked again, the answer shows, no reaction', async () => {
+  const answer = 'I could not save that, but it went to Bob. What should I note?'
+  for (const steps of [[[THUMB(), SEND()]], [[SEND()], [THUMB()]], [[THUMB()], [SEND()]], [[THUMB(), toolUse('n1', 'memory_note', {})]]]) await run([...steps, SILENT(), [text(answer)]], async (c) => { // the last: a call that fails
+    await c.say('m1', 'thanks, now send it to Bob')
+    assert.deepEqual([c.texts(), c.pills(), c.claude.calls.length], [[answer], 0, steps.length + 2])
+  })
+})
+
+test('a go-ahead in any words or language loses no work when the model reacts first', async () => {
+  for (const [before, msg] of [['Here is my plan: 1. Fix the header. 2. Send it to Bob.', 'looks good'], ['Ich kann die Mail auch gleich an Bob senden, wenn du magst.', 'ok danke'], ['The draft is ready.', 'Thanks for the draft! Make it shorter']] as const) await run([[THUMB()], [SEND()], [text('Done, it went to Bob.')]], async (c) => {
+    c.bot(before)
+    await c.say('m1', msg)
+    assert.deepEqual([c.texts().at(-1), c.pills(), c.claude.calls.length], ['Done, it went to Bob.', 0, 3], msg)
+  })
+})
+
+test('Stop, an error or a refusal after the call: no reaction', async () => {
   await run([[THUMB()], [toolUse('w1', 'acme_slow', {})]], async (c) => {
     await c.send('m1', 'fix the header')
     await waitFor(() => c.bodies().some((b) => b.kind === 'tool_call' && b.name === 'acme_slow'))
     await c.ctx.loop.interrupt(c.main.id)
     await c.idle()
-    assert.deepEqual(c.reacted('m1'), [])
+    assert.equal(c.pills(), 0)
   })
   await run([[THUMB()], () => { throw new Error('provider fell over') }], async (c) => {
     await c.say('m1', 'fix the header')
-    assert.deepEqual([c.reacted('m1'), c.bodies().some((b) => b.kind === 'error')], [[], true])
+    assert.deepEqual([c.pills(), c.bodies().some((b) => b.kind === 'error')], [0, true])
+  })
+  await run([[THUMB()], []], async (c) => {
+    const step = c.claude.stream.bind(c.claude)
+    c.claude.stream = async (req, h) => { const m = await step(req, h); return c.claude.calls.length === 2 ? { ...m, stop_reason: 'refusal' } : m }
+    await c.say('m1', 'fix the header')
+    assert.deepEqual([c.pills(), c.bodies().some((b) => b.kind === 'error')], [0, true])
   })
 })
 
-test('two messages read together: a reaction to the "thanks" does not end the turn while the other one may ask for something', () => run([[toolUse('w1', 'acme_slow', {})], [text('Built.')], [THUMB('r1', { message_id: 'q1', emoji: '👀' }), THUMB('r2', { message_id: 'q2' })], [text('The login page works again.')]], async (c) => {
+test('an emoji beside the call or after it never shows; without a reaction it is the reply', async () => {
+  for (const script of [[[text('👍'), THUMB()], SILENT()], [[THUMB()], [text('👍')]]]) await run(script, async (c) => {
+    await c.say('m1', 'sounds good thanks')
+    assert.deepEqual([c.ever, c.reacted('m1'), c.bodies().some((b) => b.kind === 'assistant_text')], [[], ['👍'], false])
+  })
+  await run([[text('👍')]], async (c) => { await c.say('m1', 'thanks'); assert.deepEqual(c.texts(), ['👍']) })
+})
+
+test('the silent word in odd case, with a dot or an emoji, or beside the call never shows either', async () => {
+  const odd = [' No_Reply. ', '👍 NO_REPLY', '👍\n\nNO_REPLY', '🙂 NO_REPLY.', 'NO_REPLY 👍']
+  for (const script of [...odd.map((t) => [[THUMB()], [text(t)]]), ...['NO_REPLY', ...odd].map((t) => [[text(t), THUMB()], SILENT()])]) await run(script, async (c) => {
+    await c.say('m1', 'thanks')
+    assert.deepEqual([c.ever, c.reacted('m1'), c.bodies().some((b) => b.kind === 'assistant_text')], [[], ['👍'], false])
+  })
+})
+
+test('a turn that did or said anything else, or read a second message, owes words: the call says so, silence is asked again, and no reaction ever shows', async () => {
+  const late = (c: Chat) => c.lateAt(1, 's1', 'thanks')
+  const cases: [string, Block[][], (c: Chat) => void, string[]][] = [
+    ['"thanks" lands as the answer is finished', [[text('All 3 tests pass.')], [THUMB()]], late, ['All 3 tests pass.', "You're welcome."]],
+    ['the same, for the first message', [[text('All 3 tests pass.')], [THUMB('r1', { message_id: 'm1' })]], late, ['All 3 tests pass.', "You're welcome."]],
+    ['an answer that only announced work', [[text("I'll fix it now.")], [THUMB()]], late, ["I'll fix it now.", "You're welcome."]],
+    ['"thanks" sent into running work', [[toolUse('w1', 'acme_slow', {})], [THUMB()]], late, ["You're welcome."]],
+    ['one reaction for each of two', [[toolUse('w1', 'acme_slow', {})], [THUMB('r1', { message_id: 'm1' }), THUMB('r2')]], late, ["You're welcome."]],
+  ]
+  for (const [what, steps, prep, want] of cases) await run([...steps, SILENT(), [text("You're welcome.")]], async (c) => {
+    prep(c)
+    await c.say('m1', 'did the tests pass?')
+    assert.match(c.told('react'), OWED, what)
+    assert.deepEqual([c.texts(), c.pills(), c.notices()], [want, 0, []], what)
+  })
+})
+
+test('two messages read together: neither gets a reaction in place of an answer', async () => {
+  for (const calls of [[THUMB()], [THUMB('r1', { message_id: 'q1' }), THUMB('r2')]]) await run([[toolUse('w1', 'acme_slow', {})], [text('Built.')], calls, SILENT(), [text('The login page works again.')]], async (c) => {
+    await c.send('m1', 'build it')
+    await waitFor(() => c.claude.calls.length === 1)
+    await c.send('q1', 'the login page is broken', { queue: true })
+    await c.send('q2', 'thanks', { queue: true })
+    await c.idle()
+    assert.deepEqual([c.texts(), c.pills()], [['Built.', 'The login page works again.'], 0])
+  })
+})
+
+test('a send-now that cuts the step: the message before it is still owed its answer', () => run([[], [THUMB()], SILENT(), [text('Two are open.')]], async (c) => {
+  const step = c.claude.stream.bind(c.claude)
+  let on = true
+  c.claude.stream = async (req, h) => {
+    if (!on) return step(req, h)
+    on = false
+    c.claude.calls.push(req)
+    const aborted = new Promise<never>((_, no) => req.signal!.addEventListener('abort', () => no(new Error('aborted'))))
+    await c.send('s1', 'thanks', { now: true })
+    return aborted
+  }
+  await c.say('m1', 'how many invoices are open?')
+  assert.deepEqual([c.texts(), c.pills()], [['Two are open.'], 0])
+}))
+
+test('a message sent during the silent step is answered, and the reaction to the one before it shows', () => run([[THUMB()], SILENT(), [text('Sunny, 20 degrees.')]], async (c) => {
+  c.lateAt(2, 's1', 'how is the weather?')
+  await c.say('m1', 'cool')
+  assert.deepEqual([c.texts(), c.reacted('m1'), c.reacted('s1')], [['Sunny, 20 degrees.'], ['👍'], []])
+}))
+
+test('an open plan step: the turn does not end on the reaction', () => run([[toolUse('t1', 'todo_write', { todos: [{ content: 'Fix the header', status: 'in_progress' }] })], [text('Started on it.')], [THUMB()], SILENT(), [text('The header is fixed.')]], async (c) => {
+  c.lateAt(2, 's1', 'thanks')
+  await c.say('m1', 'fix the header')
+  assert.deepEqual([c.texts().at(-1), c.pills()], ['The header is fixed.', 0])
+}))
+
+test('the quick "Got it" from before the Bot read a message goes when its reaction shows', () => run([[toolUse('w1', 'acme_slow', {})], [text('Built.')], [THUMB()], SILENT()], async (c) => {
   await c.send('m1', 'build it')
   await waitFor(() => c.claude.calls.length === 1)
-  await c.send('q1', 'the login page is broken', { queue: true })
-  await c.send('q2', 'thanks', { queue: true })
+  await c.send('q1', 'thanks', { queue: true })
+  c.ctx.tx.add(c.main.id, c.main.currentSessionId, { kind: 'assistant_text', text: 'Got it.', streaming: false, replyTo: 'q1', ack: true })
   await c.idle()
-  assert.deepEqual([c.texts(), c.reacted('q1'), c.reacted('q2')], [['Built.', 'The login page works again.'], [], ['👍']])
+  assert.deepEqual([c.texts(), c.reacted('q1')], [['Built.'], ['👍']])
 }))
 
-test('a lookup beside the reaction: refused without a failed step, and the answer shows', () => run([[toolUse('f1', 'acme_find', {}), THUMB()], [text('There are 3 invoices.')]], async (c) => {
-  await c.say('m1', 'my invoices from May')
-  assert.match(c.told('react'), /Finish the work, then answer in words/)
-  assert.deepEqual(c.reacted('m1'), [])
-  assert.deepEqual(c.texts(), ['There are 3 invoices.'])
-  assert.equal(c.claude.calls.length, 2)
+test('an older message can still get a reaction when the owner asks for one', () => run([[text("Nine o'clock.")], [THUMB('r1', { message_id: 'm1', emoji: '❤️' })], SILENT()], async (c) => {
+  await c.say('m1', 'when is it?')
+  await c.say('m2', 'react to my first message')
+  assert.match(c.told('react'), NOTED)
+  assert.deepEqual([c.reacted('m1'), c.reacted('m2'), c.texts()], [['❤️'], [], ["Nine o'clock."]])
 }))
 
-test('work done before the reaction is told in words; a lookup before a "thanks" is not', async () => {
-  await run([[toolUse('s1', 'acme_send', {})], [text('Sent it to Bob.'), THUMB()]], async (c) => { // short words that carry a result are not taken back
-    await c.say('m1', 'cool')
-    assert.deepEqual(c.texts(), ['Sent it to Bob.'])
-    assert.deepEqual(c.reacted('m1'), [])
-    assert.equal(c.claude.calls.length, 2)
-  })
-  await run([[toolUse('s1', 'acme_send', {})], [THUMB()], [text('Sent it to Bob.')]], async (c) => {
-    await c.say('m1', 'cool')
-    assert.deepEqual(c.texts(), ['Sent it to Bob.'])
-    assert.deepEqual(c.reacted('m1'), [])
-  })
-  await run([[toolUse('f1', 'acme_find', {})], [THUMB()]], async (c) => {
-    await c.say('m1', 'thanks')
-    assert.deepEqual(c.ever, [])
-    assert.deepEqual(c.reacted('m1'), ['👍'])
-    assert.equal(c.claude.calls.length, 2)
-  })
-})
-
-test('a memory saved beside or before the reaction ends quietly', async () => {
-  for (const script of [[[toolUse('n1', 'memory_note', { text: 'Likes tea' }), THUMB()], [text('')]], [[toolUse('n1', 'memory_note', { text: 'Likes tea' })], [THUMB()], [text('')]]]) await run(script, async (c) => {
-    await c.say('m1', 'remember that I like tea')
-    assert.match(c.told('memory_note'), /^Saved/)
-    assert.deepEqual(c.reacted('m1'), ['👍'])
-    assert.deepEqual(c.ever, [])
-    assert.deepEqual([c.notices(), c.claude.calls.length], [[], script.length])
-  })
-  await works([], 'remember I use pnpm, and send the report to Bob', { beside: [toolUse('n1', 'memory_note', { text: 'Uses pnpm' })] }) // the note was only half of it
-})
-
-test('a failed call beside the reaction: the turn goes on, and the words about it take the reaction off', () => run([[toolUse('n1', 'memory_note', {}), THUMB()], [text('I could not save that. What should I note?')]], async (c) => {
-  await c.say('m1', 'remember that I like tea')
-  assert.equal(c.claude.calls.length, 2)
-  assert.deepEqual(c.texts(), ['I could not save that. What should I note?'])
-  assert.deepEqual(c.reacted('m1'), [])
-}))
-
-test('words that already answer the message are the reply: no reaction, and silence after them is right', async () => {
-  await run([[text('Congratulations, that was a long road!'), toolUse('r1', 'react', { emoji: '🎉' })], [text('')]], async (c) => {
-    await c.say('m1', 'big news: we shipped')
-    assert.deepEqual([c.texts(), c.reacted('m1'), c.notices(), c.claude.calls.length], [['Congratulations, that was a long road!'], [], [], 2])
-  })
-  const long = `You're welcome! ${'The last run took four minutes and every test passed. '.repeat(3)}`.trim()
-  await run([[text(long), THUMB()], [text('One round too many.')]], async (c) => {
-    await c.say('m1', 'thanks')
-    assert.deepEqual([c.texts(), c.reacted('m1'), c.claude.calls.length], [[long], [], 1])
-  })
-})
-
-test('a turn that ends behind words it already wrote hands those words on, and leaves no open work', async () => {
-  const { loadMemo } = await import('./feel.js')
-  const memo = (c: Chat) => loadMemo(c.ctx.db, c.main.currentSessionId)?.summary ?? ''
-  const heard = (c: Chat) => { const out: string[] = []; c.ctx.plugins.get('acme')!.turnDone = (_c, e) => { out.push(e.text) }; return out }
-  const poem = 'The tide went out,\nthe tide came in.'
-  await run([[text(poem), THUMB()], [text('')]], async (c) => {
-    const done = heard(c)
-    await c.say('m1', 'write me a poem')
-    assert.deepEqual(done, [poem])
-    assert.ok(memo(c).includes('write me a poem → The tide') && !memo(c).includes('Open:'), memo(c))
-  })
-  await run([[text('All 3 tests pass.')], [THUMB()]], async (c) => { // the "thanks" lands as the reply is finished
-    const done = heard(c), hold = holdFirstCall(c.claude)
-    await c.send('m1', 'did the tests pass?')
-    await waitFor(hold.started)
-    await c.send('s1', 'thanks')
-    hold.release()
-    await c.idle()
-    assert.deepEqual(done, ['All 3 tests pass.'])
-    assert.ok(!memo(c).includes('Open:'), memo(c))
-  })
-  await run([[THUMB()], [text('')]], async (c) => { // only a reaction: no words to hand on, and nothing open either
-    const done = heard(c)
-    await c.say('m1', 'I moved to Berlin last week')
-    assert.deepEqual([done, memo(c)], [[''], ''])
-  })
-})
-
-test('words that only announce work are no answer: the turn goes on', () => run([[text("I'll check the logs."), THUMB()], [toolUse('f1', 'acme_find', {})], [text('The logs are clean.')]], async (c) => {
-  await c.say('m1', 'the logs look odd today')
-  assert.equal(c.texts().at(-1), 'The logs are clean.')
-  assert.deepEqual(c.reacted('m1'), [])
-}))
-test('words that end on work still to do: that work is not lost to the reaction', () => run([[text("Nice catch, thank you for the hint. I'll fix the header now."), THUMB()], [toolUse('f1', 'acme_send', {})], [text('The header is fixed.')]], async (c) => {
-  await c.say('m1', 'the header is broken on phones')
-  assert.equal(c.texts().at(-1), 'The header is fixed.')
-  assert.deepEqual(c.reacted('m1'), [])
-}))
-
-test('"thanks" sent into running work: it gets the reaction, the work goes on and its answer shows', async () => {
-  await run([[toolUse('w1', 'acme_slow', {})], [THUMB()], [text('The build is ready.')]], async (c) => {
-    await c.send('m1', 'build it')
-    await waitFor(() => c.claude.calls.length === 1)
-    await c.send('s1', 'I will be out tomorrow')
-    c.ctx.tx.add(c.main.id, c.main.currentSessionId, { kind: 'assistant_text', text: 'Got it.', streaming: false, replyTo: 's1', ack: true }) // steerack's, before the Bot read the message
-    await c.idle()
-    assert.deepEqual([c.reacted('m1'), c.reacted('s1')], [[], ['👍']])
-    assert.deepEqual(c.texts(), ['The build is ready.'])
-    assert.equal(c.claude.calls.length, 3)
-  })
-  // the model says nothing after it: the work still has no answer, so it is asked once more
-  await run([[toolUse('w1', 'acme_slow', {})], [THUMB()], [text('')], [text('The build is ready.')]], async (c) => {
-    await c.send('m1', 'build it')
-    await waitFor(() => c.claude.calls.length === 1)
-    await c.say('s1', 'thanks')
-    assert.deepEqual(c.texts(), ['The build is ready.'])
-  })
-  // politeness beside it is held back, the work's own answer is not; with that said, silence is right
-  await run([[toolUse('w1', 'acme_slow', {})], [text("You're welcome!"), THUMB()], [text('The build is ready.')]], async (c) => {
-    await c.send('m1', 'build it')
-    await waitFor(() => c.claude.calls.length === 1)
-    await c.say('s1', 'thanks')
-    assert.ok(!c.ever.some((t) => t.startsWith('You')), c.ever.join('|'))
-  })
-  await run([[toolUse('w1', 'acme_slow', {})], [text('The build is ready.'), THUMB()], [text('')]], async (c) => {
-    await c.send('m1', 'build it')
-    await waitFor(() => c.claude.calls.length === 1)
-    await c.say('s1', 'thanks')
-    assert.deepEqual(c.texts(), ['The build is ready.'])
-    assert.deepEqual([c.reacted('s1'), c.notices(), c.claude.calls.length], [['👍'], [], 3])
-  })
-})
-
-test('"thanks" that lands as the reply is finished ends quietly; after a reply that only announced work it does not', async () => {
-  await run([[text('All 3 tests pass.')], [THUMB()], [text(EXTRA)]], async (c) => {
-    const hold = holdFirstCall(c.claude)
-    await c.send('m1', 'did the tests pass?')
-    await waitFor(hold.started)
-    await c.send('s1', 'thanks')
-    hold.release()
-    await c.idle()
-    assert.deepEqual(c.texts(), ['All 3 tests pass.'])
-    assert.deepEqual(c.reacted('s1'), ['👍'])
-    assert.equal(c.claude.calls.length, 2)
-  })
-  await run([[text("I'll run the tests now.")], [THUMB()], [text('All 3 tests pass.')]], async (c) => {
-    const hold = holdFirstCall(c.claude)
-    await c.send('m1', 'run the tests')
-    await waitFor(hold.started)
-    await c.send('s1', 'thanks')
-    hold.release()
-    await c.idle()
-    assert.equal(c.texts().at(-1), 'All 3 tests pass.')
-    assert.deepEqual(c.reacted('s1'), ['👍'])
-  })
-})
-
-test('a message sent while the reaction is put is answered, and the reaction stays', () => run([[THUMB(), toolUse('n1', 'memory_note', { text: 'Likes tea' })], [text('Sunny, 20 degrees.')]], async (c) => {
-  const hold = holdFirstCall(c.claude)
-  const orig = c.ctx.tx.update.bind(c.ctx.tx)
-  let sent: Promise<unknown> | undefined
-  c.ctx.tx.update = (id, patch) => { if ('reactions' in patch && !sent) sent = c.send('s1', 'how is the weather?'); return orig(id, patch) }
-  await c.send('m1', 'cool')
-  hold.release()
-  await waitFor(() => !!sent)
-  await sent
-  await c.idle()
-  assert.deepEqual(c.texts(), ['Sunny, 20 degrees.'])
-  assert.deepEqual(c.reacted('m1'), ['👍'])
-}))
-
-test('the owner reacts and the Bot tries to react back: no error, no nudge, no text', () => run([[THUMB()], [text('')]], async (c) => {
-  const app = createApp(c.ctx, 'tok')
-  const id = c.bot('The report is in your folder.')
-  await app.request(`/api/entries/${id}/reactions`, { method: 'POST', headers: H, body: JSON.stringify({ emoji: '👍', on: true }) })
-  await c.idle()
-  assert.equal(c.claude.calls.length, 2)
-  assert.match(c.told('react'), /nothing to react to/)
-  assert.deepEqual([c.texts(), c.notices()], [['The report is in your folder.'], []])
-}))
-
-test('a reaction to an older message: refused when it was answered in words, else put without ending this turn', async () => {
-  await run([[text('Nine o\'clock.')], [THUMB('r1', { message_id: 'm1' })], [text('Yes, two seats.')]], async (c) => {
-    await c.say('m1', 'when is it?')
-    await c.say('m2', 'and for two?')
-    assert.deepEqual([c.reacted('m1'), c.reacted('m2')], [[], []])
-    assert.deepEqual(c.texts(), ["Nine o'clock.", 'Yes, two seats.'])
-  })
-  await run([[THUMB('r1', { message_id: 'old' })], [text('Yes, two seats.')]], async (c) => {
-    c.ctx.tx.add(c.main.id, c.main.currentSessionId, { kind: 'user_message', text: 'thanks', initiator: 'user' }, undefined, 'old')
-    await c.say('m2', 'and for two?')
-    assert.deepEqual(c.reacted('old'), ['👍'])
-    assert.deepEqual(c.texts(), ['Yes, two seats.'])
-  })
-})
-
-test('a message a Bot or plugin wrote for the owner is answered in words', () => run([[THUMB()], [text('Step 1 is done.')]], async (c) => {
-  await c.send('m1', 'Step 1 of the mission', { scripted: true })
-  await c.idle()
-  assert.deepEqual(c.reacted('m1'), [])
-  assert.deepEqual(c.texts(), ['Step 1 is done.'])
-}))
-
-test('a voice call is open: no react tool, so a spoken "thanks" is not met with silence', () => run([[text("You're welcome.")]], async (c) => {
-  setVoiceLive(c.main.id, true)
-  try {
-    await c.say('m1', 'thanks')
-    assert.ok(!c.claude.calls[0].tools.some((t) => 'name' in t && t.name === 'react'))
-    assert.deepEqual(c.texts(), ["You're welcome."])
-    // a call that opened after the tool list was built
-    const react = c.ctx.plugins.get('core')!.tools.find((t) => t.name === 'react')!
-    const at = { ctx: c.ctx, t: { agent: c.main, tAgentId: c.main.id, tSessionId: c.main.currentSessionId, mSessionId: c.main.currentSessionId }, turn: { messageId: 'm1' } } as never
-    const out = await react.run({ emoji: '👍' }, at) as string
-    assert.match(out, /voice call/)
-    assert.deepEqual([c.reacted('m1'), (react.endsTurn as (o: string, f: boolean) => boolean)(out, false), react.takesBack!('👍', at)], [[], false, false])
-  } finally { setVoiceLive(c.main.id, false) }
-}))
-
-test('a request of its own ("send as new request") that ends with a reaction: the main history does not say there was no reply', () => run([[toolUse('w1', 'acme_slow', {})], [THUMB()], [text('The build is ready.')]], async (c) => {
-  await c.send('m1', 'build it')
-  await waitFor(() => c.claude.calls.length === 1)
-  await c.send('p1', 'thanks for yesterday', { parallel: true })
-  await waitFor(() => c.reacted('p1').length === 1)
-  await c.idle()
-  await waitFor(() => JSON.stringify(c.ctx.msgs.load(c.main.currentSessionId)).includes('thanks for yesterday'))
-  const history = JSON.stringify(c.ctx.msgs.load(c.main.currentSessionId))
-  assert.ok(history.includes('(done)') && !history.includes('(no reply)'))
-  assert.deepEqual(c.texts(), ['The build is ready.'])
-}))
-test('the same with words beside the reaction: the main history has those words', () => run([[toolUse('w1', 'acme_slow', {})], [text('Congratulations, that was a long road!'), THUMB()], [text('')], [text('The build is ready.')]], async (c) => {
-  await c.send('m1', 'build it')
-  await waitFor(() => c.claude.calls.length === 1)
-  await c.send('p1', 'big news: we shipped', { parallel: true })
-  await waitFor(() => JSON.stringify(c.ctx.msgs.load(c.main.currentSessionId)).includes('we shipped'))
-  await c.idle()
-  assert.match(JSON.stringify(c.ctx.msgs.load(c.main.currentSessionId)), /we shipped.*Congratulations, that was a long road!/)
-}))
-
-test('a "thanks" that got a reaction is not kept as open work for the next session', () => run([[THUMB()]], async (c) => {
-  const { loadMemo } = await import('./feel.js')
+test('the same reaction is put once, however often it was called', () => run([[THUMB()], [THUMB('r2')], SILENT()], async (c) => {
   await c.say('m1', 'thanks')
-  assert.ok(!(loadMemo(c.ctx.db, c.main.currentSessionId)?.summary ?? '').includes('thanks'))
+  assert.deepEqual([c.reacted('m1'), c.ever], [['👍'], []])
+  assert.deepEqual(c.history()[3]!.content, [THUMB('r2')]) // a call in the step that may be silent is still a call
 }))
 
-test('isBareAck: only an acknowledgement, nothing asked or added', () => {
-  for (const t of ['thanks', 'Thanks!', 'thank you so much', 'ok', 'OK cool', 'okay, thanks', 'perfect', 'got it 👍', '👍', '❤️🎉', 'sounds good', 'love it', 'nice work!', 'thanks for fixing the tests', 'Great, thanks a lot.', 'thx man', 'no thanks', 'merci', "that's perfect, thank you", 'nice find!', 'great save, thanks', 'that was a great read', 'good call']) assert.equal(isBareAck(t), true, t)
-  assert.equal(isBareAck('thanks Ada!', 'Ada'), true)
-  for (const t of ['', 'ok do it', 'thanks, now add tests', 'ok?', 'thanks for that, but the header is still wrong', 'thanks for the fix and please push it', 'great, ship it', 'no', 'work', 'and then', '❓', 'thanks Ada', 'perfect timing for the release', 'cool. can you also check B', 'great, save it', 'ok save', 'ok, help', 'great update the docs', `thanks ${'so '.repeat(40)}much`]) assert.equal(isBareAck(t), false, t)
+test('only the owner\'s own words in this chat can get a reaction: not a plugin\'s, another Bot\'s, or one of another chat', async () => {
+  const from = { agentId: 'other', name: 'Ann', hop: 1, exchangeId: 'x1' }
+  for (const by of [{ scripted: true }, { from }, { from, initiator: 'agent' }]) await run([[THUMB()], SILENT(), [text('Step 1 is done.')]], async (c) => {
+    await c.send('m1', 'Step 1 of the mission', by)
+    await c.idle()
+    assert.match(c.told('react'), 'initiator' in by ? OWED : /No such owner message/)
+    assert.equal(c.pills(), 0)
+    if (!('initiator' in by)) assert.deepEqual(c.texts(), ['Step 1 is done.'])
+  })
+  await run([[THUMB('r1', { message_id: 'ran' })], SILENT(), [text('That was a routine.')]], async (c) => {
+    c.ctx.tx.add(c.main.id, c.main.currentSessionId, { kind: 'user_message', text: 'Check the mail', initiator: 'routine' }, undefined, 'ran')
+    await c.say('m1', 'react to that one')
+    assert.deepEqual([c.pills(), c.texts()], [0, ['That was a routine.']])
+  })
+  await run([[THUMB('r1', { message_id: 'far' })], SILENT(), [text('That one is not here.')]], async (c) => {
+    const far = c.ctx.agents.create({ name: 'Ann' })
+    c.ctx.tx.add(far.id, far.currentSessionId, { kind: 'user_message', text: 'hi Ann', initiator: 'user' }, undefined, 'far')
+    await c.say('m1', 'react to what I told Ann')
+    assert.deepEqual([c.reacted('far'), c.texts()], [[], ['That one is not here.']])
+  })
+})
+
+test('a voice call: no react tool; one that opened after the tool list was built is refused, and silence is asked again', async () => {
+  await run([[THUMB()], [text("You're welcome.")]], async (c) => {
+    setVoiceLive(c.main.id, true)
+    try {
+      await c.say('m1', 'thanks')
+      assert.ok(!c.claude.calls[0].tools.some((t) => 'name' in t && t.name === 'react'))
+      assert.match(c.told('react'), /the owner is on a voice call with this Bot/)
+    } finally { setVoiceLive(c.main.id, false) }
+  })
+  await run([() => { setVoiceLive(c0!.main.id, true); return [THUMB()] }, SILENT(), [text("You're welcome.")]], async (c) => {
+    c0 = c
+    try {
+      await c.say('m1', 'thanks')
+      assert.match(c.told('react'), /voice call/)
+      assert.deepEqual([c.pills(), c.texts()], [0, ["You're welcome."]])
+    } finally { setVoiceLive(c.main.id, false) }
+  })
+})
+let c0: Chat | undefined
+
+test('a request of its own ("send as new request"): only a reaction, or words and then silence; the main history tells which', async () => {
+  const side = async (mine: Block[][], fn: (c: Chat, history: string) => void) => {
+    const claude = new (class extends FakeClaude {
+      n = 0
+      override stream(req: Parameters<FakeClaude['stream']>[0], h: Parameters<FakeClaude['stream']>[1]) {
+        const isSide = JSON.stringify(req.messages.at(-1)).includes('p1') || req.sessionId?.includes('~p')
+        this.script[this.calls.length] = isSide ? mine[this.n++]! : this.calls.length ? [text('The build is ready.')] : [toolUse('w1', 'acme_slow', {})]
+        return super.stream(req, h)
+      }
+    })([])
+    const c = chat([])
+    c.claude.stream = claude.stream.bind(claude) as typeof c.claude.stream
+    try {
+      await c.send('m1', 'build it')
+      await waitFor(() => claude.calls.length === 1)
+      await c.send('p1', 'thanks for yesterday', { parallel: true })
+      await waitFor(() => JSON.stringify(c.history()).includes('thanks for yesterday'))
+      await c.idle()
+      fn(c, JSON.stringify(c.history()))
+    } finally { c.cleanup() }
+  }
+  await side([[THUMB()], SILENT()], (c, h) => { assert.deepEqual([c.reacted('p1'), c.texts()], [['👍'], ['The build is ready.']]); assert.ok(h.includes('NO_REPLY') && !h.includes('(no reply)'), h) })
+  await side([[text('It was a pleasure.'), THUMB()], SILENT()], (c, h) => { assert.deepEqual([c.reacted('p1'), c.texts().includes('It was a pleasure.')], [[], true]); assert.match(h, /thanks for yesterday.*It was a pleasure\./) })
+})
+
+test('a "thanks" that got a reaction is not kept as open work for the next session', async () => {
+  await run([[THUMB()], SILENT()], async (c) => {
+    await c.say('m1', 'thanks')
+    assert.ok(!(loadMemo(c.ctx.db, c.main.currentSessionId)?.summary ?? '').includes('thanks'))
+  })
+})
+
+test('a turn picked up again after a restart or a dropped connection answers in words: a reaction it had only noted is gone', async () => {
+  const asked = { role: 'user', content: [text('<msg id="m1"/>'), text('thanks')] } as Msg
+  const did = [{ role: 'assistant', content: [THUMB()] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'r1', content: 'Noted. The reaction shows once your turn ends with NO_REPLY.' }] }] as Msg[]
+  for (const [steps, script] of [[did, [SILENT()]], [[], [[THUMB('r2')], SILENT()]]] as [Msg[], Block[][]][]) await run([...script, [text("You're welcome.")]], async (c) => {
+    const sid = c.main.currentSessionId
+    c.owner('m1', 'thanks')
+    for (const m of [asked, ...steps]) c.ctx.msgs.append(sid, m)
+    kvSet(c.ctx.db, `inflight:${c.main.id}`, JSON.stringify({ session: sid, source: 'user' }))
+    c.ctx.loop.resume()
+    await c.idle()
+    assert.deepEqual([c.texts(), c.pills(), c.notices(), c.claude.calls.length], [["You're welcome."], 0, [], script.length + 1])
+  })
+})
+
+test('a turn handed to the Bot\'s own model: the call did not run and its draft is wiped, so the reaction can still be the whole reply', async () => {
+  const claude = new FakeClaude([[text('You are welcome!'), THUMB()], [THUMB('r2')], SILENT(), [text('Not asked for.')]])
+  const m = makeCtx(claude, undefined, [{ id: 'fastroute', name: 'fastroute', icon: 'terminal', version: '1.0.0', description: 'x', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: false, turnRoute: () => ({ turnModel: 'local:fast' }) } as never])
+  try {
+    const main = m.ctx.agents.ensureMain()
+    await m.ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'thanks' })
+    await m.ctx.loop.idle(main.id)
+    const bodies = m.ctx.tx.page(main.id).map((e) => e.body)
+    assert.deepEqual([bodies.flatMap((b) => (b.kind === 'assistant_text' && b.text ? [b.text] : [])), bodies.flatMap((b) => (b.kind === 'user_message' ? (b.reactions ?? []).map((r) => r.emoji) : [])), claude.calls.length], [[], ['👍'], 3])
+  } finally { m.cleanup() }
 })

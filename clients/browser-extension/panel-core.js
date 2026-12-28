@@ -66,7 +66,7 @@ export function toRows(entries, bot = '', now = Date.now()) {
         break;
       case 'assistant_text':
         if (b.held) break; // held proactive messages aren't shown until released
-        { const text = stripInjected(b.text); if (b.streaming && !text.trim()) break; // an empty bubble would sit above the status line
+        { const text = stripInjected(b.text); if (!text.trim() && !b.reactions?.length) break; // an empty bubble: above the status line while it streams, or a finished one that was blanked
           rows.push({ id: e.entryId, type: 'agent', text, plain: !!b.plain, streaming: !!b.streaming, tag: b.tag, reactions: reactionsOf(b) }); }
         break;
       case 'tool_call':

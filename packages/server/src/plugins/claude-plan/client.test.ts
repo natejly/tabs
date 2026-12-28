@@ -367,44 +367,22 @@ test('9. tool continuation keeps one process even when earlier result content wa
   } finally { r.cleanup() }
 })
 
-test('9. a turn that a tool ended: the next message goes out on that call\'s result, in the same process', async () => {
-  const r = rig({ turns: [[{ blocks: [U('u1', 'echo2'), U('u2', 'echo2', { x: 'b' })] }, T('next answer')], [T('seeded')]] })
-  const tools = [{ name: 'echo2', description: 'e', input_schema: { type: 'object', properties: {} } }] as never
-  const done: Msg = { role: 'assistant', content: [{ type: 'text', text: '(done)' }] as never }
-  try {
-    const h: Msg[] = [{ role: 'user', content: 'thanks' }]
-    const a1 = await r.client.stream(req({ messages: h, tools }), handlers().h)
-    h.push({ role: 'assistant', content: a1.content as never }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'first' }, { type: 'tool_result', tool_use_id: 'u2', content: 'second' }] as never }, done, { role: 'user', content: [{ type: 'text', text: 'and now?' }] as never })
-    const system = [{ type: 'text', text: 'You are a Bot.', cache_control: { type: 'ephemeral' } }, { type: 'text', text: 'It is Wednesday.' }] as never
-    const a2 = await r.client.stream(req({ messages: h, tools, system }), handlers().h)
-    assert.equal((a2.content[0] as { text: string }).text, 'next answer')
-    assert.deepEqual([r.of('start').length, r.of('stdin').length], [1, 1], 'nothing restarted, nothing sent twice')
-    const got = r.of('call').map((c) => c.text as string)
-    assert.equal(got[0], 'first')
-    assert.match(got[1]!, /^second\|\(This replaces[^|]*<system-context>\nIt is Wednesday\.[^|]*\|\(That call ended your turn[^|]*\|and now\?$/)
-    // a history that does not match, or a file that cannot ride on a result, starts over as before
-    h.push({ role: 'assistant', content: a2.content as never }, { role: 'user', content: 'x' })
-    h[0] = { role: 'user', content: 'changed' }
-    await r.client.stream(req({ messages: h, tools }), handlers().h)
-    assert.equal(r.of('start').length, 2)
-  } finally { r.cleanup() }
-})
-
-test('9. a reaction to "thanks", or to news, does not restart the process for the next message', async () => {
+test('9. a turn that ended without words on purpose does not restart the process for the next message', async () => {
   const react = { blocks: [U('r1', 'react', { emoji: '👍' })] }
-  for (const [msg, script] of [['thanks', [[T('The plan is X.')], [react, T('Next is Y.')]]], ['I will be out tomorrow', [[T('The plan is X.')], [react, { blocks: [] }], [T('Next is Y.')]]]] as const) {
+  for (const silent of [T('NO_REPLY'), T('No_reply.'), { blocks: [] }]) {
+    const script = [[T('The plan is X.')], [react, silent], [T('Next is Y.')]]
     const r = loopRig({ turns: script }, {})
     const ask = async (t: string) => { await r.ask(t); await r.ctx.loop.idle(r.main.id) }
     const texts = () => r.ctx.tx.page(r.main.id).flatMap((e) => (e.body.kind === 'assistant_text' ? [e.body.text] : []))
     try {
       await ask('what is the plan?')
-      await ask(msg)
-      assert.deepEqual(texts(), ['The plan is X.'], msg)
+      await ask('thanks')
+      assert.deepEqual(texts(), ['The plan is X.'])
       const chats = () => r.of('start').filter((e) => e.argv.includes('--input-format')).length // not the one-shot helpers
       const before = chats()
       await ask('and now?')
-      assert.deepEqual([texts().at(-1), chats()], ['Next is Y.', before], msg)
-      assert.doesNotMatch(JSON.stringify(r.of('stdin').at(-1)!.content), /"text":"<prior_conversation>[\s\S]*and now\?/, msg)
+      assert.deepEqual([texts().at(-1), chats()], ['Next is Y.', before], JSON.stringify(silent))
+      assert.doesNotMatch(JSON.stringify(r.of('stdin').at(-1)!.content), /"text":"<prior_conversation>[\s\S]*and now\?/)
     } finally { r.cleanup() }
   }
 })

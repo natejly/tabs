@@ -1,170 +1,337 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Block } from './claude.js'
+import type { Block, ClaudeClient } from './claude.js'
 import { BlockStreams } from './loop.js'
-import { FakeBox, FakeClaude, holdFirstCall, makeCtx, text, thinking, toolUse, waitFor } from './testutil.js'
+import { FakeBox, FakeClaude, holdFirstCall, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import type { ToolDef, TurnState } from './tools/types.js'
 
-/** The generic ToolDef hooks that let one tool be, or stand in for, the reply: `endsTurn` as a function, `quietAfter`, `takesBack`, and what a call may read of its turn (`batch`, `answered`). */
+/** The generic ToolDef hooks for a call after which silence is the right end of a turn: `quietAfter`, `quietEnd`, and what a call may read of its turn (`soFar`). */
 
 type Script = ConstructorParameters<typeof FakeClaude>[0]
 const tool = (name: string, extra: Partial<ToolDef>): ToolDef => ({ name, description: name, required: [], properties: {}, readOnly: true, summary: () => 's', run: async () => 'done', ...extra })
-async function run(script: Script, tools: ToolDef[], fn: (c: { claude: FakeClaude; ctx: ReturnType<typeof makeCtx>['ctx']; id: string; go(t?: string): Promise<void>; texts(): string[]; notices(): string[]; nudges(): string[] }) => Promise<void>): Promise<void> {
+const boom = tool('acme_boom', { run: async () => { throw new Error('no') } })
+const work = tool('acme_work', {})
+interface C { claude: FakeClaude; ctx: ReturnType<typeof makeCtx>['ctx']; id: string; go(t?: string): Promise<void>; texts(): string[]; notices(): string[]; nudges(): string[]; last(): unknown; heard: string[] }
+async function run(script: Script, tools: ToolDef[], fn: (c: C) => Promise<void>): Promise<void> {
   const claude = new FakeClaude(script)
-  const { ctx, cleanup } = makeCtx(claude, new FakeBox(), [{ id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: tools.map((t) => t.name), outbound: [], defaultEnabled: false, tools } as never])
+  const heard: string[] = []
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox(), [{ id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: tools.map((t) => t.name), outbound: [], defaultEnabled: false, tools, turnDone: (_c: unknown, e: { text: string }) => { heard.push(e.text) } } as never])
   try {
     const main = ctx.agents.ensureMain()
     ctx.agents.update(main.id, { plugins: ['core', 'acme'] })
     const bodies = () => ctx.tx.page(main.id).map((e) => e.body)
     await fn({
-      claude, ctx, id: main.id,
+      claude, ctx, id: main.id, heard,
       go: async (t = 'go') => { await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: t }); await ctx.loop.idle(main.id) },
       texts: () => bodies().flatMap((b) => (b.kind === 'assistant_text' && b.text.trim() ? [b.text] : [])),
       notices: () => bodies().flatMap((b) => (b.kind === 'notice' ? [b.text] : [])),
       nudges: () => ctx.trace.tail(200).filter((l) => l.includes('"nudge"')).map((l) => (JSON.parse(l) as { kind: string }).kind),
+      last: () => ctx.msgs.load(ctx.agents.get(main.id)!.currentSessionId).at(-1),
     })
   } finally { cleanup() }
 }
+/** A tool whose calls allow silence; `ends` notes what `quietEnd` was given. */
+const quiet = (ends: unknown[] = [], extra: Partial<ToolDef> = {}) => tool('acme_quiet', { quietAfter: (o) => o.startsWith('done'), quietEnd: (i) => { ends.push(i.n) }, ...extra })
+const Q = (id = 'q1', n = 1) => toolUse(id, 'acme_quiet', { n })
+const W = (id = 'w1') => toolUse(id, 'acme_work', {})
+const silence: [string, Block[]][] = [['NO_REPLY', [text('NO_REPLY')]], ['odd case', [text(' No_reply. ')]], ['empty text', [text('')]], ['nothing', []], ['an emoji', [text('👍')]]]
 
-test('endsTurn as a function: decided by the output of the call, and told when another call of the reply failed', async () => {
-  const seen: [string, boolean][] = []
-  const end = (out: string) => tool('acme_end', { run: async () => out, endsTurn: (o, failed) => { seen.push([o, failed]); return o === 'over' && !failed } })
-  const boom = tool('acme_boom', { run: async () => { throw new Error('no') } })
-  await run([[toolUse('t1', 'acme_end', {})], [text('more')]], [end('over')], async (c) => {
+test('quietAfter: silence right after it ends the turn, without a nudge, a notice or a bubble, and quietEnd runs once per call', async () => {
+  for (const [what, reply] of silence) {
+    const ends: unknown[] = []
+    await run([[Q('q1', 1), Q('q2', 2)], reply], [quiet(ends)], async (c) => {
+      await c.go()
+      assert.deepEqual([c.claude.calls.length, c.nudges(), c.notices(), ends, c.heard], [2, [], [], [1, 2], ['']], what)
+      assert.ok(!c.ctx.tx.page(c.id).some((e) => e.body.kind === 'assistant_text'), `${what}: no row, not a blank one either`)
+      assert.deepEqual(c.last(), { role: 'assistant', content: [{ type: 'text', text: 'NO_REPLY' }] }, `${what}: the history does not read as if a reply was missing`)
+    })
+  }
+})
+
+test('quietAfter: silence is not right when something else was done, before, beside or after it, or when the call itself says no or failed', async () => {
+  const no = quiet([], { run: async () => 'open' })
+  const cases: [string, Script, ToolDef[]][] = [
+    ['before', [[W()], [Q()]], [quiet(), work]],
+    ['beside', [[Q(), W()]], [quiet(), work]],
+    ['after', [[Q()], [W()]], [quiet(), work]],
+    ['a failed call', [[Q(), toolUse('b1', 'acme_boom', {})]], [quiet(), boom]],
+    ['its output says no', [[Q()]], [no]],
+    ['one says yes, one says no', [[Q('q1', 1), Q('q2', 2)]], [quiet([], { run: async (i) => (i.n === 1 ? 'done' : 'open') })]],
+    ['it failed', [[Q()]], [quiet([], { run: async () => { throw new Error('no') } })]],
+    ['no hook', [[Q()]], [tool('acme_quiet', {})]],
+  ]
+  for (const [what, steps, tools] of cases) {
+    const ends: unknown[] = []
+    for (const t of tools) if (t.quietEnd) t.quietEnd = (i) => { ends.push(i.n) }
+    await run([...steps, [text('NO_REPLY')], [text('Told.')]], tools, async (c) => {
+      await c.go()
+      assert.deepEqual([c.nudges().includes('empty'), c.texts(), ends], [true, ['Told.'], []], what)
+    })
+  }
+})
+
+test('an emoji alone after work is the reply, as without a quiet call: it shows', () => run([[Q(), W()], [text('👍')]], [quiet(), work], async (c) => {
+  await c.go()
+  assert.deepEqual([c.texts(), c.nudges()], [['👍'], []])
+}))
+
+test('a failed quiet call that is made again leaves nothing to tell: silence is right behind the second one', () => {
+  let n = 0
+  const ends: unknown[] = []
+  return run([[Q('q1', 1)], [Q('q2', 2)], [text('NO_REPLY')]], [quiet(ends, { run: async () => { if (!n++) throw new Error('bad id'); return 'done' } })], async (c) => {
     await c.go()
-    assert.equal(c.claude.calls.length, 1)
-    assert.deepEqual(c.ctx.msgs.load(c.ctx.agents.get(c.id)!.currentSessionId).at(-1), { role: 'assistant', content: [{ type: 'text', text: '(done)' }] })
+    assert.deepEqual([c.claude.calls.length, c.texts(), c.nudges().includes('empty'), ends], [3, [], false, [2]])
   })
-  await run([[toolUse('t1', 'acme_end', {})], [text('more')]], [end('go on')], async (c) => { await c.go(); assert.deepEqual(c.texts(), ['more']) })
-  await run([[toolUse('t1', 'acme_end', {}), toolUse('t2', 'acme_boom', {})], [text('that failed')]], [end('over'), boom], async (c) => { await c.go(); assert.deepEqual(c.texts(), ['that failed']) })
-  assert.deepEqual(seen, [['over', false], ['go on', false], ['over', true]])
 })
 
-test('endsTurn as a function: a hook that throws, or words that announce work, let the turn go on; a plain `true` still ends it', async () => {
-  const throwing = tool('acme_end', { endsTurn: () => { throw new Error('bug') } })
-  await run([[toolUse('t1', 'acme_end', {})], [text('more')]], [throwing], async (c) => { await c.go(); assert.deepEqual(c.texts(), ['more']) })
-  for (const [endsTurn, calls] of [[() => true, 2], [true, 1]] as const) await run([[text("I'll fix the header now."), toolUse('t1', 'acme_end', {})], [text('Fixed.')]], [tool('acme_end', { endsTurn })], async (c) => { await c.go(); assert.equal(c.claude.calls.length, calls) })
+test('a search the provider ran itself is work, also with words beside it', async () => {
+  const server = [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: {} }, { type: 'web_search_tool_result', tool_use_id: 's1', content: [] }] as unknown as Block[]
+  for (const first of [[...server, Q()], [text('Hello there.'), ...server, Q()]]) await run([first, [text('NO_REPLY')], [text('Told.')]], [quiet()], async (c) => {
+    await c.go()
+    assert.deepEqual(c.nudges(), ['empty'])
+  })
+  const ends: unknown[] = []
+  await run([[Q()], [...server, text('NO_REPLY')], [text('Told.')]], [quiet(ends)], async (c) => { await c.go(); assert.deepEqual([c.nudges(), ends], [['empty'], []]) }) // searched in the silent step itself
 })
 
-test('quietAfter: an empty reply right after it is not asked again; without it, after other output, or once the owner spoke, it is', async () => {
-  const quiet = (out: string) => tool('acme_quiet', { run: async () => out, quietAfter: (o) => { if (o === 'bug') throw new Error('bug'); return o === 'all said' } })
-  const script = (): Script => [[toolUse('t1', 'acme_quiet', {})], [text('')], [text('A reply.')]]
-  await run(script(), [quiet('all said')], async (c) => { await c.go(); assert.deepEqual([c.claude.calls.length, c.nudges(), c.notices()], [2, [], []]) })
-  for (const out of ['something is open', 'bug']) await run(script(), [quiet(out)], async (c) => { await c.go(); assert.deepEqual([c.nudges(), c.texts()], [['empty'], ['A reply.']], out) })
-  await run(script(), [tool('acme_quiet', { run: () => new Promise((r) => setTimeout(() => r('all said'), 200)), quietAfter: () => true })], async (c) => {
-    await c.ctx.loop.sendPrompt({ agentId: c.id, messageId: 'm1', text: 'go' })
-    await waitFor(() => c.claude.calls.length === 1)
-    await c.ctx.loop.sendPrompt({ agentId: c.id, messageId: 's1', text: 'and B?' })
-    await c.ctx.loop.idle(c.id)
+test('words after it: they are the reply, and quietEnd does not run', async () => {
+  const ends: unknown[] = []
+  await run([[Q()], [text('Here it is.')]], [quiet(ends)], async (c) => { await c.go(); assert.deepEqual([c.texts(), c.heard, ends], [['Here it is.'], ['Here it is.'], []]) })
+  await run([[Q()], [text('Here it is.'), W()], [text('NO_REPLY')], [text('Told.')]], [quiet(ends), work], async (c) => { await c.go(); assert.deepEqual([c.texts(), ends], [['Here it is.', 'Told.'], []]) })
+  await run([[Q('q1', 1)], [text('Here it is.'), Q('q2', 2)], []], [quiet(ends)], async (c) => { await c.go(); assert.deepEqual([c.texts(), ends], [['Here it is.'], []]) })
+})
+
+test('Stop, an error or a refusal after it: quietEnd does not run', async () => {
+  const ends: unknown[] = []
+  await run([[Q()], () => { throw new Error('provider fell over') }], [quiet(ends)], async (c) => { await c.go(); assert.deepEqual(ends, []) })
+  const stop = (reason: string): Promise<void> => run([[Q()], []], [quiet(ends)], async (c) => {
+    const orig = c.claude.stream.bind(c.claude)
+    c.claude.stream = async (req, h) => {
+      const m = await orig(req, h)
+      if (c.claude.calls.length < 2) return m
+      if (reason === 'stop') void c.ctx.loop.interrupt(c.id)
+      return reason === 'stop' ? m : { ...m, stop_reason: reason as 'refusal' }
+    }
+    await c.go()
+    assert.deepEqual([c.claude.calls.length, ends], [2, []], reason)
+  })
+  await stop('stop')
+  await stop('refusal')
+})
+
+test('a quietEnd that throws does not cost the turn, and the others still run', () => {
+  const ends: unknown[] = []
+  return run([[Q('q1', 1), Q('q2', 2)], []], [quiet([], { quietEnd: (i) => { if (i.n === 1) throw new Error('bug'); ends.push(i.n) } })], async (c) => {
+    await c.go()
+    assert.deepEqual([ends, c.heard], [[2], ['']])
+  })
+})
+
+test('after a nudge words are owed, whatever quiet call follows', async () => {
+  const ends: unknown[] = []
+  await run([[], [text('NO_REPLY')]], [quiet(ends)], async (c) => { await c.go(); assert.deepEqual(c.nudges(), ['empty']) })
+  await run([[], [Q()], []], [quiet(ends)], async (c) => { await c.go(); assert.deepEqual([c.nudges(), c.notices().length, ends], [['empty'], 1, []]) })
+  await run([[Q(), toolUse('b1', 'acme_boom', {})], [text('👍')], [text('NO_REPLY')], [text('Told.')]], [quiet(ends), boom], async (c) => { await c.go(); assert.deepEqual([c.nudges(), c.texts().at(-1), ends], [['error', 'recover', 'empty'], 'Told.', []]) })
+  await run([[text("I'll create the file now.")], [Q()], [], [text('Created it.')]], [quiet(ends)], async (c) => {
+    await c.go()
+    assert.deepEqual([c.nudges(), c.texts().at(-1), ends], [['promise', 'empty'], 'Created it.', []])
+  })
+})
+
+test('words beside a quiet call that only announce something leave it open, also after work or a call that failed', async () => {
+  for (const [first, say] of [[[], "I'll fix it now."], [[[W()]], 'Let me check that.'], [[[toolUse('b1', 'acme_boom', {})]], "I'll fix it now."]] as [Block[][], string][]) {
+    const ends: unknown[] = []
+    await run([...first, [text(say), Q()], [text('NO_REPLY')], [text('It is fixed.')]], [quiet(ends), work, boom], async (c) => {
+      await c.go()
+      assert.deepEqual([c.nudges().at(-1), c.texts().at(-1), ends], ['empty', 'It is fixed.', []], say)
+    })
+  }
+})
+
+test('words with only a quiet call and silence behind them are checked like any other reply', async () => {
+  const add = toolUse('f1', 'file_create', { path: 'a.txt', content: 'hi' })
+  const after = async (tail: Block[][]): Promise<string[]> => {
+    let nudges: string[] = []
+    await run([[add], ...tail, [text('I read it back, it is there.')]], [quiet(), tool('file_create', { readOnly: false, properties: { path: { type: 'string' }, content: { type: 'string' } } })], async (c) => {
+      await c.go()
+      nudges = c.nudges()
+    })
+    return nudges
+  }
+  assert.deepEqual(await after([[text('I wrote a.txt.')]]), ['verify'])
+  assert.deepEqual(await after([[text('I wrote a.txt.'), Q()], [text('NO_REPLY')]]), ['verify'])
+})
+
+test('an open plan step: silence does not end the turn', () => {
+  const ends: unknown[] = []
+  const todo = (status: string) => toolUse(`t-${status}`, 'todo_write', { todos: [{ content: 'Fix the header', status }] })
+  return run([[todo('in_progress')], [text('Started.'), Q()], [text('NO_REPLY')], [todo('completed')], [text('Fixed.')]], [quiet(ends)], async (c) => {
+    await c.go()
+    assert.deepEqual([c.nudges()[0], c.texts().at(-1), ends], ['plan', 'Fixed.', []])
+  })
+})
+
+test('the turn still hands on words it had shown before it ended in silence', async () => {
+  for (const script of [[[text('All good.'), Q()], []], [[text('Two are open.'), Q()], []]] as Script[]) await run(script, [quiet()], async (c) => {
+    const said = ((script[0] as Block[])[0] as { text: string }).text
+    await c.go()
+    assert.deepEqual([c.heard, c.texts(), c.nudges()], [[said], [said], []])
+  })
+  // a reply cut off at the output limit and continued counts whole
+  await run([[text('The first half, ')], [text('and the rest.'), Q()], []], [quiet()], async (c) => {
+    const step = c.claude.stream.bind(c.claude)
+    c.claude.stream = async (req, h) => { const m = await step(req, h); return c.claude.calls.length === 1 ? { ...m, stop_reason: 'max_tokens' } : m }
+    await c.go()
+    assert.deepEqual(c.heard, ['The first half, and the rest.'])
+  })
+  // filler beside working calls is none
+  await run([[text('Let me check.'), W()], [text('It is fine.'), Q()], []], [quiet(), work], async (c) => { await c.go(); assert.deepEqual(c.heard, ['It is fine.']) })
+})
+
+test('filler beside a quiet call behind work is taken back as ever, so the words are asked for again', () => run([[W()], [text('Let me tidy that up.'), Q()], [], [text('I moved it to 5pm.')]], [quiet(), work], async (c) => {
+  await c.go()
+  assert.deepEqual([c.texts(), c.nudges()], [['I moved it to 5pm.'], ['empty']])
+}))
+
+test('a message sent during the silent step is answered by the same turn, after quietEnd ran', () => {
+  const ends: unknown[] = []
+  return run([[Q()], [], [text('Sunny.')]], [quiet(ends)], async (c) => {
+    const orig = c.claude.stream.bind(c.claude)
+    c.claude.stream = async (req, h) => { const m = await orig(req, h); if (c.claude.calls.length === 2) await c.ctx.loop.sendPrompt({ agentId: c.id, messageId: 's1', text: 'and the weather?' }); if (c.claude.calls.length === 3) assert.deepEqual(ends, [1]); return m }
+    await c.go()
+    assert.deepEqual([c.texts(), ends, c.nudges(), c.heard], [['Sunny.'], [1], [], ['Sunny.']])
+  })
+})
+
+test('a message sent while the quiet call runs is owed a reply: silence is asked again', () => run([[Q()], [], [text('A reply.')]], [quiet([], { run: () => new Promise((r) => setTimeout(() => r('done'), 200)) })], async (c) => {
+  await c.ctx.loop.sendPrompt({ agentId: c.id, messageId: 'm1', text: 'go' })
+  await waitFor(() => c.claude.calls.length === 1)
+  await c.ctx.loop.sendPrompt({ agentId: c.id, messageId: 's1', text: 'and B?' })
+  await c.ctx.loop.idle(c.id)
+  assert.deepEqual([c.nudges(), c.texts()], [['empty'], ['A reply.']])
+}))
+
+test('the owner\'s send-now that cuts the silent step is owed a reply too', async () => {
+  const now = (c: C) => c.ctx.loop.sendPrompt({ agentId: c.id, messageId: 's1', text: 'and B?', now: true })
+  await run([[Q()], [text('NO_REPLY')], [text('A reply.')]], [quiet()], async (c) => {
+    const step = c.claude.stream.bind(c.claude)
+    let cut = false
+    c.claude.stream = async (req, h) => {
+      if (cut || !c.claude.calls.length) return step(req, h)
+      cut = true
+      const aborted = new Promise<never>((_, no) => req.signal!.addEventListener('abort', () => no(new Error('aborted'))))
+      await Promise.race([aborted, now(c)])
+      return aborted
+    }
+    await c.go()
     assert.deepEqual([c.nudges(), c.texts()], [['empty'], ['A reply.']])
   })
 })
-test('quietAfter: a reply that only announces work is still held to it', () => run([[toolUse('t1', 'acme_quiet', {})], [text("I'll create the file now.")], [text('Created it.')]], [tool('acme_quiet', { quietAfter: () => true })], async (c) => {
-  await c.go()
-  assert.deepEqual(c.nudges(), ['promise'])
-}))
 
-test('quietAfter: silence is not right once another call failed, after a nudge, or when the owner wrote as the reply was finished', async () => {
-  const quiet = tool('acme_quiet', { quietAfter: () => true })
-  await run([[toolUse('t1', 'acme_quiet', {}), toolUse('t2', 'acme_boom', {})], [text('')], [text('That failed.')]], [quiet, tool('acme_boom', { run: async () => { throw new Error('no') } })], async (c) => {
-    await c.go()
-    assert.deepEqual([c.nudges().includes('empty'), c.texts()], [true, ['That failed.']])
-  })
-  await run([[toolUse('t1', 'acme_quiet', {})], [text("I'll create the file now.")], [text('')], [text('Created it.')]], [quiet], async (c) => {
-    await c.go()
-    assert.deepEqual([c.nudges(), c.texts().at(-1)], [['promise', 'empty'], 'Created it.'])
-  })
-  await run([[toolUse('t1', 'acme_quiet', {})], [text('A is done.')], [text('')], [text('B is fine too.')]], [quiet], async (c) => {
-    const orig = c.claude.stream.bind(c.claude)
-    c.claude.stream = async (req, h) => { const m = await orig(req, h); if (c.claude.calls.length === 2) await c.ctx.loop.sendPrompt({ agentId: c.id, messageId: 's1', text: 'and B?' }); return m }
-    await c.go()
-    assert.deepEqual([c.nudges(), c.texts()], [['empty'], ['A is done.', 'B is fine too.']])
-  })
+/** A client that stops its own step on a send-now, and hands back what it had as a finished reply: `half`, in the n-th step. */
+const cutAt = (c: C, n: number, half: string, t: string): void => {
+  const step = c.claude.stream.bind(c.claude), client: ClaudeClient = c.claude
+  let on = false
+  client.interrupt = () => on
+  c.claude.stream = async (req, h) => {
+    if (c.claude.calls.length !== n || on) return step(req, h)
+    on = true
+    h.start('text')
+    for (const d of half.match(/.{1,3}/gs)!) h.delta('text', d)
+    await c.ctx.loop.sendPrompt({ agentId: c.id, messageId: 's1', text: t, now: true })
+    client.interrupt = () => false
+    return { id: 'cut', type: 'message', role: 'assistant', model: req.model, content: [text(half)], stop_reason: 'end_turn' } as never
+  }
+}
+
+test('a send-now that cuts the answer (a client that hands back the half as a reply): what was done is still owed words', async () => {
+  for (const half of ['It went to', '(Interrupted: the owner sent a new message.)']) {
+    const ends: unknown[] = []
+    await run([[W()], [Q()], [text('NO_REPLY')], [text('It went to Bob, and he has to sign it.')]], [quiet(ends), work], async (c) => {
+      cutAt(c, 1, half, 'thanks')
+      await c.go()
+      assert.deepEqual([c.nudges(), c.texts().at(-1), ends, c.heard], [['empty'], 'It went to Bob, and he has to sign it.', [], ['It went to Bob, and he has to sign it.']], half)
+    })
+  }
 })
 
-test('a turn that ends without new words hands on the last ones it showed, and its history says it is done; a plain `true` hands on none', async () => {
-  const cases: [Partial<ToolDef>, Script, string][] = [
-    [{ endsTurn: () => true }, [[text('All good.'), toolUse('t1', 'acme_end', {})]], 'All good.'],
-    [{ endsTurn: () => true, takesBack: () => true }, [[text('Hi'), toolUse('t1', 'acme_end', {})]], ''],
-    [{ quietAfter: () => true }, [[text('All good.'), toolUse('t1', 'acme_end', {})], [text('')]], 'All good.'],
-    [{ quietAfter: () => true }, [[text('Let me check.'), toolUse('t1', 'acme_end', {})], [text('')]], ''],
-    [{ endsTurn: true }, [[text('All good.'), toolUse('t1', 'acme_end', {})]], ''],
-  ]
-  for (const [i, [extra, script, want]] of cases.entries()) await run(script, [tool('acme_end', extra)], async (c) => {
-    const heard: string[] = []
-    c.ctx.plugins.get('acme')!.turnDone = (_c, e) => { heard.push(e.text) }
-    await c.go()
-    assert.deepEqual(heard, [want], `case ${i}`)
-    assert.deepEqual(c.ctx.msgs.load(c.ctx.agents.get(c.id)!.currentSessionId).at(-1)!.content, [{ type: 'text', text: '(done)' }], `case ${i}`)
-  })
+test('a send-now that cuts the silent word: no half of it shows, quietEnd runs, and only the new message is still owed a reply', async () => {
+  for (const [tail, texts, nudges] of [[[[text('Two are open.')]], ['Two are open.'], []], [[[Q('q2', 2)], [text('NO_REPLY')], [text('Two are open.')]], ['Two are open.'], ['empty']]] as [Block[][], string[], string[]][]) {
+    const ends: unknown[] = []
+    await run([[Q()], ...tail], [quiet(ends)], async (c) => {
+      cutAt(c, 1, 'NO_RE', 'and how many are open?')
+      await c.go()
+      assert.deepEqual([c.ctx.tx.page(c.id).flatMap((e) => (e.body.kind === 'assistant_text' ? [e.body.text] : [])), ends, c.nudges()], [texts, [1], nudges])
+    })
+  }
 })
 
-test('takesBack: words are held while it says so, dropped with the call, shown without it; other tools and a cut-off reply drop nothing', async () => {
-  const take = tool('acme_take', { takesBack: (t) => t.startsWith('Hi') && t.length < 20 })
-  await run([[text('Hi there'), toolUse('t1', 'acme_take', {})], [text('Then this.')]], [take], async (c) => {
-    await c.go()
-    assert.deepEqual(c.texts(), ['Then this.'])
-    assert.equal(c.ctx.tx.page(c.id).filter((e) => e.body.kind === 'assistant_text').length, 1, 'no empty bubble')
-  })
-  await run([[text('Hi there')]], [take], async (c) => { await c.go(); assert.deepEqual(c.texts(), ['Hi there']) })
-  await run([[text('Hi there'), toolUse('t1', 'acme_other', {})], [text('Then this.')]], [take, tool('acme_other', {})], async (c) => { await c.go(); assert.deepEqual(c.texts(), ['Hi there', 'Then this.']) })
-  await run([[text('Hi there, and a lot more than that'), toolUse('t1', 'acme_take', {})], [text('Then this.')]], [take], async (c) => { await c.go(); assert.deepEqual(c.texts(), ['Hi there, and a lot more than that', 'Then this.']) })
-  await run([[text('Hi there'), toolUse('t1', 'acme_take', {})], [text('Then this.')]], [tool('acme_take', { takesBack: () => { throw new Error('bug') } })], async (c) => { await c.go(); assert.deepEqual(c.texts(), ['Hi there', 'Then this.']) })
-  await run([[text('Hi there'), toolUse('t1', 'acme_take', {})], [text('Then this.')]], [take], async (c) => {
-    const orig = c.claude.stream.bind(c.claude)
-    c.claude.stream = async (req, h) => { const m = await orig(req, h); return c.claude.calls.length === 1 ? { ...m, stop_reason: 'max_tokens' } : m }
-    await c.go()
-    assert.deepEqual(c.texts(), ['Hi there', 'Then this.'])
-  })
+test('a plain "No" is a word, though NO_REPLY starts with it', () => {
+  const ends: unknown[] = []
+  return run([[Q()], [text('No')]], [quiet(ends)], async (c) => { await c.go(); assert.deepEqual([c.texts(), ends], [['No'], []]) })
 })
 
-test('BlockStreams: held words are not "seen", open in order with what came after them, and are never left streaming', () => {
+test('TurnState.soFar: nothing yet, or words beside quiet calls only; absent once the turn did, said or read anything else', async () => {
+  const seen = async (script: Script, steer?: string): Promise<unknown[]> => {
+    const out: unknown[] = []
+    await run([...script, [text('Ok, done.')], [text('Ok, done.')]], [quiet([], { run: async (_i, c: { turn: TurnState }) => { out.push(c.turn.soFar); return 'done' } }), work], async (c) => {
+      const hold = holdFirstCall(c.claude)
+      await c.ctx.loop.sendPrompt({ agentId: c.id, messageId: 'm1', text: 'go' })
+      await waitFor(hold.started)
+      if (steer) await c.ctx.loop.sendPrompt({ agentId: c.id, messageId: 's1', text: steer })
+      hold.release()
+      await c.ctx.loop.idle(c.id)
+    })
+    return out
+  }
+  for (const [say, want] of [['Two are open.', 'words'], ['谢谢', 'words'], ['No', 'words'], ['Let me check.', undefined], ['👍 !', 'nothing'], ['👍\n\nNO_REPLY', 'nothing'], ['', 'nothing']] as const) assert.deepEqual(await seen([[text(say), Q()]]), [want], say)
+  assert.deepEqual(await seen([[Q()], [Q('q2')]]), ['nothing', 'nothing'])
+  assert.deepEqual(await seen([[text('Two are open.'), Q()], [Q('q2')]]), ['words', 'words'])
+  assert.deepEqual(await seen([[Q(), W()], [Q('q2')]]), [undefined, undefined])
+  assert.deepEqual(await seen([[W()], [text('Two are open.'), Q()]]), ['words'])
+  assert.deepEqual(await seen([[Q()], [Q('q2')]], 'thanks'), ['nothing', undefined]) // a message read since
+  assert.deepEqual(await seen([[text('Two are open.')], [Q()]], 'thanks'), [undefined])
+})
+
+test('BlockStreams: text opens with its first letter; one with nothing to read in it waits for the end, and stays out of the chat where silence is right', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const main = ctx.agents.ensureMain()
     const t = { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: 'm' }
-    const make = () => new BlockStreams(ctx, t, false, undefined, undefined, undefined, (x) => x.length < 6)
-    const kinds = () => ctx.tx.page(main.id).map((e) => e.body).flatMap((b) => (b.kind === 'assistant_text' ? [`text:${b.text}`] : b.kind === 'thinking' ? [`thinking:${b.summary}`] : []))
+    const texts = () => ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'assistant_text' ? [e.body.text] : []))
+    const make = () => { const s = new BlockStreams(ctx, t, false); s.start('text'); return s }
     const a = make()
-    a.start('text'); a.delta('text', 'Hi')
-    a.start('thinking'); a.delta('thinking', 'hm')
-    assert.deepEqual([a.seen(), a.openCount(), kinds()], ['', 0, []])
-    a.close(true) // Stop, or a failed call: what was held never shows
-    assert.deepEqual(kinds(), [])
-    a.start('text'); a.delta('text', 'Now long enough')
-    assert.deepEqual([a.openCount(), kinds().map((k) => k.split(':')[0])], [3, ['text', 'thinking', 'text']])
-    a.finish([text('Hi'), thinking('hm'), text('Now long enough')])
-    assert.deepEqual([a.openCount(), kinds()], [0, ['text:Hi', 'thinking:hm', 'text:Now long enough']])
+    a.delta('text', '👍')
+    assert.deepEqual([texts(), a.seen()], [[], ''])
+    a.finish([text('👍')], true)
+    assert.deepEqual(texts(), [])
     const b = make()
-    b.start('text'); b.delta('text', 'Shown words')
-    assert.equal(b.seen(), 'Shown words')
-    b.finish([text('Shown words')], () => true) // already in the chat when the call came: blanked
-    assert.deepEqual([b.seen(), b.openCount(), kinds().at(-1)], ['', 0, 'text:'])
+    b.delta('text', '👍 Y'); b.delta('text', 'es')
+    assert.equal(texts().length, 1)
+    b.delta('text', '. NO_RE')
+    assert.equal(b.seen(), '👍 Yes.') // half the silent word was not shown, so it was not seen
+    b.finish([text('👍 Yes')], true)
+    const c = make()
+    c.delta('text', '🎉')
+    c.finish([text('🎉')])
+    assert.deepEqual(texts(), ['👍 Yes', '🎉'])
   } finally { cleanup() }
 })
 
-test('TurnState.batch: a call sees what runs beside it, a server-side call and an unknown tool too', async () => {
-  let turn: TurnState | undefined, seen: unknown
-  const look = tool('acme_look', { run: async (_i, c) => { turn = c.turn; seen = c.turn.batch!.map((b) => [b.id, b.name, !!b.def]); return 'ok' } })
-  const server = [{ type: 'server_tool_use', id: 'w1', name: 'web_search', input: {} }, { type: 'web_search_tool_result', tool_use_id: 'w1', content: [] }, { type: 'server_tool_use', id: 'ts1', name: 'tool_search_tool_regex', input: {} }, { type: 'tool_search_tool_result', tool_use_id: 'ts1', content: { type: 'tool_search_tool_search_result', tool_references: [] } }] as unknown as Block[]
-  await run([[...server, toolUse('t1', 'acme_look', {}), toolUse('t2', 'acme_nope', {})], [text('done')]], [look], async (c) => {
+test('the connection drops in the middle of the silent word: the model is not told to go on from it, so its other half never shows', () => {
+  const ends: unknown[] = []
+  return run([[Q()], [text('NO_REPLY')]], [quiet(ends)], async (c) => {
+    const { ProviderError } = await import('./providers/wire.js')
+    const orig = c.claude.stream.bind(c.claude)
+    let dropped = false
+    c.claude.stream = async (req, h) => {
+      if (dropped || !c.claude.calls.length) return orig(req, h)
+      dropped = true
+      h.start('text'); h.delta('text', 'NO_RE')
+      throw new ProviderError('anthropic', 529, 'Overloaded')
+    }
     await c.go()
-    assert.deepEqual(seen, [['t1', 'acme_look', true], ['t2', 'acme_nope', false], ['w1', 'web_search', false]])
-    assert.equal(turn!.answered, undefined)
+    assert.ok(dropped && !JSON.stringify(c.claude.calls.at(-1)!.messages).includes('NO_RE"'))
+    assert.deepEqual([c.texts(), c.nudges(), ends], [[], [], [1]])
   })
-})
-
-test('TurnState.answered: set when the owner writes after a finished reply, not after one that only announced work', async () => {
-  for (const [first, want] of [['All 3 tests pass.', 1], ["I'll run the tests now.", undefined]] as const) {
-    let turn: TurnState | undefined
-    await run([[text(first)], [toolUse('t1', 'acme_look', {})], [text('ok')]], [tool('acme_look', { run: async (_i, c) => { turn = c.turn; return 'ok' } })], async (c) => {
-      const hold = holdFirstCall(c.claude)
-      await c.ctx.loop.sendPrompt({ agentId: c.id, messageId: 'm1', text: 'do the tests pass?' })
-      await waitFor(hold.started)
-      await c.ctx.loop.sendPrompt({ agentId: c.id, messageId: 's1', text: 'one more' })
-      hold.release()
-      await c.ctx.loop.idle(c.id)
-      assert.deepEqual([turn!.read, turn!.answered], [['m1', 's1'], want], first)
-    })
-  }
 })

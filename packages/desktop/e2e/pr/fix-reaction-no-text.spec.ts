@@ -2,9 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, test, shownChat, SHOWN_CHAT } from '../fixtures'
 
-// "thanks" gets a reaction and nothing else: no Bot text at any moment, no typing dots or empty gap left behind. Mocked model only.
-const POLITE = "You're welcome! I'm free whenever you want to pick something up."
-const EXTRA = 'also I just gave your "thanks" a thumbs up, nothing else ran or changed.'
+// "thanks" gets a reaction and nothing else: no Bot text at any moment, no typing dots or empty gap left behind.
+// Words written after the reaction are the reply, and then there is no reaction. Mocked model only.
 type Watched = Window & { __said?: string[]; __watch?: MutationObserver }
 
 /** Notes every text a Bot bubble has from now on, also one that is gone a frame later. */
@@ -29,7 +28,8 @@ test('a reaction is the whole reply: no text ever shows, and nothing is left und
     writeFileSync(env.fakeScript, JSON.stringify({
       ...JSON.parse(before),
       'rnt-answer': { match: 'is the build ready', flow: [{ say: { text: 'The build is ready.\n\nIt took four minutes, all tests passed.', ms: 900 } }] },
-      'rnt-thanks': { match: 'thanks a lot', flow: [{ pauseMs: 400, say: { text: POLITE, ms: 900 }, tool: 'react', input: { emoji: '👍' } }, { say: { text: EXTRA, ms: 600 } }] },
+      'rnt-thanks': { match: 'thanks a lot', flow: [{ pauseMs: 400, tool: 'react', input: { emoji: '👍' } }, { say: { text: 'NO_REPLY', ms: 900 } }] },
+      'rnt-words': { match: 'thanks, and is the site up', flow: [{ pauseMs: 400, tool: 'react', input: { emoji: '👍' } }, { say: { text: 'Yes, the site is up.', ms: 900 } }] },
     }))
     await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click()
     const { box } = shownChat(page)
@@ -52,7 +52,7 @@ test('a reaction is the whole reply: no text ever shows, and nothing is left und
     await expect(pills).toHaveCount(had + 1)
     await expect(pills.last()).toBeVisible()
     await expect(page.locator(`${SHOWN_CHAT} .typing-row`), 'no typing dots left').toHaveCount(0)
-    await page.waitForTimeout(2000) // a second model round would have written its text by now
+    await page.waitForTimeout(2000) // one more model round would have written its text by now
     expect(await said(page), 'no Bot text at any moment').toEqual([])
     await expect(tr.locator('.bot-item'), 'no Bot bubble, not an empty one either').toHaveCount(items)
     await expect(mine).toBeVisible()
@@ -64,5 +64,13 @@ test('a reaction is the whole reply: no text ever shows, and nothing is left und
       return [...el.querySelectorAll('*')].filter((x) => { const r = x.getBoundingClientRect(); return r.top >= end - 1 && r.height > 1 && r.width > 1 && (x.textContent ?? '').trim() }).map((x) => `${x.className}: ${x.textContent!.trim().slice(0, 60)}`)
     })
     expect(under).toEqual([])
+
+    // The other half: words after the reaction show, and take its place.
+    await box.fill('thanks, and is the site up?')
+    await box.press('Enter')
+    await expect(tr.locator('.bot-item', { hasText: 'Yes, the site is up.' })).toBeVisible()
+    await expect(page.locator(`${SHOWN_CHAT} .typing-row`)).toHaveCount(0)
+    await expect(tr.locator('.bot-item'), 'one bubble, the answer').toHaveCount(items + 1)
+    await expect(pills, 'no reaction beside the words').toHaveCount(had + 1)
   } finally { writeFileSync(env.fakeScript, before); await put({ responseStreaming: 'full', showBotToolCalls: true }) }
 })

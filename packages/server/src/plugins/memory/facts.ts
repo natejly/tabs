@@ -175,7 +175,7 @@ export function capturePending(ctx: Ctx, agent: Agent, o: { live?: { messageId?:
       const reply = t.reply || live?.reply || ''
       if (!live && (t.running || !(reply || t.reacted)) && Date.now() - t.at < RUNNING_MS) break // maybe still running: look again at its own turn end
       const clean = (live ? live.clean : t.clean) && !readsOnly(ctx, agent.id) // its reply, not only the owner's words, is what the facts are read from
-      if (clean && t.owner && (live || reply || t.reacted) && worthExtracting(t.owner)) { // a turn that just ended needs no words back: the facts are the owner's
+      if (clean && t.owner && (reply || t.reacted) && worthExtracting(t.owner)) {
         if (calls.left <= 0) { log.info('plugin', `[plugin memory] capture for ${agent.id}: call budget spent, rest waits`); break }
         calls.left--
         try { n += await extract(ctx, agent, t.owner, reply) } catch (e) {

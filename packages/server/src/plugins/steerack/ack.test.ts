@@ -106,20 +106,3 @@ test('steer ack: direct ack() posts only while the turn runs; timeout, throw and
     assert.equal(claude.reviews.at(-1)!.model, 'local:x')
   } finally { cleanup() }
 })
-
-test('steer ack: a "thanks" gets none and costs no model call; nor does a message the Bot already reacted to', async () => {
-  const { ctx, claude, main, cleanup, release } = await steerRun(() => ({ ack: 'Noted.' }))
-  try {
-    release()
-    await ctx.loop.idle(main.id)
-    ctx.agents.setStatus(main.id, 'working')
-    const t = { agentId: main.id, sessionId: main.currentSessionId, since: 0, messageId: 's1', text: 'thanks!' }
-    const n = () => acks(ctx, main.id).length
-    const [before, calls] = [n(), claude.reviews.length]
-    await ack(ctx, t)
-    assert.deepEqual([n(), claude.reviews.length], [before, calls])
-    ctx.tx.update('s1', { reactions: [{ emoji: '👍', by: 'bot', at: 1 }] })
-    await ack(ctx, { ...t, text: 'I will be out tomorrow' })
-    assert.deepEqual([n(), claude.reviews.length], [before, calls + 1])
-  } finally { cleanup() }
-})

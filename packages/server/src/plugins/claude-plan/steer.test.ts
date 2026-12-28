@@ -125,6 +125,38 @@ test('(a2) a plain steer never interrupts the step: it is read once the step end
   } finally { r.cleanup() }
 })
 
+test('(a3) send now while the answer is written: half of it, or none yet, is not the answer; silence after a reaction is asked again', async () => {
+  for (const partial of ['It went to', undefined]) {
+    const react = { blocks: [U('r1', 'react', { emoji: '👍' })] }
+    const r = steerRig({ turns: [[{ blocks: [U('t1', 'quick')] }, { hold: 60_000, ...(partial ? { partial } : {}), blocks: [] }], [react, T('NO_REPLY')], [T('It went to Bob, and he has to sign it.')]] })
+    try {
+      await r.send('m1', 'send it to Bob')
+      await waitFor(() => r.of('call').length === 1)
+      await sleep(150)
+      await r.send('s1', 'thanks', false, { now: true })
+      await r.ctx.loop.idle(r.main.id)
+      const bodies = r.ctx.tx.page(r.main.id).map((e) => e.body)
+      assert.equal(bodies.flatMap((b) => (b.kind === 'assistant_text' && b.text ? [b.text] : [])).at(-1), 'It went to Bob, and he has to sign it.')
+      assert.ok(!bodies.some((b) => b.kind === 'user_message' && b.reactions?.length))
+    } finally { r.cleanup() }
+  }
+})
+
+test('(a4) send now in the middle of the silent word: none of it shows, the reaction does, and the new message is answered', async () => {
+  const r = steerRig({ turns: [[{ blocks: [U('r1', 'react', { emoji: '👍' })] }, { hold: 60_000, partial: 'NO_RE', blocks: [] }], [T('Two are open.')]] })
+  try {
+    await r.send('m1', 'thanks')
+    await waitFor(() => r.of('call').length === 1)
+    await sleep(150)
+    await r.send('s1', 'and how many are open?', false, { now: true })
+    await r.ctx.loop.idle(r.main.id)
+    const bodies = r.ctx.tx.page(r.main.id).map((e) => e.body)
+    assert.deepEqual(bodies.flatMap((b) => (b.kind === 'assistant_text' ? [b.text] : [])), ['Two are open.'])
+    assert.deepEqual(bodies.flatMap((b) => (b.kind === 'user_message' ? [(b.reactions ?? []).map((x) => x.emoji).join()] : [])), ['👍', ''])
+    assert.equal(r.of('start').filter((e) => e.argv.includes('--input-format')).length, 1, 'the same chat process: what it wrote and what the history has for it count as one')
+  } finally { r.cleanup() }
+})
+
 // ---- pending messages (requirement: nothing queued behind a turn is dropped)
 
 const queuedRig = (script: Record<string, unknown>) => {

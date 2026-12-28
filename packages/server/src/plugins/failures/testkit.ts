@@ -51,9 +51,9 @@ export const cards = (x: X, id = turnId(x.main, x.sid)): Entry[] => x.ctx.tx.pag
 export const openCards = (x: X): string[] => x.ctx.inbox.open(x.main).filter((i) => i.pluginId === 'failures').map((i) => i.id)
 export const users = (x: X): number => x.ctx.msgs.load(x.sid).filter((m) => m.role === 'user').length
 /** Send a message while the model is failing with `err`, and wait for the failure to be recorded. */
-export async function failTurn(x: X, err: unknown, messageId = 'm1', words = 'do the thing'): Promise<Issue> {
+export async function failTurn(x: X, err: unknown, messageId = 'm1'): Promise<Issue> {
   x.st.fail = err
-  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId, text: words })
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId, text: 'do the thing' })
   await waitFor(() => !!get(x))
   await idle(x.ctx, x.main)
   return get(x)!

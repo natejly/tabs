@@ -502,7 +502,7 @@
       },
       {
         "name": "react",
-        "description": "React to an owner message that needs nothing done or said (thanks, ok, 👍). The reaction is the whole reply: it ends your turn, shows no text, and you never write about it. If they asked for something, do it and answer in words, without a reaction.",
+        "description": "React to an owner message that needs nothing done or said (thanks, ok, 👍). The reaction is the whole reply: write no text with it, and after it write exactly NO_REPLY, which is never shown. Any other text replaces the reaction. If they asked for something, do it and answer in words, without a reaction.",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -524,7 +524,7 @@
             },
             "message_id": {
               "type": "string",
-              "description": "An earlier owner message, by the id in its <msg> tag (default: the newest)"
+              "description": "An earlier owner message, by the id in its <msg> tag (default: the one this turn answers)"
             }
           },
           "required": [
@@ -1397,7 +1397,7 @@
       },
       {
         "name": "react",
-        "description": "React to an owner message that needs nothing done or said (thanks, ok, 👍). The reaction is the whole reply: it ends your turn, shows no text, and you never write about it. If they asked for something, do it and answer in words, without a reaction.",
+        "description": "React to an owner message that needs nothing done or said (thanks, ok, 👍). The reaction is the whole reply: write no text with it, and after it write exactly NO_REPLY, which is never shown. Any other text replaces the reaction. If they asked for something, do it and answer in words, without a reaction.",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -1419,7 +1419,7 @@
             },
             "message_id": {
               "type": "string",
-              "description": "An earlier owner message, by the id in its <msg> tag (default: the newest)"
+              "description": "An earlier owner message, by the id in its <msg> tag (default: the one this turn answers)"
             }
           },
           "required": [

@@ -335,8 +335,8 @@ export function pruneImages(msgs: Msg[], keep = 2, isDocTool?: (toolName: string
 
 /** What the history holds for a turn that ended without words: an empty assistant message is not valid there. */
 export const EMPTY_REPLY = '(no reply)'
-/** What the history holds for a turn that ended without words on purpose: a tool ended it (`ToolDef.endsTurn`) or left nothing to say (`ToolDef.quietAfter`). */
-export const TURN_DONE = '(done)'
+/** The same for one that ended without words on purpose (`ToolDef.quietAfter`): the word a model writes for that, which never shows. */
+export const QUIET_REPLY = 'NO_REPLY'
 /** Ends a reply that the owner's send-now cut, after the words they saw of it (there may be none). The turn goes on behind it. */
 export const STEP_CUT = '[The owner sent a message and cut this reply here; they saw the text above.]'
 /** The same when the connection to the model dropped: the turn asks it to go on, or ends there. */

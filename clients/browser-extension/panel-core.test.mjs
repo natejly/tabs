@@ -260,6 +260,15 @@ test('toRows: a reaction shows on its message, since it can be the whole reply; 
   assert.deepEqual(rows.map((r) => [r.type, r.reactions]), [['user', ['👍', '🎉']], ['agent', []]]);
 });
 
+test('toRows: a finished reply that was blanked draws no empty bubble, unless a reaction sits on it', () => {
+  const rows = toRows([
+    e('1', 1, 1, { kind: 'user_message', text: 'thanks' }),
+    e('2', 2, 2, text('', false)),
+    e('3', 3, 3, { kind: 'assistant_text', text: ' ', streaming: false, reactions: [{ emoji: '👍', by: 'owner', at: 1 }] }),
+  ]);
+  assert.deepEqual(rows.map((r) => r.id), ['1', '3']);
+});
+
 test('closeReason says plainly when another browser is connected', () => {
   assert.equal(closeReason({ code: 4002, reason: 'x' }), 'Another browser is connected');
 });

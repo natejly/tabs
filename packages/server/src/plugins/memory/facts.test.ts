@@ -151,6 +151,12 @@ test('a turn the Bot answered with only a reaction still gives its facts', async
     await landed(ctx, main.id, 1)
     assert.deepEqual(await ownerLines(ctx, main.id), ['Lives in Berlin'])
     assert.ok(!ctx.tx.page(main.id).some((e) => e.body.kind === 'assistant_text'))
+    claude.script.push([text('NO_REPLY')]) // neither words nor a reaction: not a finished exchange, so no model call for it
+    const before = claude.reviews.length
+    await send(ctx, main.id, 'u2', 'My sister moved to Rome last week.')
+    await ctx.loop.idle(main.id)
+    await landed(ctx, main.id, 1)
+    assert.equal(claude.reviews.length, before)
   } finally { cleanup() }
 })
 
