@@ -1,5 +1,5 @@
 import type { Ctx } from '../../ctx.js'
-import { flag, MAY_HAVE_ACTED, onlyReads } from './failures.js'
+import { flag, hasCard, MAY_HAVE_ACTED, onlyReads } from './failures.js'
 import { holdOf, holds } from './hold.js'
 
 /** One run of a routine. `entryId` links the chat entry it produced (a report or reminder), when it made one. */
@@ -41,6 +41,6 @@ export function closeStaleRuns(ctx: Ctx): void {
   for (const h of holds(ctx)) {
     const r = ctx.scheduler.get(h.id)
     const stuck = r?.state === 'active' ? h.events.filter((e) => !e.kept) : h.events // what a stop kept, the start runs
-    if (r && stuck.length && h.resumeAt == null && !carded.has(r.id) && !ctx.inbox.list().some((i) => i.id.startsWith(`routine-fail:${r.id}:`) || i.id.startsWith('routine-fail:all:'))) flag(ctx, ctx.triggers.notifier, r, 'cut', 'the app closed first', 'An event was still waiting.')
+    if (r && stuck.length && h.resumeAt == null && !carded.has(r.id) && !hasCard(ctx, r.id)) flag(ctx, ctx.triggers.notifier, r, 'cut', 'the app closed first', 'An event was still waiting.')
   }
 }

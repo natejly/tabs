@@ -626,6 +626,86 @@ test('update: a card of one routine that an older version could not close goes a
   }
 })
 
+test('update: the shared card that stays names every routine still down, also those an older version forgot', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const cases: [string, [who: 'mail' | 'brief', how: 'good' | 'bad'][], title?: string][] = [
+    ['both are down', [['mail', 'bad'], ['brief', 'bad']], '2 routines did not run: the model could not be reached'],
+    ['the one it remembered is well again', [['mail', 'bad'], ['brief', 'bad'], ['brief', 'good']], 'Check mail did not run: the model could not be reached'],
+    ['the one it forgot is well again', [['mail', 'bad'], ['brief', 'bad'], ['mail', 'good']], 'Brief did not run: the model could not be reached'],
+    ['both are well again', [['mail', 'bad'], ['brief', 'bad'], ['mail', 'good'], ['brief', 'good']]],
+  ]
+  for (const [name, since, title] of cases) {
+    await setup(async ({ ctx, main, r, script, pushes }) => {
+      ctx.triggers.retryMs = 0
+      const ids = { mail: r.id, brief: ctx.scheduler.create(main, { name: 'Brief', prompt: 'brief me', cron: '0 9 * * *' }).id }
+      const run = async (who: 'mail' | 'brief', how: 'good' | 'bad') => {
+        t.mock.timers.tick(3_600_000) // past the hourly limit on runs
+        script(() => { if (how === 'bad') throw blip(); return '' })
+        await fire(ctx, ids[who])
+      }
+      const update = oldInbox(ctx)
+      for (let i = 0; i < 53; i++) { await run('mail', 'bad'); await run('mail', 'good') }
+      for (const [who, how] of since) await run(who, how)
+      assert.equal(items(ctx).length, 5, `${name}: none of them could be closed`)
+      update()
+      const told = pushes.length
+      for (let i = 0; i < 2; i++) await boot(ctx)
+      assert.deepEqual(items(ctx).map((i) => i.title), title ? [title] : [], name)
+      assert.equal(pushes.length, told, `${name}: no news`)
+      await run('brief', 'good')
+      assert.equal(items(ctx).length, title && !title.startsWith('Brief') ? 1 : 0, name)
+      await run('mail', 'good')
+      assert.equal(items(ctx).length, 0, name)
+    })
+  }
+})
+
+test('update: a forgotten routine that may have sent something keeps its warning on the shared card', async () => {
+  await setup(async ({ ctx, main, r }) => {
+    const brief = ctx.scheduler.create(main, { name: 'Brief', prompt: 'brief me', cron: '0 9 * * *' })
+    const out = (x: Routine, acted = false) => flag(ctx, ctx.triggers.notifier, x as never, 'unreachable', 'the model could not be reached', 'socket hang up', { acted })
+    const update = oldInbox(ctx)
+    for (let i = 0; i < 53; i++) { out(r); clearFailures(ctx, r.id) }
+    out(r, true)
+    out(brief)
+    update()
+    await boot(ctx)
+    const [card] = items(ctx)
+    assert.deepEqual([items(ctx).length, card!.summary], [1, `Still waiting: Brief, Check mail. ${MAY_HAVE_ACTED}`])
+    assert.deepEqual(card!.actions!.map((a) => a.label), ['Run again'])
+  })
+})
+
+test('restart: an event that waited behind a run gets its card, unless a card names its routine already', async () => {
+  for (const named of [false, true]) {
+    await setup(async ({ ctx, main, r, pushes }) => {
+      const brief = ctx.scheduler.create(main, { name: 'Brief', prompt: 'brief me', cron: '0 9 * * *' })
+      const out = (x: Routine) => flag(ctx, ctx.triggers.notifier, x as never, 'unreachable', 'the model could not be reached', 'socket hang up')
+      out(brief)
+      if (named) out(r)
+      keepEvent(ctx, r.id, main, { label: 'webhook', text: '{}' })
+      const told = pushes.length
+      for (let i = 0; i < 2; i++) await boot(ctx)
+      assert.deepEqual([cards(ctx, r), pushes.length - told], named ? [[], 0] : [['cut'], 1])
+      assert.equal(holdOf(ctx, r.id)?.events.length, 1)
+    })
+  }
+})
+
+test('update: a card an older version could not close hides no waiting event', async () => {
+  await setup(async ({ ctx, main, r, pushes }) => {
+    const brief = ctx.scheduler.create(main, { name: 'Brief', prompt: 'brief me', cron: '0 9 * * *' })
+    const update = oldInbox(ctx)
+    for (let i = 0; i < 53; i++) { flag(ctx, ctx.triggers.notifier, brief as never, 'unreachable', 'the model could not be reached', 'socket hang up'); clearFailures(ctx, brief.id) }
+    assert.equal(items(ctx).length, 3)
+    keepEvent(ctx, r.id, main, { label: 'webhook', text: '{}' })
+    update()
+    const told = pushes.length
+    await boot(ctx)
+    assert.deepEqual([items(ctx).map((i) => i.title), pushes.length - told], [['Check mail did not run: the app closed first'], 1])
+  })
+})
+
 test('restart: a card that still holds stays, also when an earlier or a half-done run is on record as good', async () => {
   await setup(async ({ ctx, main, r }) => {
     const daily = ctx.scheduler.create(main, { name: 'Brief', prompt: 'brief me', cron: '0 9 * * *' })

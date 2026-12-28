@@ -113,6 +113,9 @@ const cardsOf = (ctx: Ctx, routineId: string): { item: InboxItem; members?: Memb
   return [...(own ? [{ item: own }] : []), ...(shared ? [{ item: shared, members: membersOf(ctx, w) }] : [])]
 })
 
+/** Does an open card speak for this routine? */
+export const hasCard = (ctx: Ctx, routineId: string): boolean => cardsOf(ctx, routineId).length > 0
+
 /** Errors do not keep this routine off (any more): its cards stop saying so. What they say about the failure still holds. */
 function unsayPaused(ctx: Ctx, routineId: string): void {
   for (const { item, members = {} } of cardsOf(ctx, routineId)) {
@@ -161,11 +164,16 @@ function leave(ctx: Ctx, routineId: string, why: Why): void {
   kvSet(ctx.db, countKey(routineId, why), '0')
   const cur = ctx.inbox.get(id(ALL, why))
   if (!cur) return
-  const ids = Object.keys(rest)
-  if (!ids.length) return ctx.inbox.retract(id(ALL, why))
-  const names = ids.map((x) => rest[x]!.name).join(', ')
+  if (!Object.keys(rest).length) return ctx.inbox.retract(id(ALL, why))
+  stillWaiting(ctx, cur, rest)
+}
+
+/** Write a shared card again for the routines it still stands for. */
+function stillWaiting(ctx: Ctx, cur: InboxItem, members: Members): void {
+  const ids = Object.keys(members)
+  const names = ids.map((x) => members[x]!.name).join(', ')
   const reason = cur.title.slice(cur.title.indexOf(': ') + 2)
-  ctx.inbox.publish({ ...cur, title: `${ids.length > 1 ? `${ids.length} routines` : names} did not run: ${reason}`, summary: `Still waiting: ${names}.${pausedText(ctx, rest)}${ids.some((x) => rest[x]!.acted) ? ` ${MAY_HAVE_ACTED}` : ''}` })
+  ctx.inbox.publish({ ...cur, title: `${ids.length > 1 ? `${ids.length} routines` : names} did not run: ${reason}`, summary: `Still waiting: ${names}.${pausedText(ctx, members)}${ids.some((x) => members[x]!.acted) ? ` ${MAY_HAVE_ACTED}` : ''}` })
 }
 
 /** Inbox `act` for the card's buttons. A second press starts nothing: a routine already running is left alone. */
@@ -186,11 +194,13 @@ export async function actOn(ctx: Ctx, item: InboxItem, actionId: string): Promis
   }
 }
 
-/** Does any open card of this routine say that a repeat could double something? */
+/** Does the card say that a repeat could double something? The button too: a long error can push the sentence out of the summary. */
+const warns = (card: InboxItem): boolean => card.summary.includes(MAY_HAVE_ACTED) || !!card.actions?.some((a) => a.id === 'run' && a.label === 'Run again')
+
+/** Does any open card of this routine say so? */
 const mayDouble = (ctx: Ctx, routineId: string): boolean => WHYS.some((w) => {
   const card = ctx.inbox.get(id(routineId, w))
-  // The button too: a long error can push the sentence out of the summary.
-  return !!card && (card.summary.includes(MAY_HAVE_ACTED) || !!card.actions?.some((a) => a.id === 'run' && a.label === 'Run again'))
+  return !!card && warns(card)
     || (SHARED.includes(w) && !!ctx.inbox.get(id(ALL, w)) && !!membersOf(ctx, w)[routineId]?.acted)
 })
 
@@ -221,6 +231,30 @@ function lastGood(ctx: Ctx, r: Stored): number {
   if (good) return good.endedAt ?? 0
   // The record is short, and a gate script that often says no fills it with skips: the row still knows. Not with any other run on record: a crew's row says `quiet` before its run is over.
   return runs.every((x) => x.status === 'skipped') && (r.lastResult?.outcome === 'quiet' || r.lastResult?.outcome === 'reported') ? r.lastResult.at : 0
+}
+
+/**
+ * Boot, before closeStaleRuns: past fifty cards of one kind of outage, an older version gave every routine a card of its own and remembered only the last
+ * one that failed. The start closes all of them but the newest, so that one has to name every routine that is still down.
+ */
+export function rejoinShared(ctx: Ctx): void {
+  const open = ctx.inbox.list({ includeArchived: true })
+  for (const why of SHARED) {
+    const cards = open.filter((i) => i.id === id(ALL, why))
+    if (cards.length < 2) continue
+    const members = membersOf(ctx, why)
+    const known = Object.keys(members).length
+    for (const r of ctx.scheduler.list() as Stored[]) {
+      if (members[r.id] || !Number(kvGet(ctx.db, countKey(r.id, why)))) continue
+      // The card has no routine id: its Bot and its title tell. A crew's card is in the main Bot's chat.
+      const card = cards.find((c) => c.title.startsWith(`${r.name} did not run: `) && (c.agentId === r.agentId || !ctx.agents.get(r.agentId)))
+      if (card && card.createdAt > lastGood(ctx, r)) members[r.id] = { name: r.name, agentId: r.agentId, ...(warns(card) ? { acted: true } : {}) }
+    }
+    const ids = Object.keys(members)
+    if (ids.length === known) continue
+    kvSet(ctx.db, countKey(ALL, why), JSON.stringify(members))
+    stillWaiting(ctx, { ...cards[0]!, actions: buttons(ctx, ids, ids.some((x) => members[x]!.acted)) }, members)
+  }
 }
 
 /**
