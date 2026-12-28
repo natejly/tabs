@@ -22,9 +22,9 @@ export const gmailTriggers: TriggerDef[] = [{
  * One saved position per account, keyed by account id (the legacy single account's 'main' row works as is): every routine was offered its mail up to there. None while no routine waits for mail here.
  * `behind`: the ids of mail a routine could not take when it came (nothing more can wait for the Claude plan, no computer time or no run of this hour left, stopped while it was read), oldest first.
  * It catches up MAX_PER_POLL at a time and the others do not wait for it. Ids and no position of its own: Google forgets a position after about a week.
- * `barred`: that mail once its Bot may not use the account any more, and the event (`ref`) that stands for it on the routine's card (`settle`).
+ * `barred`: that mail once its Bot may not use the account any more, and the event (`ref`) that stands for it on the routine's card (`settle`). Without `ref` it is owed again from the next poll on.
  */
-interface Cursor { id: string; historyId?: string; behind?: Record<string, string[]>; barred?: Record<string, { ref: string; ids: string[] }> }
+interface Cursor { id: string; historyId?: string; behind?: Record<string, string[]>; barred?: Record<string, { ref?: string; ids: string[] }> }
 export const cursors = (ctx: Ctx) => ctx.store<Cursor>('google_gmail_cursor')
 const save = (ctx: Ctx, { id, historyId, behind = {}, barred = {} }: Cursor): void => {
   const c = { id, ...(historyId ? { historyId } : {}), ...(Object.keys(behind).length ? { behind } : {}), ...(Object.keys(barred).length ? { barred } : {}) }
@@ -55,6 +55,8 @@ const accountsOf = (ctx: Ctx, r: Routine): string[] => {
   return allowedFor(ctx, r.agentId).map((x) => x.id).filter((id) => !account || id === account)
 }
 
+const waitsOn = (ctx: Ctx, r: Routine | undefined, account: string): boolean => !!r && forMail(r) && accountsOf(ctx, r).includes(account)
+
 /** The account ids some active routine waits on (every signed-in account when any routine's key names none). */
 export const watched = (ctx: Ctx): Set<string> => new Set(mailRoutines(ctx).flatMap((r) => accountsOf(ctx, r)))
 
@@ -69,20 +71,18 @@ const owed = (ctx: Ctx, c?: Cursor): Record<string, string[]> => Object.fromEntr
  * If the Bot has the account again before the owner acts on that card, it is owed as before. After that ("Run now" has run, or it was dismissed) it is let go.
  */
 function settle(ctx: Ctx, c: Cursor): Pick<Cursor, 'behind' | 'barred'> {
-  const mine = ctx.triggers.forPlugin('google'), behind = owed(ctx, c), barred = { ...c.barred }
-  const may = (r?: Routine): boolean => !!r && forMail(r) && accountsOf(ctx, r).includes(c.id)
+  const mine = ctx.triggers.forPlugin('google'), back = { ...c.behind }, barred = { ...c.barred }
   for (const [id, { ref, ids }] of Object.entries(barred)) {
-    const state = ctx.triggers.eventState(id, ref)
-    if (state === 'running' || (state === 'held' && !may(ctx.scheduler.get(id)))) continue
-    if (state === 'held') {
-      behind[id] = [...new Set([...ids, ...(behind[id] ?? [])])]
-      mine.retold(id, ref, () => null)
-    }
+    const state = ref && ctx.triggers.eventState(id, ref)
+    if (state === 'running' || (state === 'held' && !waitsOn(ctx, ctx.scheduler.get(id), c.id))) continue
+    if (state !== 'done') back[id] = [...new Set([...ids, ...(back[id] ?? [])])]
+    if (ref && state === 'held') mine.retold(id, ref, () => null)
     delete barred[id]
   }
+  const behind = owed(ctx, { ...c, behind: back })
   for (const [id, ids] of Object.entries(behind)) {
     const r = ctx.scheduler.get(id)!, email = accounts(ctx).get(c.id)?.email
-    if (r.state !== 'active' || may(r) || barred[id]) continue
+    if (r.state !== 'active' || waitsOn(ctx, r, c.id) || barred[id]) continue
     const n = `${splitKey(keyOf(r)).label ? 'up to ' : ''}${ids.length} email${ids.length === 1 ? '' : 's'}` // labels are not looked up any more
     barred[id] = { ids, ref: mine.barred(id, { account: email ?? c.id, note: `${n} this Bot may not read` }, NOT_ALLOWED, email ? `${n} in ${email}` : n) }
     delete behind[id]
@@ -155,7 +155,7 @@ async function details(ctx: Ctx, a: Account, mail: Mail[]): Promise<{ id: string
 async function pollAccount(ctx: Ctx, a: Account, signal?: AbortSignal): Promise<number> {
   const mine = ctx.triggers.forPlugin('google')
   const cur = cursors(ctx).get(a.id), behind = owed(ctx, cur)
-  const put = (historyId?: string): void => save(ctx, { ...cur, id: a.id, historyId, behind })
+  const put = (historyId?: string): void => save(ctx, { ...cursors(ctx).get(a.id), id: a.id, historyId, behind }) // `mailNow` may have written to it meanwhile
   if (!cur?.historyId) {
     const p = await g(ctx, `${GMAIL}/profile`, {}, a.id)
     if (p.historyId) put(String(p.historyId))
@@ -217,16 +217,25 @@ export const gmailJob = {
   async run(ctx: Ctx, signal: AbortSignal): Promise<void> {
     const w = watched(ctx)
     for (const c of cursors(ctx).list()) save(ctx, { id: c.id, historyId: w.has(c.id) ? c.historyId : undefined, ...settle(ctx, c) })
+    const rows = cursors(ctx).list()
+    for (const r of mailRoutines(ctx)) ctx.triggers.forPlugin('google').waits(r.id, rows.some((c) => c.behind?.[r.id]))
     if (!w.size) return
     await pollGmail(ctx, w, signal)
   },
 }
 
-/** `eventsNow` for mail that waited: the owner may have taken its account away from the Bot since. */
-export function mailNow(ctx: Ctx, { routineId, texts }: { routineId: string; texts: Record<string, string> }): Record<string, { problem: string }> {
+/** `eventsNow` for mail that waited: the owner may have taken its account away from the Bot since, or given it back. */
+export function mailNow(ctx: Ctx, { routineId, texts }: { routineId: string; texts: Record<string, string> }): Record<string, { problem: string } | null> {
   const r = ctx.scheduler.get(routineId)
-  const out: Record<string, { problem: string }> = {}
+  const out: Record<string, { problem: string } | null> = {}
+  for (const c of cursors(ctx).list()) {
+    const { ref, ids = [] } = c.barred?.[routineId] ?? {}
+    if (!ref || !(ref in texts) || !waitsOn(ctx, r, c.id)) continue
+    save(ctx, { ...c, barred: { ...c.barred, [routineId]: { ids } } })
+    out[ref] = null // every mail it stood for is told by itself
+  }
   for (const [ref, text] of Object.entries(texts)) {
+    if (ref in out) continue
     const email = /^\{"account":("(?:[^"\\]|\\.)*")/.exec(text)?.[1] // the text may be cut to size, so it cannot be parsed whole
     if (!r || !email) continue // a calendar event
     const a = allowedFor(ctx, r.agentId).find((x) => x.email === JSON.parse(email))

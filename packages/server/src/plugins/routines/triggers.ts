@@ -11,9 +11,10 @@ import { open, seal } from '../../secrets.js'
 import { worthReporting } from '../proactive/decide.js'
 import { routineReportTool } from '../../tools/routines.js'
 import type { ToolCtx } from '../../tools/types.js'
+import type { PluginManifest } from '../types.js'
 import { log } from '../../log.js'
 import { errMsg, HttpError, uid } from '../../util.js'
-import { autoPaused, carded, clearFailures, endPromise, ERRORS_PAUSED, flag, flagged, flagStart, onlyReads, shares, standsFor, syncPausedCards, unflag, type Why } from './failures.js'
+import { autoPaused, carded, clearFailures, endPromise, ERRORS_PAUSED, flag, flagged, flagStart, onlyReads, sayOthersWait, shares, standsFor, syncPausedCards, unflag, type Why } from './failures.js'
 import { changeEvent, doneEvents, HELD_MAX, type Held, heldPayload, heldPayloads, type Hold, holdOf, holds, isOver, keepEvent, promised, putOnCard, setGateState, setResume } from './hold.js'
 import { listRuns, putRun } from './runs.js'
 import { execFile } from 'node:child_process'
@@ -324,10 +325,14 @@ export class Triggers {
     const m = r.trigger.kind === 'plugin' ? this.ctx.plugins.get(r.trigger.pluginId) : undefined
     return m?.eventsNow ? (holdOf(this.ctx, r.id)?.events ?? []).filter((e) => refs.includes(e.ref) && e.label === m.id).map((e) => e.ref) : []
   }
+  /** What the plugin of these `askable` ones says. */
+  private byNow(r: Stored, refs: string[], now: number): ReturnType<NonNullable<PluginManifest['eventsNow']>> {
+    const texts = Object.fromEntries((holdOf(this.ctx, r.id)?.events ?? []).filter((e) => refs.includes(e.ref)).map((e) => [e.ref, e.text]))
+    return this.ctx.plugins.get((r.trigger as { pluginId: string }).pluginId)!.eventsNow!(this.ctx, { routineId: r.id, refs, texts, now })
+  }
   private async ask(r: Stored, refs: string[], now: number): Promise<void> {
     try {
-      const texts = Object.fromEntries((holdOf(this.ctx, r.id)?.events ?? []).filter((e) => refs.includes(e.ref)).map((e) => [e.ref, e.text]))
-      const is = await this.ctx.plugins.get((r.trigger as { pluginId: string }).pluginId)!.eventsNow!(this.ctx, { routineId: r.id, refs, texts, now })
+      const is = await this.byNow(r, refs, now)
       const no = new Map<string, string[]>()
       for (const ref of refs) {
         const e = is[ref]
@@ -355,15 +360,20 @@ export class Triggers {
   }
   /** What the owner has taken back since the event came stops it. It goes on a card, whose "Run now" is their yes to it. */
   private barred(r: Stored, problem: string, refs?: string[]): void {
-    const more = (holdOf(this.ctx, r.id)?.events ?? []).flatMap((e) => (e.more && (e.why === 'needs' || refs?.includes(e.ref)) ? [e.more] : [])).join(', ')
-    flag(this.ctx, this.notifier, r, 'needs', 'its event is no longer available to this Bot', `${problem}${/[.!?]$/.test(problem) ? '' : '.'}${more && ` Still waiting: ${more}. They run if it may have them again before you press a button here.`}`, { refs })
+    flag(this.ctx, this.notifier, r, 'needs', 'its event is no longer available to this Bot', `${problem}${/[.!?]$/.test(problem) ? '' : '.'}${this.stillWaiting(r.id, refs)}`, { refs })
     this.logSkip(r, `Skipped: ${problem}`)
+  }
+  /** How much the 'needs' card stands for besides what is kept, now that `refs` are on it as well. */
+  private stillWaiting(id: string, refs?: string[]): string {
+    const more = (holdOf(this.ctx, id)?.events ?? []).flatMap((e) => (e.more && (e.why === 'needs' || refs?.includes(e.ref)) ? [e.more] : [])).join(', ')
+    return more && ` Still waiting: ${more}. They run if it may have them again before you press a button here.`
   }
   private change(r: Stored, ref: string, is: { payload: unknown; until?: number } | null): void {
     if (!is) {
+      const back = holdOf(this.ctx, r.id)?.events.some((e) => e.ref === ref && e.more) // its plugin gives it again
       doneEvents(this.ctx, r.id, [ref])
       this.pending.set(r.id, this.uncovered(r.id, [ref]))
-      return this.logSkip(r, 'Skipped: its event was cancelled or moved')
+      return back ? undefined : this.logSkip(r, 'Skipped: its event was cancelled or moved')
     }
     const e = { text: asText(is.payload), until: is.until }
     changeEvent(this.ctx, r.id, ref, e)
@@ -374,12 +384,24 @@ export class Triggers {
   /** Is this routine running now? */
   busy = (id: string): boolean => this.running.has(id)
 
-  /** A card's "Run now": a run for everything that is held. Returns why none will come of it, or nothing when it started, is queued or was already on its way. */
-  again(id: string): string | undefined {
+  /**
+   * Before a button of this card counts: what the card only tells the number of (`Held.more`) and the Bot may have again by now goes back to its plugin, which gives it by itself.
+   * True = nothing else was held, so there is nothing to run or to let go.
+   */
+  async handBack(id: string, card: Why): Promise<boolean> {
+    const r = this.ctx.scheduler.get(id) as Stored | undefined
+    const refs = r ? this.askable(r, (holdOf(this.ctx, id)?.events ?? []).filter((e) => e.more && e.why === card && !this.handled(id, e.ref)).map((e) => e.ref)) : []
+    if (!refs.length) return false
+    const is = await this.byNow(r!, refs, this.now()) // it throws: the press fails and the card stays
+    doneEvents(this.ctx, id, refs.filter((x) => is[x] === null))
+    return !holdOf(this.ctx, id)?.events.length
+  }
+  /** "Run now" on this card: a run for everything that is held, except what only another card tells of. Returns why none will come of it, or nothing when it started, is queued or was already on its way. */
+  again(id: string, card: Why): string | undefined {
     const more = holdOf(this.ctx, id)?.events.some((e) => !this.handled(id, e.ref))
     if (this.running.has(id) && !more) return // a second press starts nothing
     const last = listRuns(this.ctx, id)[0]?.id
-    if (this.enter(id) !== false && this.running.has(id)) return
+    if (this.enter(id, undefined, card) !== false && this.running.has(id)) return
     if (this.ctx.settings.get().halted) return 'Stop all was on'
     const skip = listRuns(this.ctx, id)[0]
     if (skip && skip.id !== last) return skip.summary?.replace('Skipped: ', '')
@@ -387,8 +409,8 @@ export class Triggers {
   }
 
   /** `admit` for what the owner asked for, which also runs while the routine is paused: its cards follow once the run is over. */
-  private enter(id: string, payload?: Payload): Promise<void> | false {
-    const run = this.admit(id, payload, { manual: true })
+  private enter(id: string, payload?: Payload, card?: Why): Promise<void> | false {
+    const run = this.admit(id, payload, { manual: true, card })
     void Promise.resolve(run).then(() => this.syncPaused(id)).catch(() => {})
     return run
   }
@@ -460,6 +482,8 @@ export class Triggers {
         this.barred(r, problem, [ref])
         return ref
       },
+      /** Does the plugin keep more for this routine, which its Bot may have? The card of `barred` then says so while only the owner can make `room`. */
+      waits: (routineId: string, more: boolean): void => sayOthersWait(this.ctx, routineId, more && (holdOf(this.ctx, routineId)?.events.filter((e) => !promised(e)).length ?? 0) >= HELD_MAX),
       /** The routines waiting on `event` that could run now, for a plugin that keeps a place per routine. */
       routines: (event: string): (Stored & { trigger: { kind: 'plugin' } })[] => (this.ctx.scheduler.list() as Stored[]).filter((r): r is Stored & { trigger: { kind: 'plugin' } } => r.trigger.kind === 'plugin' && r.trigger.pluginId === pluginId && r.trigger.event === event && r.state === 'active' && !needsOf(this.ctx, r)),
       /** Start this one routine with an event. True = it has the event (running, queued, or kept until the plan resets), so never offer it again; false = refused, so try later. `until`: see `Held.until`. `ref`: the plugin's own name for it, new for each start, for `willRun` and `eventsNow`. */
@@ -507,8 +531,8 @@ export class Triggers {
     this.syncPaused(id)
   }
 
-  /** Gate one trigger event. False = dropped; otherwise a promise that settles when the run is over (an event that arrives while the routine is busy is queued and runs after it). */
-  admit(id: string, payload?: Payload, o: { manual?: boolean } = {}): Promise<void> | false {
+  /** Gate one trigger event. `card`: the one whose "Run now" this is. False = dropped; otherwise a promise that settles when the run is over (an event that arrives while the routine is busy is queued and runs after it). */
+  admit(id: string, payload?: Payload, o: { manual?: boolean; card?: Why } = {}): Promise<void> | false {
     const { ctx } = this
     const r = ctx.scheduler.get(id) as Stored | undefined
     const agent = r && ctx.agents.get(r.agentId)
@@ -532,17 +556,20 @@ export class Triggers {
     const busy = this.running.has(r.id)
     let more: Payload[] = [] // a press is for all that is held: what does not fit in one run gets the ones right after it
     let stay: string[] = [] // when it is refused, what already has a run to come keeps that
+    let counted: string[] = [] // and what stands for more (`Held.more`) its card
     if (o.manual && !payload) {
-      const [held, ...rest] = heldPayloads(ctx, r.id, PAYLOAD_MAX, (e) => !busy || !this.handled(r.id, e.ref)).map((p): Payload => ({ ...p, asked: true }))
-      if (!held && busy && holdOf(ctx, r.id)?.events.length) return Promise.resolve() // all of it is running or queued already
+      const its = holdOf(ctx, r.id)?.events ?? []
+      const [held, ...rest] = heldPayloads(ctx, r.id, PAYLOAD_MAX, (e) => (!busy || !this.handled(r.id, e.ref)) && (!e.more || e.why === o.card)).map((p): Payload => ({ ...p, asked: true }))
+      if (!held && busy && its.some((e) => this.handled(r.id, e.ref))) return Promise.resolve() // all of it is running or queued already
+      counted = its.filter((e) => e.more).map((e) => e.ref)
       payload = held
       more = rest
       stay = [held, ...rest].flatMap((p) => p?.refs?.filter((x) => this.willRun(r.id, x)) ?? [])
     }
     const refsOf = (): string[] => [payload, ...more].flatMap((p) => p?.refs ?? [])
-    if (this.blocked(r, agent, more.length ? { ...payload!, refs: refsOf() } : payload, stay)) return false
+    if (this.blocked(r, agent, more.length || counted.length ? payload && { ...payload, refs: refsOf().filter((x) => !counted.includes(x)) } : payload, stay)) return false
     if (!busy && !r.code && payload?.asked && this.spent(r.id)) { // `execute` refuses it
-      payload = { ...payload, refs: payload.refs?.filter((x) => !stay.includes(x)) }
+      payload = { ...payload, refs: payload.refs?.filter((x) => !stay.includes(x) && !counted.includes(x)) }
       more = []
     }
     const q = this.uncovered(r.id, payload?.group ? [] : refsOf())
@@ -591,7 +618,7 @@ export class Triggers {
       const over = payload?.asked ? (holdOf(ctx, r.id)?.events ?? []).filter((e) => refs?.includes(e.ref) && isOver(e, this.now())) : []
       const lost = over.filter((e) => !e.why || !carded(ctx, r.id, e.why)).map((e) => e.ref) // the press took that card away, and it waited in the queue since
       if (lost.length) this.missed(r, `${lost.length > 1 ? `${lost.length} events` : 'its event'} had passed before it could run`, lost)
-      if (!over.length || over.length < refs!.length) {
+      if (!refs || over.length < refs.length) {
         setResume(ctx, r.id, r.agentId, planUntil + PLAN_WAIT_PAD_MS, !payload || !!holdOf(ctx, r.id)?.bare)
         // An event with its own keeper (a watch) is delivered again by it; anything else is kept here.
         const kept = payload && !refs && !payload.group ? [keepEvent(ctx, r.id, r.agentId, payload)] : refs?.filter((x) => !over.some((e) => e.ref === x))
@@ -602,7 +629,7 @@ export class Triggers {
     }
     if (r.trigger.kind === 'plugin' && needsPlugin(ctx, r, r.trigger.pluginId)) {
       const m = ctx.plugins.get((r.trigger as { pluginId: string }).pluginId)
-      card('needs', `${m?.name ?? 'an app it needs'} is not connected`, `${m?.name ?? 'The app'} is not connected or its sign-in expired.`, m?.id)
+      card('needs', `${m?.name ?? 'an app it needs'} is not connected`, `${m?.name ?? 'The app'} is not connected or its sign-in expired.${this.stillWaiting(r.id)}`, m?.id)
       this.logSkip(r, `Skipped: ${m?.name ?? 'an app it needs'} is not connected`)
       return drop('needs_plugin')
     }

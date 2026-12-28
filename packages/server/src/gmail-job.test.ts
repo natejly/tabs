@@ -5,6 +5,7 @@ import { accounts, net, remember, sealRefresh } from './plugins/google/client.js
 import { TICK_MS } from './plugins/google/calendar-trigger.js'
 import { prefs, removeAccount } from './plugins/google/accounts.js'
 import { cursors, gmailJob, MAX_PER_POLL, pollGmail, POLL_MS } from './plugins/google/gmail-trigger.js'
+import { PlanStop } from './plugins/chatgpt/pay.js'
 import { startJobs } from './plugins/jobs.js'
 import { ProviderError } from './providers/wire.js'
 import { HELD_MAX, holdOf } from './plugins/routines/hold.js'
@@ -598,7 +599,7 @@ test('an account is taken from the Bot while more of its mail waits than was kep
     return {
       ...t, r, k, card: `routine-fail:${r.id}:needs`, summary: () => ctx.inbox.get(`routine-fail:${r.id}:needs`)?.summary,
       take: () => prefs(ctx).put({ id: t.main, agentId: t.main, allowed: ['main'], default: null }), give: () => prefs(ctx).del(t.main),
-      well: () => { until = 0; ctx.usage.clearPauses() }, rows: () => cursors(ctx).list().filter((c) => c.behind || c.barred),
+      out: () => { until = Date.now() + 3 * DAY * MIN }, well: () => { until = 0; ctx.usage.clearPauses() }, rows: () => cursors(ctx).list().filter((c) => c.behind || c.barred),
     }
   }
   await tt.test('"Run now" runs what was kept and tells the Bot how many more there were', async () => {
@@ -678,6 +679,163 @@ test('an account is taken from the Bot while more of its mail waits than was kep
       t.well()
       await t.minutes(t.k + 2, 4)
       assert.deepEqual([t.told.Mail, t.summary(), t.rows()], [[upTo(10), ['m11', 'm12']], undefined, []])
+    } finally { t.cleanup() }
+  })
+  for (const [count, why, press] of [[12, 'time', 'run'], [12, 'time', 'dismiss'], [45, 'plan', 'run'], [45, 'plan', 'dismiss']] as const) await tt.test(`${count} mails, given back less than a minute before "${press === 'run' ? 'Run now' : 'Dismiss'}": the ones only counted are told`, async () => {
+    const t = await world(count, why), { ctx } = t
+    try {
+      t.take()
+      await t.minutes(t.k, 2)
+      t.well()
+      if (why === 'plan') await t.minutes(reset, 2)
+      const kept = why === 'plan' ? HELD_MAX : 0
+      assert.ok(t.summary()?.startsWith(waits(count - kept)))
+      t.give()
+      await ctx.inbox.act(t.card, press, { owner: true })
+      await t.idle()
+      if (press === 'run' && kept) assert.deepEqual(sorted(t.told.Mail), upTo(kept))
+      else assert.equal(t.told.Mail, undefined) // no run for nothing
+      await t.minutes(reset + 2, 6)
+      assert.deepEqual(sorted(t.told.Mail), press === 'run' ? upTo(count) : upTo(count, kept + 1))
+      assert.doesNotMatch(t.texts.join(), /may not read/)
+      assert.deepEqual([holdOf(ctx, t.r.id), t.summary(), t.rows()], [undefined, undefined, []])
+    } finally { t.cleanup() }
+  })
+  await tt.test('given back and "Run now" while a poll reads mail of that account for another Bot', async () => {
+    const t = await world(12, 'time'), { ctx } = t
+    try {
+      t.take()
+      t.routine('Other', undefined, ctx.agents.create({ name: 'O', plugins: ['core', 'google'], model: 'claude-haiku-4-5' }).id)
+      await t.minutes(t.k, 2)
+      t.well()
+      let pressed: Promise<unknown> | undefined
+      t.box.read = () => { if (!pressed) { t.give(); pressed = ctx.inbox.act(t.card, 'run', { owner: true }) } }
+      t.mail.push({ id: 'n1', account: 'work' })
+      await t.minute(t.k + 2)
+      await pressed
+      t.box.read = () => {}
+      await t.minutes(t.k + 3, 4)
+      assert.deepEqual([sorted(t.told.Mail).filter((x) => x !== 'n1'), t.told.Other], [upTo(12), [['n1']]])
+      assert.deepEqual([t.summary(), t.rows()], [undefined, []])
+    } finally { t.cleanup() }
+  })
+  await tt.test('the plan runs out in the run after "Run now", and it is given back just before the reset', async () => {
+    const t = await world(12, 'time'), { ctx } = t, run = ctx.loop.runIsolated
+    try {
+      t.take()
+      await t.minutes(t.k, 2)
+      t.well()
+      const now = ctx.triggers.now()
+      ctx.loop.runIsolated = (async () => { ctx.loop.runIsolated = run; throw new PlanStop('out', 'plan_limit', now + 10 * MIN) }) as never
+      await ctx.inbox.act(t.card, 'run', { owner: true })
+      await t.idle()
+      await t.minute(t.k + 3)
+      t.give()
+      ctx.triggers.now = () => now + 15 * MIN
+      ctx.triggers.tickOnce() // before the next poll
+      await waitFor(() => !holdOf(ctx, t.r.id))
+      await t.minutes(t.k + 18, 4)
+      assert.deepEqual(t.told.Mail, [upTo(10), ['m11', 'm12']])
+      assert.doesNotMatch(JSON.stringify(listRuns(ctx, t.r.id)), /cancelled or moved/)
+      assert.deepEqual([holdOf(ctx, t.r.id), ctx.inbox.list().filter((i) => i.id.startsWith('routine-fail:')), t.rows()], [undefined, [], []])
+    } finally { t.cleanup() }
+  })
+  for (const where of ['the card of another run', 'the routine'] as const) await tt.test(`"Run now" on ${where} leaves the card that counts them`, async () => {
+    const t = await world(12, 'time'), { ctx } = t, run = ctx.loop.runIsolated
+    try {
+      t.take()
+      await t.minutes(t.k, 2)
+      t.well()
+      ctx.loop.runIsolated = (async () => { ctx.loop.runIsolated = run; throw new Error('the tool broke') }) as never
+      t.mail.push({ id: 'n1' })
+      await t.minute(t.k + 2)
+      if (where === 'the routine') ctx.scheduler.runNow(t.r.id)
+      else await ctx.inbox.act(`routine-fail:${t.r.id}:failed`, 'run', { owner: true })
+      await t.idle()
+      await t.minutes(t.k + 3, 2)
+      assert.deepEqual([t.told.Mail, t.summary(), ctx.inbox.get(`routine-fail:${t.r.id}:failed`)], [[['n1']], waits(12), undefined])
+      t.give()
+      await t.minutes(t.k + 5, 4)
+      assert.deepEqual([t.told.Mail!.slice(1), t.summary(), t.rows()], [[upTo(10), ['m11', 'm12']], undefined, []])
+    } finally { t.cleanup() }
+  })
+  for (const no of ['the plan is out', 'no computer time', '30 runs in the last hour', 'Google is signed out'] as const) for (const count of [12, 45]) await tt.test(`"Run now" is refused (${no}): the card still says how many (${count} mails)`, async () => {
+    const t = await world(count, count === 12 ? 'time' : 'plan'), { ctx } = t
+    try {
+      t.take()
+      await t.minutes(t.k, 2)
+      t.well()
+      await t.minutes(reset, 2)
+      const signedIn = (yes: boolean) => { for (const a of accounts(ctx).list()) accounts(ctx).put({ ...a, invalid: !yes }) }
+      if (no === 'the plan is out') t.out()
+      else if (no === 'no computer time') ctx.usage.pause(t.main)
+      else if (no === 'Google is signed out') signedIn(false)
+      else for (let i = 0; i < MAX_RUNS_PER_HOUR; i++) { t.mail.push({ id: `n${i}` }); await t.minute(reset + 2) }
+      await assert.rejects(ctx.inbox.act(t.card, 'run', { owner: true }), { status: 409 })
+      assert.ok(t.summary()?.includes(`Still waiting: ${count === 12 ? 12 : 25} emails in work@example.com.`))
+      assert.equal(!!ctx.inbox.get('routine-fail:all:plan'), no === 'the plan is out' && count === 45) // it promises a run: only for what was kept
+      t.well()
+      signedIn(true)
+      t.give()
+      await t.minutes(reset + 2 * HOUR, 2)
+      for (const c of ctx.inbox.list().filter((i) => i.id.startsWith('routine-fail:'))) await ctx.inbox.act(c.id, 'run', { owner: true })
+      await t.idle()
+      await t.minutes(reset + 2 * HOUR + 2, 6)
+      assert.deepEqual(sorted(t.told.Mail).filter((x) => x.startsWith('m')), upTo(count))
+      assert.doesNotMatch(t.texts.join(), /may not read/)
+    } finally { t.cleanup() }
+  })
+  await tt.test('"Run now" on the routine during a run with no event: one more follows, as without that card', async () => {
+    const t = await world(12, 'time'), { ctx } = t, run = ctx.loop.runIsolated
+    let end!: () => void
+    const long = new Promise<void>((res) => { end = res })
+    try {
+      t.take()
+      await t.minutes(t.k, 2)
+      t.well()
+      ctx.loop.runIsolated = (async (o: never) => { ctx.loop.runIsolated = run; await long; return run(o) }) as never
+      ctx.scheduler.runNow(t.r.id)
+      ctx.scheduler.runNow(t.r.id)
+      end()
+      await waitFor(() => t.told.Mail?.length === 2)
+      await t.idle()
+      assert.deepEqual([t.told.Mail, t.summary()], [[[], []], waits(12)])
+    } finally { end(); t.cleanup() }
+  })
+  await tt.test('errors paused the routine and "Run now" has nothing to run: a card still says it is paused', async () => {
+    const t = await world(12, 'time'), { ctx } = t
+    try {
+      t.take()
+      await t.minutes(t.k, 2)
+      ctx.scheduler.put({ ...ctx.scheduler.get(t.r.id)!, state: 'paused', paused: true, pausedBy: 'errors' })
+      ctx.triggers.syncPaused(t.r.id)
+      t.give()
+      t.well()
+      ctx.inbox.retract(`routine-fail:${t.r.id}:off`)
+      await ctx.inbox.act(t.card, 'run', { owner: true })
+      assert.deepEqual([t.told.Mail, ctx.inbox.get(`routine-fail:${t.r.id}:off`)?.title], [undefined, 'Mail is still paused'])
+      ctx.scheduler.update(t.r.id, { paused: false })
+      await t.minutes(t.k + 2, 3)
+      assert.deepEqual(t.told.Mail, [upTo(10), ['m11', 'm12']])
+    } finally { t.cleanup() }
+  })
+  await tt.test('mail of an account it still has waits because that card is full: the card says so, for as long as it is', async () => {
+    const OTHERS = "This routine's other events wait until you press a button here. "
+    const t = await world(22), { ctx } = t
+    try {
+      t.mail.push({ id: 'n1' }, { id: 'n2' })
+      await t.minute(t.k)
+      t.take()
+      await t.minutes(t.k + 1, 2)
+      assert.equal(t.summary(), waits(2)) // the plan's reset makes room
+      t.well()
+      await t.minutes(reset, 5)
+      assert.deepEqual([t.told.Mail, t.summary()?.startsWith(OTHERS + waits(2))], [undefined, true])
+      ctx.scheduler.runNow(t.r.id) // takes what was kept, not what is counted
+      await t.idle()
+      await t.minutes(reset + 5, 2)
+      assert.deepEqual(t.told.Mail!.flat().sort(), [...upTo(HELD_MAX), 'n1', 'n2'].sort())
+      assert.ok(t.summary()?.startsWith(waits(2)))
     } finally { t.cleanup() }
   })
   for (const late of [true, false]) await tt.test(`it is taken while that mail is read (${late ? 'catching up' : 'new mail'})`, async () => {

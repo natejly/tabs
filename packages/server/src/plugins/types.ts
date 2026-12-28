@@ -294,6 +294,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /**
    * Events this plugin gave a routine with `ctx.triggers.forPlugin(id).start` or `.fire` had to wait (for the Claude plan, behind a long run, for a retry) and are about to run: what each `ref` is by now.
    * `texts`: what the run would be told of each, for one given with `fire`, which has no `ref` of the plugin's own.
+   * Also asked when a button of the card that `forPlugin(id).barred` put up is pressed: `null` there = the Bot may have it again, so the button does not take it and the plugin gives it by itself.
    * `null` = it no longer counts (cancelled, or it comes again by itself at its new time); `problem` = the Bot may not have it any more, so it goes on a card that says why; a `ref` left out runs as it was. `until` as in `start`.
    */
   eventsNow?(ctx: Ctx, o: { routineId: string; refs: string[]; texts: Record<string, string>; now: number }): Promise<Record<string, { payload: unknown; until?: number } | { problem: string } | null>>

@@ -6,7 +6,7 @@ import type { Why } from './failures.js'
  * What a routine still owes the owner: the events of runs that have not succeeded yet, the time a plan-limit skip runs again,
  * and the gate script's state. Kept apart from the routine row, which every run rewrites.
  */
-export interface Held { ref: string; label: string; text: string; /** A newer event of the same group replaces the older one (it covers it). */ group?: string; gateState?: string; /** Not worth starting by itself after this time (a meeting that has begun). */ until?: number; /** The card that stands for it. None while it is on its way (or it was kept before cards knew their events). */ why?: Why; /** A run of it may already have sent or changed something. */ acted?: boolean; /** It stands for more than is kept here, which only its card tells of (`barred` in triggers.ts): how much, in words. */ more?: string }
+export interface Held { ref: string; label: string; text: string; /** A newer event of the same group replaces the older one (it covers it). */ group?: string; gateState?: string; /** Not worth starting by itself after this time (a meeting that has begun). */ until?: number; /** The card that stands for it. None while it is on its way (or it was kept before cards knew their events). */ why?: Why; /** A run of it may already have sent or changed something. */ acted?: boolean; /** It stands for more than is kept here, which only its card tells of (`barred` in triggers.ts): how much, in words. Only a button of that card takes it. */ more?: string }
 export interface Hold { id: string; agentId: string; events: Held[]; resumeAt?: number; /** The run at `resumeAt` is owed even with no event for it: the owner asked for it. */ bare?: boolean; gateState?: string }
 
 export const HELD_MAX = 20

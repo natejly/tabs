@@ -28,6 +28,13 @@ function pausedText(ctx: Ctx, members: Members): string {
   return off.length ? ` ${ERRORS_PAUSED}${ids.length > 1 ? `: ${off.map((x) => members[x]!.name).join(', ')}` : ''}.` : ''
 }
 
+const OTHERS_WAIT = "This routine's other events wait until you press a button here. "
+/** The card about events its Bot may not have asks for nothing. While those take the room of others, it says that, and first: a long summary is cut. */
+export function sayOthersWait(ctx: Ctx, routineId: string, on: boolean): void {
+  const item = ctx.inbox.get(id(routineId, 'needs'))
+  if (item && item.summary.startsWith(OTHERS_WAIT) !== on) ctx.inbox.publish({ ...item, summary: on ? OTHERS_WAIT + item.summary : item.summary.slice(OTHERS_WAIT.length) })
+}
+
 /** Tools a retry may repeat: they only read. Anything else (or unknown) may have sent or changed something. */
 export function onlyReads(ctx: Ctx, routineId: string): boolean {
   const rows = ctx.db.prepare("SELECT json_extract(data,'$.body.name') AS n FROM entries WHERE agent_id=? AND kind='tool_call'").all(`rt:${routineId}`) as { n: string }[]
@@ -196,12 +203,13 @@ function leave(ctx: Ctx, routineId: string, why: Why): void {
 /** Inbox `act` for the card's buttons. "Run now" that starts nothing is refused, so the card stays. "Dismiss" lets go of what this card is about, and of nothing that still runs. */
 export async function actOn(ctx: Ctx, item: InboxItem, actionId: string): Promise<void> {
   const why = item.id.slice(item.id.lastIndexOf(':') + 1) as Why
-  const not: string[] = []
-  for (const routineId of onCard(ctx, item)) {
+  const not: string[] = [], back = new Set<string>()
+  if (actionId === 'run' || actionId === 'dismiss') for (const x of onCard(ctx, item)) if (await ctx.triggers.handBack(x, why)) back.add(x)
+  for (const routineId of onCard(ctx, item)) { // no `await` from here on, see the last line
     const r = ctx.scheduler.get(routineId)
-    if (!r) continue
+    if (!r || back.has(routineId)) continue
     if (actionId === 'run') {
-      const no = ctx.triggers.again(routineId)
+      const no = ctx.triggers.again(routineId, why)
       if (no) not.push(`${r.name} did not start: ${no}.`)
     }
     if (actionId === 'dismiss') {
@@ -211,6 +219,7 @@ export async function actOn(ctx: Ctx, item: InboxItem, actionId: string): Promis
   }
   if (not.length) throw new HttpError(409, not.join(' '))
   if (actionId === 'run') ctx.inbox.retract(item.id) // before the run can fail: its card is then a new one, not the one this press closes
+  if (actionId === 'run') for (const x of back) ctx.triggers.syncPaused(x) // no run follows that would
 }
 
 /** Does any open card of this routine say that a repeat could double something? */
