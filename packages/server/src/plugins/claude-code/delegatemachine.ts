@@ -56,6 +56,7 @@ interface Remote { id: string; peerId: string; parentId: string; title: string }
 const KEY = 'claude_code.remote_tasks'
 const all = (ctx: Ctx): Remote[] => { try { const v = JSON.parse(kvGet(ctx.db, KEY) ?? '[]') as Remote[]; return Array.isArray(v) ? v : [] } catch { return [] } }
 const put = (ctx: Ctx, l: Remote[]): void => kvSet(ctx.db, KEY, JSON.stringify(l.slice(-200)))
+const forget = (ctx: Ctx, r: Remote): void => put(ctx, all(ctx).filter((x) => x.id !== r.id || x.peerId !== r.peerId))
 export const remoteTasksOf = (ctx: Ctx, parentId: string): Remote[] => all(ctx).filter((r) => r.parentId === parentId)
 
 /** Start the helper on the linked server and remember it, so its end can wake the parent. */
@@ -77,23 +78,23 @@ export async function remoteTick(ctx: Ctx): Promise<void> {
   try {
     const seen = await peerSessions(ctx)
     const { wakeText } = await import('./delegate.js') // delegate.ts imports this file
-    const keep: Remote[] = []
-    for (const r of list) {
-      const c: CodeSession | undefined = seen.find((x) => x.id === r.id && x.peer?.id === r.peerId)
-      if (!c || !OVER.has(c.phase ?? '') || c.live) { keep.push(r); continue }
-      const p = liveRec(ctx, r.parentId) ?? sessions(ctx).get(r.parentId)
-      if (!p || p.discardedAt || p.state === 'stopped') continue
+    const rowOf = (r: Remote): CodeSession | undefined => seen.find((x) => x.id === r.id && x.peer?.id === r.peerId)
+    const isOver = (c: CodeSession | undefined): c is CodeSession => !!c && OVER.has(c.phase ?? '') && !c.live
+    const over = list.filter((r) => isOver(rowOf(r)))
+    // The list row has no last message. All at once, and none from a computer known to be silent: a tick must not wait for one after the other.
+    const read = await Promise.all(over.map((r) => { const peer = rowOf(r)!.peer!.online === false ? undefined : peerById(ctx, r.peerId); return peer && peerSession(ctx, peer, r.id) }))
+    for (const [i, r] of over.entries()) {
+      const p = liveRec(ctx, r.parentId) ?? sessions(ctx).get(r.parentId), full = read[i]
+      if (!p || p.discardedAt || p.state === 'stopped') { forget(ctx, r); continue }
+      if (!isOver(full)) continue // not reachable now, or at work again: next tick
       try {
-        const peer = peerById(ctx, r.peerId), full = peer && (await peerSession(ctx, peer, r.id)) // the list row has no last message
-        if (!full) { keep.push(r); continue } // not reachable now: next tick
-        const text = wakeText(full as never).replace(/^Delegated task/, `Delegated task (on ${c.peer?.label ?? 'a linked computer'})`)
+        const text = wakeText(full as never).replace(/^Delegated task/, `Delegated task (on ${rowOf(r)!.peer!.label})`)
         if (liveRec(ctx, p.id)) await steer(ctx, p.id, text, 'next', undefined, undefined, { from: 'system' })
-        else if (p.state === 'idle') { const m = await resume(ctx, p.id, text, undefined, undefined, { from: 'system' }); if (m) { keep.push(r); continue } }
-        else { keep.push(r); continue }
+        else if (p.state !== 'idle' || (await resume(ctx, p.id, text, undefined, undefined, { from: 'system' }))) continue
+        forget(ctx, r) // one by one, from the list as it is now: a helper may have been started while this tick waited
         ctx.audit.log('code_task_wake', p.agentId, { task: r.id, parent: p.id, outcome: 'delivered', peer: r.peerId })
-      } catch { keep.push(r) }
+      } catch { /* next tick */ }
     }
-    put(ctx, keep)
   } catch { /* a linked server is unreachable: next tick */ } finally { ticking = false }
 }
 export function startRemoteTasks(ctx: Ctx): () => void {

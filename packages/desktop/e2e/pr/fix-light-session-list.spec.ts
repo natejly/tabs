@@ -46,7 +46,7 @@ test('a Bot\'s new session opens its tab and its changes, a hidden window asks f
 
   // On screen: about every 2 s, never with the settled ones.
   await expect.poll(async () => (await asked(page)).length, { timeout: 15_000 }).toBeGreaterThan(3)
-  expect([...new Set(await asked(page))]).toEqual(['?settled=0'])
+  expect([...new Set(await asked(page))]).toEqual(['?light=1&settled=0'])
 
   // A session the Bot starts opens in the background with its toast; a finished turn with edits opens Diff beside it.
   const first = row(bot, 's-first', 'Port the parser')

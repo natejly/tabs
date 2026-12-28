@@ -101,18 +101,17 @@ test('a row keeps what the lists and the iPhone read, and leaves the rest to the
   for (const k of Object.keys(heavy)) assert.ok(!(k in row!), k)
 }))
 
-test('a linked server of an older version, which does not ask for light rows, still gets whole records', world(async ({ ctx, put, get }) => {
+test('a paired owner device that does not ask for light rows may be an older server, and gets whole records', world(async ({ ctx, put, get }) => {
   const prompt = `${'p'.repeat(5000)} END`
   put('s1', { ...heavy, result: { ...result!, message: 'the last words' }, prompt })
-  const paired = (scope?: 'code') => { const token = `token-${scope ?? 'app'}`, now = Date.now(); devices(ctx).put({ id: token, label: 'Home', platform: 'linux', tokenHash: sha(token), createdAt: now, lastSeenAt: now, grant: 'owner', ...(scope ? { scope } : {}) }); return token }
-  const token = paired('code')
-  const [old] = (await get<Rec[]>('/sessions', token)).body
-  assert.equal(old!.prompt, prompt)
-  assert.equal(old!.result!.message, 'the last words')
-  const [light] = (await get<Rec[]>('/sessions?light=1', token)).body
-  assert.equal(light!.prompt.length, 200)
-  assert.equal(light!.result!.message, undefined)
-  assert.equal((await get<Rec[]>('/sessions', paired())).body[0]!.prompt.length, 200, 'the owner\'s own app on another computer gets light rows')
+  const paired = (name: string, over: object) => { const token = `token-${name}`, now = Date.now(); devices(ctx).put({ id: token, label: name, platform: 'linux', tokenHash: sha(token), createdAt: now, lastSeenAt: now, grant: 'owner', ...over }); return token }
+  const first = async (path: string, token?: string) => (await get<Rec[]>(path, token)).body[0]!
+  for (const token of [paired('linked', { scope: 'code' }), paired('home', {})]) { // links made before the scope existed have none
+    const old = await first('/sessions', token), light = await first('/sessions?light=1', token)
+    assert.deepEqual([old.prompt, old.result!.message], [prompt, 'the last words'], token)
+    assert.deepEqual([light.prompt.length, light.result!.message], [200, undefined], token)
+  }
+  assert.equal((await first('/sessions')).prompt.length, 200, 'the app on this computer')
 }))
 
 test('the Settled page and the Archive list send the same light rows', world(async ({ put, get }) => {
