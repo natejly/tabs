@@ -1,5 +1,4 @@
 # Full typecheck + unit tests per package, plus the iOS package and app build.
-# NOTE: GitHub Actions is currently blocked by account billing, so none of this runs until that is resolved.
 # pr.yml (scoped tests) and full-e2e.yml (nightly Playwright) are separate. This file replaces ios.yml.
 name: CI
 on:
@@ -14,7 +13,7 @@ permissions:
   contents: read
 jobs:
   node:
-    name: ${{ matrix.pkg }}
+    name: ${{ matrix.pkg }}${{ matrix.part && format(' {0}', matrix.part) }}
     runs-on: macos-latest # native deps (better-sqlite3, node-pty); desktop tests are mac-oriented
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
@@ -24,7 +23,9 @@ jobs:
           - { pkg: daemon, timeout: 15 }
           - { pkg: desktop, timeout: 20 }
           - { pkg: protocol, timeout: 15 }
-          - { pkg: server, timeout: 45 }
+          # In two halves at the same time: all of it in one job takes longer than its 45 minutes.
+          - { pkg: server, part: 1/2, timeout: 45 }
+          - { pkg: server, part: 2/2, timeout: 45 }
           - { pkg: siwc, timeout: 10 }
     steps:
       - uses: actions/checkout@v4
@@ -34,6 +35,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter ./packages/${{ matrix.pkg }} typecheck
       - run: pnpm --filter ./packages/${{ matrix.pkg }} --if-present test # siwc has no test script
+        env: { TEST_PART: "${{ matrix.part && format('--test-shard={0}', matrix.part) }}" }
   ios:
     runs-on: macos-latest
     timeout-minutes: 45
