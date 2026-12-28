@@ -14,8 +14,8 @@ import { rig } from '../claude-plan/rig.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { localBaseFor } from '../local/index.js'
 import { clearFailures, flag, MAY_HAVE_ACTED } from './failures.js'
-import { doneEvents, holdOf, keepEvent } from './hold.js'
-import { putRun } from './runs.js'
+import { doneEvents, holdOf, keepEvent, setResume } from './hold.js'
+import { putRun, type RunRec } from './runs.js'
 import { migrateRoutines, type Stored } from './triggers.js'
 
 const blip = () => Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })
@@ -772,6 +772,23 @@ test('update: a routine that is down keeps a card when the only one open is not 
     assert.equal(items(ctx).length, 1, 'the older version could not close it')
     assert.deepEqual(await start(), [[], 0], 'both are well')
   })
+  for (const down of [true, false]) {
+    await worn(t, ['Check mail'], async ({ ctx, rs: [mail], run, start }) => {
+      const helper = ctx.agents.create({ name: 'Helper' }).id
+      const brief = ctx.scheduler.create(helper, { name: 'Brief', prompt: 'x', trigger: { kind: 'webhook' } } as never)
+      await run(mail!, 'bad')
+      await run(brief, 'bad')
+      if (!down) await run(mail!, 'good')
+      // As the app deletes a Bot: the newest card goes with its chat.
+      ctx.scheduler.remove(brief.id)
+      await ctx.plugins.get('routines')!.onAgentDelete!(ctx, helper)
+      ctx.agents.remove(helper)
+      assert.equal(items(ctx).length, 1)
+      assert.deepEqual(await start(), [down ? ['Check mail did not run: the model could not be reached'] : [], 0])
+      await run(mail!, 'good')
+      assert.equal(items(ctx).length, 0)
+    })
+  }
 })
 
 test('update: a forgotten routine is found by the name as the card shows it', async (t) => {
@@ -812,28 +829,89 @@ test('update: an event that still waits stays on the shared card after a later g
   }
 })
 
+test('update: an event the start runs by itself puts no routine that is well on the card of an old outage', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const stopping = async (c: Worn, mail: Routine) => { // it came in as the app stopped for the update
+    c.ctx.boot.quiet = true
+    await c.run(mail, 'good', 'b')
+    c.ctx.boot.quiet = false
+    assert.equal(holdOf(c.ctx, mail.id)?.events[0]?.kept, true)
+  }
+  const cases: [string, (c: Worn, mail: Routine) => unknown, runs: number, titles: string[]][] = [
+    ['its run goes well', stopping, 1, []],
+    ['its run fails', async (c, mail) => { await stopping(c, mail); c.ctx.loop.runIsolated = (async () => nope()) as never }, 1, ['Check mail did not run: it failed']],
+    ['the app was killed as a retry waited', (c, mail) => { keepEvent(c.ctx, mail.id, mail.agentId, { label: 'webhook', text: 'b' }); setResume(c.ctx, mail.id, mail.agentId, Date.now() + 60_000) }, 0, []],
+    ['the routine is paused, so nothing runs it', async (c, mail) => { await stopping(c, mail); c.ctx.scheduler.update(mail.id, { paused: true }) }, 0, ['Check mail did not run: the model could not be reached']],
+  ]
+  for (const [name, since, runs, titles] of cases) {
+    await worn(t, ['Check mail', 'Brief'], async (c) => {
+      const [mail, brief] = c.rs as [Routine, Routine]
+      await c.run(mail, 'bad', 'a')
+      await c.run(brief, 'bad')
+      await c.run(mail, 'good', 'a')
+      await c.run(brief, 'good')
+      await since(c, mail)
+      const { ctx } = c, does = ctx.loop.runIsolated, seen: string[][] = []
+      ctx.loop.runIsolated = ((o) => { seen.push(items(ctx).map((i) => i.title)); return does(o) }) as typeof does
+      const [left] = await c.start()
+      assert.deepEqual([seen, left], [Array(runs).fill([]), titles], name)
+    })
+  }
+})
+
 test('update: of two routines with one name, the shared card names the one that is down', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   type Step = (c: Worn, a: Routine, b: Routine) => unknown
   const other: Step = (c) => c.run(c.rs[2]!, 'bad')
+  const log = (c: Worn, r: Routine, status: RunRec['status'], summary: string) => putRun(c.ctx, r.id, r.agentId, { id: `${status}-${Date.now()}`, startedAt: Date.now(), endedAt: Date.now(), status, summary })
+  const skips = (c: Worn, r: Routine) => { for (let i = 0; i < 55; i++) { t.mock.timers.tick(900_000); log(c, r, 'skipped', 'Skipped: the gate script did not pass') } }
+  const outage = async (c: Worn, r: Routine) => { await c.run(r, 'bad'); await other(c, r, r); await c.run(r, 'good'); await c.run(c.rs[2]!, 'good') } // and Brief is the one remembered
+  const hourly = (c: Worn, r: Routine) => { for (let i = 0; i < 50; i++) { t.mock.timers.tick(3_600_000); log(c, r, 'ok', 'Ran, nothing to report') } }
+  const stopped = (c: Worn, r: Routine) => { t.mock.timers.tick(3_600_000); log(c, r, 'skipped', 'Stopped') }
   const cases: [string, Step[], down: ('a' | 'b' | 'brief')[]][] = [
     ['it failed last', [(c, a) => c.run(a, 'bad'), (c, _a, b) => c.run(b, 'bad'), (c, a) => c.run(a, 'good'), (c, _a, b) => c.run(b, 'bad')], ['b']],
     ['another failed after it', [(c, a) => c.run(a, 'bad'), (c, _a, b) => c.run(b, 'bad'), (c, a) => c.run(a, 'good'), (c, _a, b) => c.run(b, 'bad'), (c, _a, b) => c.run(b, 'bad'), other], ['b', 'brief']],
     ['more often than the record of runs is long', [(c, a) => c.run(a, 'bad'), other, (c, a) => c.run(a, 'good'), async (c, _a, b) => { for (let i = 0; i < 55; i++) await c.run(b, 'bad') }, other], ['b', 'brief']],
     ['the owner dismissed the card of the other', [(c, a) => c.run(a, 'bad', 'a'), (c) => c.press('dismiss'), (c, _a, b) => c.run(b, 'bad'), other], ['b', 'brief']],
     ['both are, since the same moment', [async (c, a, b) => { await c.run(a, 'bad'); await c.ctx.triggers.fireRoutine(b.id) }, other], ['a', 'b', 'brief']],
+    ['its failed run is off the record, pushed out by skips', [(c, _a, b) => c.run(b, 'bad'), other, (c, a) => c.run(a, 'good'), (c) => c.run(c.rs[2]!, 'good'), (c, _a, b) => skips(c, b)], ['b']],
+    ['so are those of both', [(c, a) => c.run(a, 'bad'), (c, _a, b) => c.run(b, 'bad'), other, (c, a) => skips(c, a), (c, _a, b) => skips(c, b)], ['a', 'b', 'brief']],
+    ['none is: a gate script filled the record of one', [(c, _a, b) => outage(c, b), (c, _a, b) => skips(c, b), (c, a) => c.run(a, 'good')], []],
+    ['none is: the last run of one was stopped', [(c, _a, b) => outage(c, b), (c, _a, b) => hourly(c, b), (c, a) => c.run(a, 'good'), (c, _a, b) => stopped(c, b)], []],
+    ['none is: the last run of one failed for its own reason', [(c, _a, b) => outage(c, b), (c, _a, b) => hourly(c, b), (c, _a, b) => c.run(b, new Error('nope'))], []],
+    ['none is: the other was stopped long after', [(c, a) => outage(c, a), (c, _a, b) => outage(c, b), (c, _a, b) => hourly(c, b), (c, a) => stopped(c, a)], []],
+    ['none is: the other had nothing to do that minute', [(c, a) => outage(c, a), async (c, a, b) => { await c.run(b, 'bad'); log(c, a, 'skipped', 'Skipped: the gate script did not pass') }, other, (c, _a, b) => c.run(b, 'good'), (c) => c.run(c.rs[2]!, 'good'), (c, _a, b) => hourly(c, b)], []],
   ]
   for (const [name, steps, down] of cases) {
     await worn(t, ['Check mail', 'Check mail', 'Brief'], async (c) => {
       const [a, b, brief] = c.rs as [Routine, Routine, Routine]
       for (const step of steps) await step(c, a, b)
       await c.start()
-      assert.deepEqual(items(c.ctx).map((i) => i.title), [down.length > 1 ? `${down.length} routines did not run: the model could not be reached` : 'Check mail did not run: the model could not be reached'], name)
+      const shared = () => items(c.ctx).filter((i) => i.id === 'routine-fail:all:unreachable').map((i) => i.title)
+      assert.deepEqual(shared(), down.length ? [`${down.length > 1 ? `${down.length} routines` : 'Check mail'} did not run: the model could not be reached`] : [], name)
       assert.deepEqual(Object.keys(JSON.parse(kvGet(c.ctx.db, 'routinefail:all:unreachable')!)).sort(), down.map((x) => ({ a, b, brief })[x].id).sort(), name)
       for (const x of down) await c.run({ a, b, brief }[x], 'good')
-      assert.equal(items(c.ctx).length, 0, name)
+      assert.deepEqual(shared(), [], name)
     })
   }
+})
+
+test('update: of two routines with one name, a card about a plan that was out goes to the one it skipped', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  await setup(async ({ ctx, main, r }) => {
+    const [twin, brief] = ['Check mail', 'Brief'].map((name) => ctx.scheduler.create(main, { name, prompt: 'x', trigger: { kind: 'webhook' } } as never)) as [Routine, Routine]
+    const out = (x: Routine) => flag(ctx, ctx.triggers.notifier, x as never, 'plan', 'the Claude plan is out', 'It runs again at the reset.')
+    const log = (x: Routine, status: RunRec['status']) => putRun(ctx, x.id, main, { id: `${x.id}-${Date.now()}`, startedAt: Date.now(), endedAt: Date.now(), status })
+    const update = oldInbox(ctx)
+    for (let i = 0; i < 50; i++) { out(r); clearFailures(ctx, r.id) }
+    for (const x of [r, twin, brief]) { t.mock.timers.tick(3_600_000); out(x); log(x, 'skipped') }
+    t.mock.timers.tick(3_600_000)
+    log(r, 'ok'); clearFailures(ctx, r.id)
+    update()
+    await boot(ctx)
+    assert.deepEqual(items(ctx).map((i) => i.title), ['2 routines did not run: the Claude plan is out'])
+    assert.deepEqual(Object.keys(JSON.parse(kvGet(ctx.db, 'routinefail:all:plan')!)).sort(), [twin.id, brief.id].sort())
+  })
 })
 
 test('update: a routine whose card the owner dismissed is not named again', async (t) => {

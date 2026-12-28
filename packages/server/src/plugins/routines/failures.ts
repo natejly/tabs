@@ -4,8 +4,8 @@ import { kvGet, kvSet } from '../../db.js'
 import { clean } from '../../inbox.js'
 import { redactSecrets } from '../../redact.js'
 import { NotStarted } from '../claude-code/routinerun.js'
-import { doneEvents, holdOf, setResume } from './hold.js'
-import { listRuns, type RunRec } from './runs.js'
+import { doneEvents, holdOf, setResume, waitsForOwner } from './hold.js'
+import { listRuns, RUNS_KEEP, type RunRec } from './runs.js'
 import type { Notifier, Stored } from './triggers.js'
 
 /** Why an unattended run did not happen, in the kinds the owner can act on. By-design skips (off, quiet hours, nothing to do, rate limit) never come here. `budget` is historical: a card a spending limit left behind, cleared like the rest. `off` is no failure: errors paused the routine and no other card says so. */
@@ -240,7 +240,15 @@ function lastGood(ctx: Ctx, r: Stored): number {
 }
 
 /** Does an event of this routine wait with nothing that says so? A card of its own does, and closeStaleRuns puts one up for a run the app cut off. */
-const waitsUnsaid = (ctx: Ctx, r: Stored): boolean => !!holdOf(ctx, r.id)?.events.length && !hasCard(ctx, r.id) && !listRuns(ctx, r.id).some((x) => x.status === 'running')
+const waitsUnsaid = (ctx: Ctx, r: Stored): boolean => waitsForOwner(holdOf(ctx, r.id), r.state === 'active') && !hasCard(ctx, r.id) && !listRuns(ctx, r.id).some((x) => x.status === 'running')
+
+/** A run and the card about it are written in one step, so they are at most this far apart. */
+const CARD_LAG_MS = 60_000
+/** Is what this routine did at that time off its record, which keeps only the last runs? */
+const offRecord = (ctx: Ctx, r: Stored, at: number): boolean => {
+  const runs = listRuns(ctx, r.id)
+  return runs.length >= RUNS_KEEP && runs.at(-1)!.startedAt > at
+}
 
 /** What a shared card says went wrong when no title has it whole. */
 const REASONS: Partial<Record<Why, string>> = { provider: 'the model provider could not be used', unreachable: 'the model could not be reached', plan: 'the Claude plan is out' }
@@ -254,8 +262,9 @@ export function rejoinShared(ctx: Ctx): void {
   for (const why of SHARED) {
     const cards = open.filter((i) => i.id === id(ALL, why))
     const newest = ctx.inbox.get(id(ALL, why))
-    if (cards.every((c) => c.href === newest?.href)) continue
     const last = membersOf(ctx, why)
+    // The newest alone is as it should be, unless it stands for nobody: then a newer one went away with its Bot.
+    if (!cards.length || (Object.keys(last).length && cards.every((c) => c.href === newest?.href))) continue
     const members: Members = newest ? { ...last } : {} // no newest: the owner closed the card of the last one, so that one is dealt with
     const known = Object.keys(members).length
     const routines = (ctx.scheduler.list() as Stored[]).map((r) => ({ r, start: clean(redactSecrets(`${r.name} did not run:`), 120).slice(0, 119) })) // as a title is stored: cleaned, and cut at 120
@@ -264,13 +273,14 @@ export function rejoinShared(ctx: Ctx): void {
     for (const card of cards) {
       // The card has no routine id: its Bot and its title tell. A crew's card is in the main Bot's chat.
       const named = routines.filter(({ r, start }) => card.title.startsWith(start) && (card.agentId === r.agentId || !ctx.agents.get(r.agentId))).map(({ r }) => r)
-      // Of routines with one name, it is about the one with a run that went wrong closest to it. A run has one card.
-      const run = named.length < 2 ? undefined : named.flatMap((r) => listRuns(ctx, r.id).filter((x) => x.endedAt && !wentWell(x) && !used.has(x.id)).map((x) => ({ r, id: x.id, at: x.endedAt! })))
-        .sort((a, b) => Math.abs(a.at - card.createdAt) - Math.abs(b.at - card.createdAt))[0]
+      // Of routines with one name, it is about the one whose run went wrong as it was put up (a plan that is out skips the run). A run has one card.
+      const run = named.length < 2 ? undefined : named.flatMap((r) => listRuns(ctx, r.id).filter((x) => x.endedAt && x.status === (why === 'plan' ? 'skipped' : 'failed') && !used.has(x.id)).map((x) => ({ r, id: x.id, off: Math.abs(x.endedAt! - card.createdAt) })))
+        .filter((x) => x.off < CARD_LAG_MS).sort((a, b) => a.off - b.off)[0]
       if (run) used.add(run.id)
-      const r = named.length < 2 ? named[0] : run?.r
-      if (!r || last[r.id] || members[r.id] || !Number(kvGet(ctx.db, countKey(r.id, why)))) continue
-      if ((run?.at ?? card.createdAt) <= lastGood(ctx, r) && !waitsUnsaid(ctx, r)) continue
+      // No such run: only one whose record does not go back that far can have had it.
+      const about = named.length < 2 ? named : run ? [run.r] : named.filter((r) => offRecord(ctx, r, card.createdAt))
+      const r = about.find((x) => !last[x.id] && !members[x.id] && Number(kvGet(ctx.db, countKey(x.id, why))) && (card.createdAt > lastGood(ctx, x) || waitsUnsaid(ctx, x)))
+      if (!r) continue
       members[r.id] = { name: r.name, agentId: r.agentId, ...(warns(card) ? { acted: true } : {}) }
       said.push(card)
     }

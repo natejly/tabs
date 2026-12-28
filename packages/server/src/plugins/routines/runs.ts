@@ -1,6 +1,6 @@
 import type { Ctx } from '../../ctx.js'
 import { flag, hasCard, MAY_HAVE_ACTED, onlyReads } from './failures.js'
-import { holdOf, holds } from './hold.js'
+import { holdOf, holds, waitsForOwner } from './hold.js'
 
 /** One run of a routine. `entryId` links the chat entry it produced (a report or reminder), when it made one. */
 export interface RunRec { id: string; startedAt: number; endedAt?: number; status: 'running' | 'ok' | 'queued' | 'failed' | 'skipped'; summary?: string; entryId?: string }
@@ -40,7 +40,6 @@ export function closeStaleRuns(ctx: Ctx): void {
   // Events still waiting behind a run when the app closed: nothing else would ever start them.
   for (const h of holds(ctx)) {
     const r = ctx.scheduler.get(h.id)
-    const stuck = r?.state === 'active' ? h.events.filter((e) => !e.kept) : h.events // what a stop kept, the start runs
-    if (r && stuck.length && h.resumeAt == null && !carded.has(r.id) && !hasCard(ctx, r.id)) flag(ctx, ctx.triggers.notifier, r, 'cut', 'the app closed first', 'An event was still waiting.')
+    if (r && waitsForOwner(h, r.state === 'active') && !carded.has(r.id) && !hasCard(ctx, r.id)) flag(ctx, ctx.triggers.notifier, r, 'cut', 'the app closed first', 'An event was still waiting.')
   }
 }
