@@ -95,6 +95,18 @@ test('enroll: already joined with a working token spends no code; a dead token r
   } finally { s.close() }
 })
 
+test('enroll: a refusal that the server explains gets no general advice about a 403, which can contradict it; one without a reason does', async () => {
+  const refused = async (answer: string) => {
+    const f = (async (u: string) => (u.endsWith('/health') ? new Response('{}') : new Response(answer, { status: 403 }))) as unknown as typeof fetch
+    return (await enroll({ dataRoot: tmp(), label: 'x', targets: [{ url: 'http://100.64.1.2:4100', code: '123456' }] }, f))[0] as { error: string; hint?: string }
+  }
+  const why = 'On this server, an account on the server itself can only be paired to run coding sessions (pair --runner).'
+  assert.deepEqual(await refused(JSON.stringify({ error: why })), { url: 'http://100.64.1.2:4100', ok: false, error: why })
+  const bare = await refused('no')
+  assert.equal(bare.error, 'HTTP 403')
+  assert.match(bare.hint!, /Pairing only works over Tailscale/)
+})
+
 test('servers: remove by any spelling of the address; others stay', () => {
   const root = tmp()
   saveServer(root, { url: 'http://100.64.0.1:4000', deviceToken: 'a' })

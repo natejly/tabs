@@ -8,7 +8,7 @@ import { isBotSession, isWebSession } from './web'
 import { certForget } from './certProceed'
 import { getSitePermissions, setSitePermissions } from './local-settings'
 import { partitionOfProfile } from '../shared/webProfiles'
-import { serverToken, serverUrl } from './server'
+import { checkedToken, serverUrl } from './server'
 import { checkAllowed, decide, memoryPermStore, type PermStore, screenShareMessage, kindsOf, dismissKey, forgetSite, rememberAnswer, sameOrigin, setSitePerm, topOrigin, type PermDetails } from './sitePerms'
 
 const PROMPT_MS = 60_000 // no answer = deny this once
@@ -71,7 +71,7 @@ async function askBot(wc: WebContents, agentId: string, origin: string, kinds: S
   const ac = new AbortController()
   const off = whileOpen(wc, BOT_MS, () => ac.abort())
   try {
-    const r = await fetch(`${serverUrl()}/api/boathouse-browser/permission`, { method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' }, body: JSON.stringify({ agentId, origin, kinds }), signal: ac.signal })
+    const r = await fetch(`${serverUrl()}/api/boathouse-browser/permission`, { method: 'POST', headers: { authorization: `Bearer ${await checkedToken()}`, 'content-type': 'application/json' }, body: JSON.stringify({ agentId, origin, kinds }), signal: ac.signal })
     return r.ok && ((await r.json().catch(() => null)) as { allow?: unknown } | null)?.allow === true
   } catch { return false } finally { off() }
 }

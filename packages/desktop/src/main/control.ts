@@ -1,5 +1,5 @@
 import { setHalted } from './local-settings'
-import { serverToken, serverUrl } from './server'
+import { checkedToken, serverUrl } from './server'
 import { emitState, state } from './state'
 
 /** POST with retries (backoff 0, 0.5, 1.5 s); true only when the server answered 2xx. */
@@ -9,7 +9,7 @@ async function post(path: string, delays = [0, 500, 1500]): Promise<boolean> {
     try {
       const res = await fetch(`${serverUrl()}${path}`, {
         method: 'POST',
-        headers: { authorization: `Bearer ${serverToken()}` },
+        headers: { authorization: `Bearer ${await checkedToken()}` },
         signal: AbortSignal.timeout(5000),
       })
       if (res.ok) return true

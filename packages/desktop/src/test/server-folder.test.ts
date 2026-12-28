@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
+import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, afterEach, beforeEach, mock, test } from 'node:test'
@@ -152,11 +152,34 @@ test('when the background service takes the folder after a crash, the app uses t
   const service = other(port) // waits for the folder, as a service that is started again does
   await sleep(1500)
   process.kill(own, 'SIGKILL')
+  await until('the app to try its own again', () => { try { return started() !== own } catch { return false } }) // 1 s after the crash
   await until('the service to have it', () => { try { return note().pid === service.pid } catch { return false } })
   await until('the service to answer', () => answers(port))
-  await sleep(8000) // ours is tried once 1 s after the crash and gives up 5 s later
+  await until('that try to be over', () => !existsSync(join(root, 'server.pid'))) // 5 s after it has started, which takes longer on a busy machine
+  await sleep(4000) // a second try would come within 2 s
   assert.equal(note().pid, service.pid)
   assert.equal(service.exitCode, null)
   assert.equal(existsSync(join(root, 'server.pid')), false, 'the app keeps none of its own')
   assert.equal(serverExits().length, 1, 'only the crash itself is reported')
+})
+
+test('a program that holds the port and answers nothing is named; once it is closed the app starts its server', { timeout: 90_000 }, async () => {
+  let heard = ''
+  const socks = new Set<Socket>()
+  const mute = createServer((s) => { socks.add(s.on('data', (d) => { heard += d }).on('error', () => {})) })
+  await new Promise<void>((r) => mute.listen(port, '127.0.0.1', r))
+  const told: string[] = []
+  const app = await openApp()
+  app.setPortTakenPrompt(async (why) => {
+    told.push(why)
+    for (const s of socks) s.destroy()
+    await new Promise((r) => mute.close(r))
+    return true
+  })
+  await app.ensureServer()
+  assert.equal(note().pid, started(), 'the app started its own server')
+  assert.equal(told.length, 1)
+  assert.match(told[0]!, new RegExp(`^Another program( \\(\\w+, process ${process.pid}\\))? is using port ${port}, which Tabs needs\\.`))
+  assert.match(heard, /GET \/health\?proof=/)
+  assert.doesNotMatch(heard, /authorization/i)
 })

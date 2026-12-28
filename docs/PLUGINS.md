@@ -44,6 +44,7 @@ Required: `id`, `name`, `icon`, `version`, `description` (<= 100 chars), `tools:
 | `widgets` | `Record<type, WidgetType>`: `parse(data)` plus `actions` (`tool` / `toInput` / `run` / `done` / `confirm`). Actions run through the plugin's tools, so policy and audit apply. |
 | `collections`, `schema` | Coll tables / raw `CREATE TABLE IF NOT EXISTS` the plugin owns. A table claimed twice (or clashing with the core) fails boot. |
 | `routes`, `publicRoutes`, `upgrades`, `principal` | Owner-authenticated Hono routes; pre-auth routes that authenticate themselves; websocket upgrades; non-owner bearer resolution (paired devices). |
+| `principalScopes`, `closedScopes` | What a paired device with a limited pairing code (`scope`) may call. `principalScopes`: path prefixes, and any plugin may add some to a scope. `closedScopes`: the full list of exact `METHOD /path` routes; the first plugin that declares the scope owns it, and nothing else can add to it. A limited device gets 403 everywhere else. |
 | `jobs` | `{ id, every, run(ctx, signal) }[]`, run by the kernel (`plugins/jobs.ts`). Needs `halt`. |
 | `halt` / `haltAgent` | Stop all / per-Bot Stop (section 3). |
 | `threads` | `ThreadDriver`: `owns`, `send`, `interrupt`, optional `interruptAll`. Needs `halt`. |
