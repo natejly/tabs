@@ -117,7 +117,7 @@ export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: strin
 export const HALTED = 'Tabs is stopped. Resume in Settings.'
 export const assertRunning = (ctx: Ctx): void => { if (ctx.settings.get().halted) throw new HttpError(409, HALTED) }
 
-export const CLI_MISSING = `Claude Code CLI not found. Install it with \`curl -fsSL https://claude.ai/install.sh | bash\` (or \`npm i -g @anthropic-ai/claude-code\`), then run \`claude\` once to sign in, or set the CLI path in ${SETTINGS_PATHS.claudeCode}.`
+export const CLI_MISSING = `Claude Code CLI not found. Install it with \`curl -fsSL https://claude.ai/install.sh | bash\` (or \`npm i -g @anthropic-ai/claude-code\`), then run \`claude\` once to sign in, or set the CLI path in ${SETTINGS_PATHS.engineSetup}.`
 /** The SDK\'s "native binary not found" error becomes an actionable repair message. */
 export const cliError = (e: unknown): string => (/Native CLI binary .* not found/s.test(errMsg(e)) ? CLI_MISSING : errMsg(e))
 
@@ -1376,7 +1376,7 @@ function shut(l: Live): void {
 // ---- admission ----
 /** Below this free-memory percentage a start needs the owner's explicit confirmation. */
 export const LOW_MEMORY_PCT = 20
-const OFF = `Claude Code is off. Turn it on from ${SETTINGS_PATHS.apps}`
+const OFF = `Claude Code is off. Turn it on from ${SETTINGS_PATHS.connections}`
 /** E17: denied at every settings level, so a repo's own allow rules or hooks cannot re-allow them. */
 export const DENY_RULES = ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(git push * --force*)', 'Bash(git reset --hard*)', 'Bash(sendmail*)', 'Bash(msmtp*)', 'Bash(swaks*)', 'Bash(stripe*)']
 export const TAINTED_ISOLATED = 'This session read untrusted content, so it runs without your Claude Code settings, hooks and MCP servers'

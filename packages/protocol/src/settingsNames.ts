@@ -6,7 +6,11 @@
 
 /** Page names as the Settings page list shows them (desktop lib/nav.ts SETTINGS_PAGES keys). */
 export const SETTINGS_PAGE_LABELS = {
-  general: 'General', appearance: 'Appearance', chat: 'Chat', browser: 'Browser', backends: 'Serving', models: 'Models', coding: 'Coding', usage: 'Usage', safety: 'Safety', connections: 'Connections', shortcuts: 'Keybindings', voice: 'Voice', snapshots: 'SnapShots', archive: 'Archive', advanced: 'Advanced', labs: 'Labs', about: 'About',
+  general: 'General', notifications: 'Notifications', appearance: 'Appearance', chat: 'Chat', browser: 'Browser', shortcuts: 'Keybindings', voice: 'Voice', snapshots: 'SnapShots',
+  models: 'Models', safety: 'Safety', usage: 'Usage',
+  coding: 'Coding agents', 'coding/sessions': 'Sessions', 'coding/git': 'Projects & Git', 'coding/view': 'Diffs & terminal', archive: 'Archive',
+  connections: 'Connections', backends: 'Serving',
+  data: 'Backup & storage', advanced: 'Advanced', labs: 'Labs', about: 'About',
   'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & plugins', 'advanced/server': 'Server & logs',
 } as const
 export type SettingsPageId = keyof typeof SETTINGS_PAGE_LABELS
@@ -14,33 +18,46 @@ export type SettingsPageId = keyof typeof SETTINGS_PAGE_LABELS
 /** [page, section title on that page, whether it needs Dev mode]. A section is a title the page really renders. */
 export const SETTINGS_WHERE = {
   general: ['general'],
+  routines: ['general', 'Routines'],
+  phoneAlerts: ['notifications', 'Phone alerts'],
+  browser: ['browser'],
+  botsBrowser: ['browser', "Bots' browser"],
+  voice: ['voice'],
   models: ['models'],
   connect: ['models', 'Connect'],
   claudePlan: ['models', 'Claude plan'],
-  codingAgents: ['coding', 'Coding engine'],
+  localModels: ['models', 'Local models'],
   safety: ['safety'],
   stopAll: ['safety', 'Stop everything'],
-  backups: ['safety', 'Backups'],
+  approvalsByArea: ['safety', 'Approvals by area'],
+  secretProviders: ['safety', 'Secret providers'],
   activity: ['safety', 'Activity', 'dev'],
-  connections: ['connections'],
-  apps: ['connections', 'Apps'],
-  google: ['connections', 'Google Workspace'],
-  claudeCode: ['coding'],
+  codingAgents: ['coding', 'Coding engine'],
+  engineSetup: ['coding', 'Engine setup'],
+  codingAccounts: ['coding', 'Coding accounts'],
   outsideAgents: ['coding', 'Outside agents'],
-  meetings: ['connections', 'Meetings'],
-  voice: ['voice'],
+  newSessions: ['coding/sessions', 'New sessions'],
+  codingPermissions: ['coding/sessions', 'Permissions'],
+  projects: ['coding/git', 'Projects'],
+  gitHosts: ['coding/git', 'Git hosts'],
+  connections: ['connections'],
+  google: ['connections', 'Google Workspace'],
   skills: ['connections', 'Skills'],
-  phoneAlerts: ['general', 'Phone alerts'],
+  serving: ['backends'],
   devices: ['backends', 'Paired devices'],
-  browser: ['browser'],
+  data: ['data'],
+  backups: ['data', 'Backups'],
+  libraryBackup: ['data', 'Library backup'],
+  cloud: ['data', 'Tabs Cloud'],
+  memoryFiles: ['data', 'Memory files'],
+  services: ['advanced', 'Services'],
   advanced: ['advanced'],
-  webhooks: ['advanced', 'Let other apps start routines'],
+  botComputerSetup: ['advanced', 'Setup'],
+  unsignedPlugins: ['labs', undefined, 'dev'],
   context: ['advanced/tuning', 'Context', 'dev'],
   agentLoop: ['advanced/tuning', 'Agent loop', 'dev'],
-  approvalsByArea: ['advanced/tuning', 'Approvals by area', 'dev'],
   builtIn: ['advanced/engines', 'Built-in features', 'dev'],
-  engines: ['advanced/engines', undefined, 'dev'],
-  botComputerSetup: ['advanced/engines', 'Setup', 'dev'],
+  meetings: ['advanced/engines', 'Meetings', 'dev'],
   recentErrors: ['advanced/server', 'Recent errors', 'dev'],
 } as const satisfies Record<string, readonly [SettingsPageId, string?, 'dev'?]>
 
@@ -53,3 +70,7 @@ const where = (k: SettingsPlace): string => {
 
 /** "Settings > Models > Connect" and so on, ready to drop into a sentence. */
 export const SETTINGS_PATHS = Object.fromEntries((Object.keys(SETTINGS_WHERE) as SettingsPlace[]).map((k) => [k, where(k)])) as Record<SettingsPlace, string>
+
+/** Where a capability's provider is picked: next to what it affects, else Advanced > Services. Bot computers: the page alone, because the choice sits in a different part of it on a Mac than elsewhere. */
+const SLOT_WHERE: Partial<Record<string, SettingsPlace>> = { sandbox: 'advanced', browser: 'botsBrowser', transcriber: 'voice', 'credential-store': 'secretProviders', 'local-runtime': 'localModels' }
+export const slotPath = (slot: string): string => SETTINGS_PATHS[SLOT_WHERE[slot] ?? 'services']

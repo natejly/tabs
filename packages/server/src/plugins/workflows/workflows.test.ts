@@ -7,6 +7,7 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { dur, Engine, tuning, type AgentSpec, type Host, type Resolver, type WorkflowApi, type WorkflowDef } from './engine.js'
 import { Loader } from './loader.js'
 import { makeHost, onTurnDone, returnsOf } from './agent.js'
+import { kvGet } from '../../db.js'
 
 const saved = { ...tuning }
 const defs = (...list: WorkflowDef[]): Resolver => ({
@@ -225,6 +226,23 @@ test('an agent step keeps whose thread it ran in, after it finished too', async 
     await waitFor(() => status(engine, run.id) === 'done')
     assert.deepEqual(engine.journal(run.id).find((j) => j.name === 'look')!.data, { threadId: 'thread-1', agentId: 'bot-1' })
   } finally { t.cleanup() }
+})
+
+test('a step asked for while the server is stopping is not kept for the next start, nor is its second try: the run asks again itself', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const ac = new AbortController(), bot = ctx.agents.ensureMain().id
+  const rows = () => JSON.parse(kvGet(ctx.db, `queue:${bot}`) ?? '[]') as { messageId: string; kept?: boolean }[]
+  ctx.boot.quiet = true
+  ctx.loop.holdResumes()
+  try {
+    const step = makeHost(ctx).runAgent({ id: 'r', workflow: 'w' } as never, 's', { brief: 'x' }, undefined, ac.signal, () => {})
+    await waitFor(() => rows().length === 1)
+    onTurnDone(ctx, { messageId: rows()[0]!.messageId } as never)
+    await waitFor(() => rows().length === 2)
+    assert.deepEqual(rows().map((r) => [r.messageId.split('|').slice(0, 4).join('|'), !!r.kept]), [['workflow|r|s|1', false], ['workflow|r|s|2', false]])
+    ac.abort()
+    await assert.rejects(step)
+  } finally { cleanup() }
 })
 
 test('a step whose turn ended waits for its background job, but not for one being stopped: that sends no result', async () => {

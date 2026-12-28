@@ -49,12 +49,11 @@ test('every page renders its own sections', async ({ page }) => {
 
 test('search finds a moved row and lands on it, and sends a Bot setting to the Bot', async ({ page }) => {
   await openSettings(page)
-  // a page row that moved (Phone notifications became the Notifications row in Connections)
+  // a page row that moved (Phone notifications became Send alerts on Notifications)
   const list = await search(page, 'phone notifications')
   await expect(list.getByRole('option').first()).toContainText('Notifications')
-  await expect(list.getByRole('option').first()).toContainText('Connections')
   await list.getByRole('option').first().click()
-  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Connections', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Notifications', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('[data-setting="general.notifications"]')).toHaveClass(/set-hit/)
   // an old name finds the row it merged into
   await expect((await search(page, 'spend by model')).getByRole('option').first()).toContainText('Usage')

@@ -20,3 +20,9 @@ export function upgradeListener(ctx: Ctx): (req: IncomingMessage, socket: Duplex
     socket.destroy()
   }
 }
+
+/** For a server on hold: "not now", which a client retries, instead of a cut connection. */
+export const refuseUpgrade = (_req: IncomingMessage, socket: Duplex): void => {
+  socket.on('error', () => {}) // the client may be gone already
+  socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 5\r\nContent-Length: 0\r\n\r\n')
+}

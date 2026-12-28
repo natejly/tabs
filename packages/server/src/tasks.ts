@@ -44,13 +44,20 @@ export class Tasks {
   private taint = new Map<string, string[]>()
   /** Stops a Bot's computer has not answered yet. */
   private stops = new Map<string, Promise<void>>()
-  private timer: NodeJS.Timeout
+  private timer?: NodeJS.Timeout
+  /** Tests shrink it. */
+  sweepMs = 15_000
   constructor(private ctx: Ctx) {
     this.coll = new Coll<Task>(ctx.db, 'tasks')
-    this.timer = setInterval(() => { void this.tick().catch(() => {}) }, 15_000)
-    this.timer.unref()
+    this.startSweep()
   }
 
+  /** The sweep over running jobs, from the start or again after `stop`. */
+  startSweep(): void {
+    clearInterval(this.timer)
+    this.timer = setInterval(() => { void this.tick().catch(() => {}) }, this.sweepMs)
+    this.timer.unref()
+  }
   stop(): void { clearInterval(this.timer) }
 
   list = (agentId?: string): Task[] => this.coll.list(agentId)

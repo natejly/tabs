@@ -61,7 +61,7 @@ export function effective(ctx: Ctx, repoId: string | undefined, key: ProjectScal
 
 /** A new session on an engine this project switched off is refused (running ones finish). */
 export function engineProblem(repo: CodeRepo | undefined, engine: CodeEngineId, label: string): string | undefined {
-  return repo && !projectEngineOn(repo.defaults, engine) ? `${label} is switched off for ${repo.label}. Turn it on in ${SETTINGS_PATHS.claudeCode} > New sessions, or pick another engine.` : undefined
+  return repo && !projectEngineOn(repo.defaults, engine) ? `${label} is switched off for ${repo.label}. Turn it on in ${SETTINGS_PATHS.newSessions}, or pick another engine.` : undefined
 }
 
 /** Servers without the ones a project switched off. Applies to the owner's own servers and the shared ones from Settings > Connections alike. */

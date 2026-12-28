@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { openBotEditor, openBotSettings, openSettingsPage, openUsage } from '../settingsNav'
+import { openBotEditor, openBotSettings, openFolds, openSettingsPage, openUsage } from '../settingsNav'
 
 const PLAIN = ['General', 'Models', 'Safety', 'Connections', 'Shortcuts', 'Advanced']
 const DEV = ['Agent tuning', 'Engines & plugins', 'Server & logs']
@@ -66,13 +66,14 @@ test('General holds get started, look and feel, the menu bar and the browser; ti
   await expect(page.getByRole('button', { name: 'Run setup again' })).toHaveCount(0)
 })
 
-test('Connections holds one Phone alerts card; check-ins are on General; the meeting cards and Run now are Dev mode', async ({ page }) => {
+test('Notifications holds one Phone alerts card; check-ins are on General; the meeting cards and Run now are Dev mode', async ({ page }) => {
   await openSettings(page)
-  await tab(page, 'General')
+  await tab(page, 'Notifications')
   const card = page.getByRole('region', { name: 'Phone alerts', exact: true })
   await expect(card.getByRole('switch', { name: 'Send alerts' })).toBeVisible()
   await card.getByText('Set up your phone').click()
   await expect(card.getByText('Install ntfy on your phone')).toBeVisible()
+  await tab(page, 'General')
   await expect(page.getByRole('switch', { name: 'Check my mail and calendar' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0)
   await openBotSettings(page, 'routines')
@@ -175,20 +176,21 @@ test('Setup checklist (Dev mode, Engines & plugins): Phone access reports and li
   await setDev(page, false)
 })
 
-test('Safety: Stop all, What Bots can do, Your data; Commands on this computer and Your rules are Dev mode; other-app starts are on Advanced; a Bot that never asks is changed in its editor', async ({ page, env }) => {
+test('Safety: Stop all, What Bots can do; Commands on this computer and Your rules are Dev mode; other-app starts are on General; a Bot that never asks is changed in its editor', async ({ page, env }) => {
   await openSettings(page)
   await tab(page, 'Safety')
   const heads = await page.locator('.settings-page h2.sec-title').allTextContents()
   const at = (h: string) => heads.findIndex((x) => x.startsWith(h))
-  expect(['Stop everything', 'What Bots can do', 'Your data'].map(at).every((i, k, a) => i >= 0 && (k === 0 || i > a[k - 1]!)), heads.join(' | ')).toBe(true)
+  expect(['Stop everything', 'What Bots can do'].map(at).every((i, k, a) => i >= 0 && (k === 0 || i > a[k - 1]!)), heads.join(' | ')).toBe(true)
   await expect(page.locator('[data-setting="health.kill-switch"]').getByRole('button', { name: 'Stop all' })).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Commands on this computer' })).toHaveCount(0) // Dev mode
   await expect(page.getByRole('region', { name: 'Your rules', exact: true })).toHaveCount(0)
-  await tab(page, 'Advanced')
+  await tab(page, 'General')
   await expect(page.getByRole('switch', { name: 'Let other apps start routines' })).toBeVisible()
   await setDev(page, true)
   await openSettings(page)
-  await tab(page, 'Agent tuning')
+  await tab(page, 'Safety')
+  await openFolds(page)
   const fine = page.getByRole('region', { name: 'Approvals by area', exact: true })
   await expect(fine.getByRole('combobox', { name: 'Commands on this computer' })).toBeVisible()
   // Commands on this computer keeps its confirm flow: Always allow stays disabled until "I understand".

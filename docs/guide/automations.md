@@ -4,7 +4,7 @@
 
 ## Routines
 
-Work a Bot does on its own. Ask in chat ("every weekday at 9, summarise my inbox") or use **Bot settings > Routines > Add routine**. It can run on a schedule, once, on a web link (webhook; allow it under **Settings > Advanced > Let other apps start routines**) or on an app event such as new mail. A **reminder** just sends your text at the time.
+Work a Bot does on its own. Ask in chat ("every weekday at 9, summarise my inbox") or use **Bot settings > Routines > Add routine**. It can run on a schedule, once, on a web link (webhook; allow it under **Settings > General > Let other apps start routines**) or on an app event such as new mail. A **reminder** just sends your text at the time.
 
 A routine only speaks up when there is something to say. A read-only run that fails is retried after 1, 5 and 15 minutes; a run skipped because your plan ran out runs when it resets. If a run fails or cannot start, a card in the Bot's chat says why; no internet or an expired sign-in never switches a routine off. Each routine shows what it used.
 
@@ -14,7 +14,7 @@ A **watch** wakes a Bot only when something really changes. **Check-ins** (off b
 
 A **follow-up** is a Bot keeping its word: "I'll check back tomorrow" or "I'll remind you at 3pm". In Act on its own it is scheduled at once, one per time. In Ask first and Auto you get a card, and nothing is scheduled until you add it. A card runs out at its time, and at most two wait per Bot. A Bot that repeats a reminder in other words gives you another card; it says what is already set for that time, so you can dismiss it.
 
-Set your own quiet hours for phone alerts in **Settings > General > Quiet hours**: a start, an end and the days. Alerts wait until they end; approvals and reminders still arrive. With quiet hours off, each Bot's active hours decide.
+Set your own quiet hours for phone alerts in **Settings > Notifications > Quiet hours**: a start, an end and the days. Alerts wait until they end; approvals and reminders still arrive. With quiet hours off, each Bot's active hours decide.
 
 ## Workflows
 

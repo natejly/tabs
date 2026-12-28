@@ -7,7 +7,7 @@ test('settings: every row has one home, no label repeats inside a section, and l
   test.setTimeout(150_000)
   await openSettingsPage(page, 'General')
   const names = await page.locator('.set-nav [role=tab]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')!))
-  for (const n of ['Coding', 'Usage', 'Connections', 'Serving']) expect(names).toContain(n)
+  for (const n of ['Coding agents', 'Usage', 'Connections', 'Serving']) expect(names).toContain(n)
   for (const n of ['Tools', 'Integrations']) expect(names).not.toContain(n)
   const home = new Map<string, string>(), twice: string[] = [], pale: string[] = []
   for (const n of names) {
@@ -27,7 +27,7 @@ test('settings: every row has one home, no label repeats inside a section, and l
     for (const id of new Set(seen.rows)) { const at = home.get(id); if (at) twice.push(`${id}: ${at} and ${n}`); else home.set(id, n) }
     for (const l of seen.labels) twice.push(`"${l}" twice in a section of ${n}`)
     for (const l of seen.pale) pale.push(`${n}: ${l}`)
-    if (['Coding', 'Connections', 'Browser'].includes(n)) await page.screenshot({ path: shotPath('fix-settings-audit', `${n.toLowerCase()}.png`) })
+    if (['Coding agents', 'Connections', 'Browser'].includes(n)) await page.screenshot({ path: shotPath('fix-settings-audit', `${n.toLowerCase()}.png`) })
   }
   expect(twice).toEqual([])
   expect(pale).toEqual([])

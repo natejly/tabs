@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -58,7 +59,7 @@ export async function makeLayoutWorktree(repo: CodeRepo, o: { branch: string; ba
   if (!file.create) return undefined
   if (!BRANCH_NAME.test(o.branch) || o.branch.length > 120) throw new HttpError(400, 'Branch name must be letters, digits, dot, dash, underscore or slash.')
   const ok = approved(repo)
-  if (!ok.create) throw new HttpError(409, 'This project builds its worktrees with a command from .tabs/project.json (worktreeLayout.create). Approve that exact command in Settings > Projects first; nothing was started.')
+  if (!ok.create) throw new HttpError(409, `This project builds its worktrees with a command from .tabs/project.json (worktreeLayout.create). Approve that exact command in ${SETTINGS_PATHS.projects} first; nothing was started.`)
   const root = path.join(o.parent, o.branch.split('/').pop()!)
   if (fs.existsSync(root) && fs.readdirSync(root).length) throw new HttpError(409, `${root} already exists and is not empty.`)
   const projectPath = path.join(root, path.basename(repo.path))

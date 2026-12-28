@@ -50,14 +50,14 @@ export function makeTranscription(deps: Deps & WhisperDeps = {}): PluginManifest
     consumes: ['transcriber'],
     provides: [
       localProvision(deps),
-      { slot: 'transcriber', id: 'openai', label: 'OpenAI', description: 'gpt-transcribe for meeting audio; uses the OpenAI key', impl: (ctx) => openAiFor(ctx, deps), status: (ctx) => (getOpenAiKey(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: `OpenAI transcription needs an API key, and Tabs no longer stores one. Set up local transcription in ${SETTINGS_PATHS.meetings}.` }) },
+      { slot: 'transcriber', id: 'openai', label: 'OpenAI', description: 'gpt-transcribe for meeting audio; uses the OpenAI key', impl: (ctx) => openAiFor(ctx, deps), status: (ctx) => (getOpenAiKey(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: `OpenAI transcription needs an API key, and Tabs no longer stores one. Set up local transcription in ${SETTINGS_PATHS.voice}.` }) },
     ],
     start: (ctx) => { clearTempAudio(ctx); return () => clearTempAudio(ctx) },
     halt: () => 0, // start() only removes leftover files; the files plugin stops the recordings it had transcribed
     status: (ctx) => {
       try { transcriberFor(ctx, deps); return { state: 'ready' } } catch {
         const s = ctx.slots.status('transcriber')
-        return { state: 'needs_connection', hint: s.state === 'needs_connection' && s.hint ? s.hint : `Install whisper.cpp in ${SETTINGS_PATHS.meetings}.` }
+        return { state: 'needs_connection', hint: s.state === 'needs_connection' && s.hint ? s.hint : `Install whisper.cpp in ${SETTINGS_PATHS.voice}.` }
       }
     },
     routes: (app, ctx) => {

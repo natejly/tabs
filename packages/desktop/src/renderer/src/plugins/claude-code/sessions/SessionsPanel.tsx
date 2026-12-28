@@ -311,7 +311,7 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
           { label: t('Link'), onSelect: () => copyText(threadLink(one), t('the session link')) }, { label: t('Thread ID'), onSelect: () => copy(ss, 'id') }, { label: t('Path'), onSelect: () => copy(ss, 'path') }, { label: t('Branch'), disabled: !one.branch, onSelect: () => copy(ss, 'branch') },
           { label: t('Pull request link'), shortcut: forPlatform('⌘⌥C'), onSelect: () => void copyPr(one.id, 'url') }, { label: t('Pull request number'), shortcut: forPlatform('⌘⌥K'), onSelect: () => void copyPr(one.id, 'number') },
         ] },
-        { label: t('Project settings'), onSelect: () => navigate('settings:coding') },
+        { label: t('Project settings'), onSelect: () => navigate('settings:coding/git') },
       )
     }
     if (anyLive) items.push({ label: ss.length > 1 ? `End sessions${n}` : 'End session', icon: 'x', onSelect: () => void end(ss.filter((s) => s.live)) })
@@ -402,7 +402,7 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
   const lead = history.filter((s) => s.pinnedAt)
   const pages = (
     <div className="ss-pages" data-testid="sessions-pages">
-      {railed && <Button size="sm" variant="ghost" icon="settings" aria-label={t('Coding settings')} tip={t('Coding settings')} onClick={() => navigate('settings:coding')} />}
+      {railed && <Button size="sm" variant="ghost" icon="settings" aria-label={t('Session settings')} tip={t('Session settings')} onClick={() => navigate('settings:coding/sessions')} />}
       <Button size="sm" variant="ghost" icon="branch" data-testid="sessions-open-pulls" aria-label={t('Pull requests')} tip={railed ? t('Pull requests') : undefined} onClick={() => openItem({ kind: 'pulls', ref: 'all', botId: agent.id, title: t('Pull requests') }, { beside: true })}>{railed ? null : t('Pull requests')}</Button>
       <Button size="sm" variant="ghost" icon="file" data-testid="sessions-open-issues" aria-label={t('Issues')} tip={railed ? t('Issues') : undefined} onClick={() => openItem({ kind: 'issues', ref: 'all', botId: agent.id, title: t('Issues') }, { beside: true })}>{railed ? null : t('Issues')}</Button>
     </div>
@@ -436,7 +436,7 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
           <Button variant="ghost" size="sm" icon="newchat" aria-label={t('New session')} tip={t('New session')} data-testid="sessions-rail-new" onClick={() => (rail ? rail.fresh() : emit('code-compose'))} />
         </div>
       )}
-      {!quiet && (scopes.projects.length > 2 || scopes.machines.length > 2) && <ScopeMenu projects={scopes.projects} machines={scopes.machines} proj={projNow} mach={machNow} onProj={(v) => { setProj(v); writeScope('ss-project', v) }} onMach={(v) => { setMach(v); writeScope('ss-machine', v) }} onSettings={() => navigate('settings:coding')} onAdd={canAdd ? () => void addProject() : undefined} />}
+      {!quiet && (scopes.projects.length > 2 || scopes.machines.length > 2) && <ScopeMenu projects={scopes.projects} machines={scopes.machines} proj={projNow} mach={machNow} onProj={(v) => { setProj(v); writeScope('ss-project', v) }} onMach={(v) => { setMach(v); writeScope('ss-machine', v) }} onSettings={() => navigate('settings:coding/git')} onAdd={canAdd ? () => void addProject() : undefined} />}
       {endDialog}
       {menu && <ContextMenu x={menu.x} y={menu.y} label={t('Session actions')} items={menuItems(menu.ids.map((id) => byId.get(id)).filter((s): s is CodeSession => !!s))} onClose={() => setMenu(null)} />}
       {promoting && <TurnIntoProjectDialog s={promoting} onClose={() => setPromoting(null)} onDone={(line) => { showToast(line); void load() }} />}
@@ -456,7 +456,7 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
           {del.some(hasWorktree) && (
             <>
               <Checkbox checked={dropWt} onChange={setDropWt} label={del.length === 1 ? t('Also remove its worktree and branch') : t('Also remove their worktrees and branches')} data-testid="ss-delete-worktree" />
-              <p className="hint ss-purge-hint">{t('Only when nothing would be lost: a worktree with uncommitted changes, unpushed commits or another session in it stays. Change the default in Settings, Coding.')}</p>
+              <p className="hint ss-purge-hint">{t('Only when nothing would be lost: a worktree with uncommitted changes, unpushed commits or another session in it stays. Change the default in Settings > Projects & Git.')}</p>
             </>
           )}
           {del.some(canPurge) && (
