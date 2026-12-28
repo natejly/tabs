@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { validHost, validUser, type Target } from './hosts.js'
@@ -55,19 +55,22 @@ export const sshError = (r: RunResult): string => {
   return line ?? `ssh exited ${r.code}`
 }
 
-/** The helper ssh calls for a password or host-key question. It asks this server over loopback with a one-run secret, so nothing sensitive sits in argv. */
+/**
+ * The helper ssh calls for a password or host-key question. It asks this server over loopback with a one-run secret, so nothing sensitive sits in argv (curl reads the secret from stdin).
+ * A shell script with curl, not a script for `process.execPath`: that is the packaged app itself, which runs no script (the RunAsNode fuse is off) but opens a second Tabs.
+ */
 export function writeAskpass(dir: string, port: number): { script: string; envFor(id: string): Record<string, string>; secret: string } {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
+  rmSync(join(dir, 'askpass.mjs'), { force: true }) // what it ran before
   const secret = randomBytes(24).toString('hex')
-  const js = join(dir, 'askpass.mjs'), script = join(dir, 'askpass.sh')
-  writeFileSync(js, `const [,, prompt = ''] = process.argv
-try {
-  const r = await fetch('http://127.0.0.1:' + process.env.BH_ASKPASS_PORT + '/api/ssh/askpass', { method: 'POST', headers: { 'content-type': 'application/json', 'x-askpass-secret': process.env.BH_ASKPASS_SECRET }, body: JSON.stringify({ id: process.env.BH_ASKPASS_ID, prompt, confirm: process.env.SSH_ASKPASS_PROMPT === 'confirm' }), signal: AbortSignal.timeout(200000) })
-  if (!r.ok) process.exit(1)
-  process.stdout.write(((await r.json()).value ?? '') + '\\n')
-} catch { process.exit(1) }
-`, { mode: 0o600 })
-  writeFileSync(script, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "${process.execPath.replace(/(["\\$`])/g, '\\$1')}" "${js}" "$@"\n`)
+  const script = join(dir, 'askpass.sh')
+  writeFileSync(script, `#!/bin/sh
+command -v curl >/dev/null || { echo 'Tabs needs curl to ask you for this. Install curl and try again.' >&2; exit 1; }
+answer=$(printf 'header = "x-askpass-secret: %s"\\n' "$BH_ASKPASS_SECRET" | curl -q -fs -m 200 --noproxy '*' -K - \\
+  --data-urlencode "id=$BH_ASKPASS_ID" --data-urlencode "prompt=$1" --data-urlencode "confirm=$SSH_ASKPASS_PROMPT" \\
+  "http://127.0.0.1:$BH_ASKPASS_PORT/api/ssh/askpass") || exit 1
+printf '%s\\n' "$answer"
+`)
   chmodSync(script, 0o700)
   return { script, secret, envFor: (id) => ({ BH_ASKPASS_PORT: String(port), BH_ASKPASS_SECRET: secret, BH_ASKPASS_ID: id }) }
 }

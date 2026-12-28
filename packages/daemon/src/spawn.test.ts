@@ -345,6 +345,17 @@ test('supervisor: one that runs but cannot be reached ends its process when the 
   assert.equal(alive(pid), false)
 })
 
+test('spawn: on a computer with no Node to run a supervisor, a session runs as a plain child', { skip: !supervisionAvailable() }, async (t) => {
+  const root = rootFor(t, SOCK_MAX), said: string[] = []
+  const none = createSupervisorHost(root, createSpawnRegistry(root, { bootId: 'b1' }), (m) => said.push(m), undefined, { node: Promise.resolve(undefined) })
+  const r = supervised(root, { launch: none.launch })
+  await r.run(ID)
+  assert.equal(r.out(), 'ran\n')
+  assert.equal((r.frames.find((f) => f.type === 'control' && f.event === 'exit') as { exitCode?: number }).exitCode, 0)
+  assert.match(said.join(), /no Node\.js/)
+  assert.equal(existsSync(join(root, 'sup')), false) // nothing left for a supervisor that is not coming
+})
+
 test('spawn: a session whose supervisor does not start is refused with the reason, not left without an answer', { skip: !supervisionAvailable() }, async (t) => {
   const r = supervised(rootFor(t, SOCK_MAX), { fits: () => true, launch: async () => { throw new Error('the process supervisor did not start') } })
   await r.run('x')

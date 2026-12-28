@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { helperNode } from './node.js'
 
 /**
  * Why a watchdog and not re-adoption: node has no PR_SET_PDEATHSIG, so a SIGKILLed daemon leaves its detached children
@@ -10,9 +11,8 @@ import { spawn, type ChildProcess } from 'node:child_process'
  * `track`/`untrack`. When the pipe closes (EOF on stdin, reliable even on SIGKILL) it verifies each tracked process
  * identity (pid reuse safe) and SIGTERMs, then SIGKILLs, the tracked process GROUPS, then exits.
  *
- * It is plain CommonJS run with `process.execPath -e`, not a file: the packaged daemon is one esbuild bundle inside an
- * asar run as an Electron utility process, where a sibling script has no stable path (ELECTRON_RUN_AS_NODE makes the
- * Electron binary act as node). tsx dev, the bundle and tests all launch it the same way.
+ * It is plain CommonJS run with `node -e`, not a file: the packaged daemon is one esbuild bundle inside an asar run as an
+ * Electron utility process, where a sibling script has no stable path. Which node: helperNode.
  * Its identity code must match identity.ts (a test compares them).
  */
 export const WATCHDOG_SOURCE = String.raw`
@@ -72,11 +72,11 @@ export interface Watchdog {
   /** Test: the helper's pid (undefined when disabled or it failed to start). */
   readonly pid: number | undefined
 }
-export interface WatchdogOpts { log?: (m: string) => void; env?: NodeJS.ProcessEnv }
+export interface WatchdogOpts { log?: (m: string) => void; env?: NodeJS.ProcessEnv; node?: ReturnType<typeof helperNode> }
 
 const NOOP: Watchdog = { track() {}, untrack() {}, close() {}, pid: undefined }
 
-/** Start the helper. Disabled (a no-op) on Windows, with TABS_DAEMON_NO_WATCHDOG=1 (tests), or when it cannot start: the boot reconcile is then the only guard. */
+/** Start the helper. Disabled (a no-op) on Windows, with TABS_DAEMON_NO_WATCHDOG=1 (tests), or when it cannot start (no Node on this computer): the boot reconcile is then the only guard. */
 export function startWatchdog(o: WatchdogOpts = {}): Watchdog {
   const env = o.env ?? process.env
   if (env.TABS_DAEMON_NO_WATCHDOG === '1' || process.platform === 'win32') return NOOP
@@ -85,9 +85,9 @@ export function startWatchdog(o: WatchdogOpts = {}): Watchdog {
   let closed = false
   let restarts = 0
   const write = (m: unknown) => { try { child?.stdin?.write(JSON.stringify(m) + '\n') } catch { /* it died: respawned below */ } }
-  const start = () => {
+  const start = (node: string) => {
     try {
-      const c = spawn(process.execPath, ['-e', WATCHDOG_SOURCE], { detached: true, stdio: ['pipe', 'ignore', 'ignore'], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+      const c = spawn(node, ['-e', WATCHDOG_SOURCE], { detached: true, stdio: ['pipe', 'ignore', 'ignore'] })
       child = c
       c.stdin!.on('error', () => { /* EPIPE: it died */ })
       c.on('error', (e) => { o.log?.(`watchdog failed to start: ${e.message}`); if (child === c) child = undefined })
@@ -96,13 +96,15 @@ export function startWatchdog(o: WatchdogOpts = {}): Watchdog {
         child = undefined
         if (closed || restarts >= 5) return
         restarts++
-        start() // it died under a live daemon: new one, told what is tracked
-        for (const [key, t] of tracked) write({ op: 'track', key, ...t })
+        start(node) // it died under a live daemon
       })
       c.unref(); (c.stdin as unknown as { unref?: () => void }).unref?.() // never keeps the daemon alive
+      for (const [key, t] of tracked) write({ op: 'track', key, ...t }) // what was started before it
     } catch (e) { o.log?.(`watchdog failed to start: ${(e as Error).message}`) }
   }
-  start()
+  const node = o.node ?? helperNode()
+  if (typeof node === 'string') start(node)
+  else void node.then((n) => { if (n) start(n); else o.log?.('no watchdog: this computer has no Node.js 18 or newer to run it') })
   return {
     get pid() { return child?.pid },
     track(key, pid, pgid, ident) { tracked.set(key, { pid, pgid, ident }); write({ op: 'track', key, pid, pgid, ident }) },

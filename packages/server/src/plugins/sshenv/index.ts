@@ -125,9 +125,9 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/ssh/askpass', async (c) => {
     const a = st(ctx).askpass
     if (!a || !isLoopback(c) || c.req.header('x-askpass-secret') !== a.secret) return c.json({ error: 'Not allowed' }, 403)
-    const b = z.object({ id: z.string().max(80), prompt: z.string().max(1000), confirm: z.boolean().optional() }).parse(await c.req.json())
-    const v = await st(ctx).prompts.ask(b.id, envs(ctx).get(b.id)?.host ?? st(ctx).status.get(b.id)?.host ?? 'host', b.prompt, b.confirm === true)
-    return v === null ? c.json({ error: 'Cancelled' }, 408) : c.json({ value: v })
+    const b = z.object({ id: z.string().max(80), prompt: z.string().max(1000), confirm: z.string().optional() }).parse(await c.req.parseBody())
+    const v = await st(ctx).prompts.ask(b.id, envs(ctx).get(b.id)?.host ?? st(ctx).status.get(b.id)?.host ?? 'host', b.prompt, b.confirm === 'confirm')
+    return v === null ? c.json({ error: 'Cancelled' }, 408) : c.text(v)
   })
 }
 

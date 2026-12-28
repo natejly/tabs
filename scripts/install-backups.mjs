@@ -11,6 +11,12 @@ export const macRestorePlan = (lives, dest, exists) => [
 /** Linux: the previous copy was renamed to `prev`; put it back over whatever was copied. Nothing to do when there was no previous copy. */
 export const linuxRestorePlan = ({ dest, prev }, hadPrev) => (hadPrev ? [{ op: 'remove', path: dest }, { op: 'move', from: prev, to: dest }] : [{ op: 'remove', path: dest }])
 /** The smoke test must see the packaged server answer: its /health version has to be the built package version. */
+/** Whole copies of the app at `bin` in `ps -axww -o pid=,command=`; Chromium's own helpers carry --type=. */
+export const appPids = (ps, bin) => ps.split('\n').flatMap((l) => {
+  const m = /^\s*(\d+)\s(.*)$/.exec(l)
+  return m && (m[2] === bin || m[2].startsWith(`${bin} `)) && !/ --type=/.test(m[2]) ? [Number(m[1])] : []
+})
+
 export const smokeHealthMismatch = (health, expectedVersion) => {
   if (!health || typeof health.version !== 'string') return 'the server /health did not report a version (is the smoke server the packaged one?)'
   if (health.version !== expectedVersion) return `server /health says version ${health.version}, the built package is ${expectedVersion}`
