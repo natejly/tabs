@@ -289,6 +289,9 @@ t('a server that is stopping runs nothing again: the owner\'s tap is refused and
   const n = x.claude.calls.length, before = get(x)!
   x.ctx.boot.quiet = true
   await assert.rejects(act(x.ctx, i.id, 'retry'), (e: { status?: number }) => e.status === 503)
+  await assert.rejects(x.ctx.inbox.act(cardId(i.id), 'retry'), /Tabs is restarting/)
+  const card = cards(x).at(-1)!.body as { state: string; note?: string }
+  assert.deepEqual([card.state, card.note], ['active', undefined]) // those words would still stand there after the restart
   assert.equal(x.ctx.loop.retryUnanswered({ agentId: x.main, sessionId: x.sid, source: 'user', history: before.history! }), undefined)
   on(x)
   issues(x.ctx).put({ ...before, noAuto: undefined, retryAt: x.clock.t })
