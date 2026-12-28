@@ -63,6 +63,15 @@ test('a waiting handoff is in the page state and on the card; Skip tells the Bot
   assert.match(await next, /^The owner handed the browser back\. Their note: I'm done\./)
 })
 
+test('a start closes the cards of requests nobody waits behind any more', () => {
+  const t = setup()
+  for (const id of [`boathouse-browser-handoff:${t.bot.id}`, `boathouse-browser-login:${t.bot.id}:github.com`])
+    t.ctx.inbox.publish({ id, pluginId: tabsBrowser.id, agentId: t.bot.id, kind: 'question', title: 'Needs you', summary: '', href: '', actionable: true, actions: [{ id: 'done', label: "I'm done" }] })
+  assert.equal(t.ctx.inbox.open(t.bot.id).length, 2)
+  t.ctx.inbox.reconcile()
+  assert.equal(t.ctx.inbox.open(t.bot.id).length, 0)
+})
+
 test('Skip after Take over frees the tab at once', async () => {
   const t = setup()
   const run = t.handoff('login')
