@@ -41,8 +41,8 @@ export async function streamToFile(file: string, src: AsyncIterable<Uint8Array>,
 }
 
 /** One answer of the app's own server, streamed to `file`. `path`: an address on that server, never another one. */
-export async function fetchToFile(file: string, base: string, token: string, urlPath: string): Promise<number> {
-  const r = await fetch(new URL(urlPath, base), { headers: { authorization: `Bearer ${token}` } }).catch(() => { throw new Error("Tabs can't reach its server, so the file was not saved. Try again in a moment.") })
+export async function fetchToFile(file: string, base: string, token: string | Promise<string>, urlPath: string): Promise<number> {
+  const r = await Promise.resolve(token).then((t) => fetch(new URL(urlPath, base), { headers: { authorization: `Bearer ${t}` } })).catch(() => { throw new Error("Tabs can't reach its server, so the file was not saved. Try again in a moment.") })
   if (!r.ok || !r.body) { await r.body?.cancel().catch(() => {}); throw new Error(r.status === 404 ? 'The original file is gone.' : `Could not load the file (${r.status})`) }
   return streamToFile(file, r.body as unknown as AsyncIterable<Uint8Array>, r.headers.get('content-encoding') ? 0 : Number(r.headers.get('content-length')) || 0)
 }
