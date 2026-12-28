@@ -101,7 +101,9 @@ try {
     // Linux: the build folder has no AppArmor profile or setuid helper, so the smoke run (temp data, the app's own page only) may need the sandbox off. The installed app never gets this flag.
     const noSandbox = !mac && !linuxSandboxReady(built) ? ['--no-sandbox'] : []
     if (noSandbox.length) console.log('smoke test runs with --no-sandbox (no sandbox available for the build folder)')
-    const app = spawn(bin, [`--user-data-dir=${tmp}/ud`, `--remote-debugging-port=${dbg}`, ...noSandbox], { env: { ...env, TABS_E2E: '1', TABS_E2E_SPAWN_SERVER: '1', TABS_FAKE_PROVIDER: '1', TABS_NO_DAEMON: '1', TABS_NO_FOCUS: '1' }, stdio: ['ignore', 'ignore', 'pipe'], detached: true })
+    // macOS: the temp HOME has no login keychain, so macOS would ask on screen to make one, and the app could not quit until that is answered.
+    const mockKeychain = mac ? ['--use-mock-keychain'] : []
+    const app = spawn(bin, [`--user-data-dir=${tmp}/ud`, `--remote-debugging-port=${dbg}`, ...noSandbox, ...mockKeychain], { env: { ...env, TABS_E2E: '1', TABS_E2E_SPAWN_SERVER: '1', TABS_FAKE_PROVIDER: '1', TABS_NO_DAEMON: '1', TABS_NO_FOCUS: '1' }, stdio: ['ignore', 'ignore', 'pipe'], detached: true })
     kids.push(app)
     let exited = null, err = ''
     app.on('exit', (code, sig) => { exited = `code ${code} signal ${sig}` })
