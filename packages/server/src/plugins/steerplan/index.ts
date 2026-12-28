@@ -51,7 +51,7 @@ const steerplan: PluginManifest = {
     ctx.tx.update(card.entryId, { todos: card.body.todos.map((x) => open(x) ? { ...x, status: 'cancelled' as const, reason } : x), stopped: undefined })
     const cp = loadCheckpoint(ctx.db, agent.id)
     if (cp && cp.sessionId === sid) saveCheckpoint(ctx.db, agent.id, { ...cp, todos: cp.todos.map((x) => open(x) ? { ...x, status: 'cancelled' as const, result: reason } : x) })
-    return { preface: '<notice>The owner asked to cancel everything, so the open plan steps are already cancelled on the plan card. Do not restart them or call todo_write to reopen them. Confirm briefly.</notice>' }
+    return { preface: '<notice>The owner asked to cancel everything, so the open plan steps are already cancelled on the plan card. Do not restart them or call todo_write to reopen them. Confirm briefly.</notice>', tell: true }
   },
   // A worker started under a running step belongs to that step; when it ends the step follows (and the Bot is told, on its wake message).
   taskEvent(ctx, { event, task }) {

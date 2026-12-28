@@ -4,6 +4,7 @@ import type { Block, ClaudeClient } from './claude.js'
 import { BlockStreams } from './loop.js'
 import { FakeBox, FakeClaude, holdFirstCall, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import type { ToolDef, TurnState } from './tools/types.js'
+import { legible } from './transcript.js'
 
 /** The generic ToolDef hooks for a call after which silence is the right end of a turn: `quietAfter`, `quietEnd`, and what a call may read of its turn (`soFar`). */
 
@@ -336,6 +337,12 @@ test('TurnState.soFar: nothing yet, or words beside quiet calls only; absent onc
   assert.deepEqual(await seen([[W()], [text('Two are open.'), Q()]]), ['words'])
   assert.deepEqual(await seen([[Q()], [Q('q2')]], 'thanks'), ['nothing', undefined]) // a message read since
   assert.deepEqual(await seen([[text('Two are open.')], [Q()]], 'thanks'), [undefined])
+})
+
+test('legible: a page of lines to write on takes no time', () => {
+  const page = `${`${'_'.repeat(80)}\n`.repeat(200)}Name and date\n${'_'.repeat(9000)}`, t0 = Date.now()
+  assert.deepEqual([page, '_No_', 'No', '__NO_REPLY__', '_NO_RE', '___', '👍'].map((t) => legible(t)), [true, true, true, false, false, false, false])
+  assert.ok(Date.now() - t0 < 1000)
 })
 
 test('BlockStreams: text opens with its first letter; one with nothing to read in it waits for the end, and stays out of the chat where silence is right', () => {

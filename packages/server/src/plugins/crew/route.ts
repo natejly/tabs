@@ -108,6 +108,7 @@ export async function routeNote(ctx: Ctx, main: Agent, m: { text: string; t?: Ta
     }
     const why = timedOut ? `no answer within ${Math.round(timeoutMs / 1000)}s` : errMsg(e)
     result(timedOut ? 'timeout' : declined ? 'declined' : 'failed', why)
+    if (/had nothing to say back/.test(why)) return { text: `<notice>The owner's message was handed to ${bot.name}, who read it and had nothing to add. If it asks for something, answer it yourself. Do not route it again.</notice>` } // "@Ann thanks!" needs no words
     return { text: timedOut ? `<notice>The owner's message was handed to ${bot.name}, who is still working on it in ${bot.name}'s own chat (no answer yet after ${Math.round(timeoutMs / 1000)}s). Say that in one short line and offer your own answer meanwhile if you can give one. Do not route it again.</notice>` : `<notice>The owner's message was handed to ${bot.name}, who did not answer (${why}). Answer it yourself and say in one short line that ${bot.name} did not answer. Do not route it again.</notice>`, tell: true }
   }
 }

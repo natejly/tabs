@@ -36,9 +36,10 @@ export const reactTools: ToolDef[] = [
       if (!turn.soFar) return OWED
       const m = target(i, ctx, t.agent.id, turn.messageId)
       if (!m) throw new Error('No such owner message in this chat')
-      // A reaction elsewhere leaves a script's step without its answer, and one that is there already shows the owner nothing.
-      if (!target({}, ctx, t.agent.id, turn.messageId) || has(m, i.emoji)) return OWED
-      return turn.soFar === 'words' ? WORDS : NOTED
+      if (turn.soFar === 'words') return WORDS
+      // A reaction elsewhere leaves a script's step without its answer (the owner's own 👍, which has no entry, waits for none), and one that is there already shows the owner nothing.
+      if ((turn.messageId && ctx.tx.get(turn.messageId) && !target({}, ctx, t.agent.id, turn.messageId)) || has(m, i.emoji)) return OWED
+      return NOTED
     },
     quietEnd(i, { ctx, t, turn }) {
       const m = target(i, ctx, t.agent.id, turn.messageId)

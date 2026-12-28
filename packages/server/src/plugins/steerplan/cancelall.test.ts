@@ -20,7 +20,9 @@ test('"nvm stop all" cancels the open plan on the card and the checkpoint; other
     saveCheckpoint(m.ctx.db, id, { sessionId: m.ctx.agents.get(id)!.currentSessionId, source: 'user', effects: [], todos: todos.map((x) => ({ ...x, dependsOn: [] })) as never })
     assert.equal(route(m, id, 'cancel all my meetings'), undefined)
     assert.deepEqual(card(m, id)!.body.todos.map((t) => t.status), ['completed', 'in_progress', 'pending'])
-    assert.match(route(m, id, 'nvm stop all')!.preface!, /already cancelled/)
+    const r = route(m, id, 'nvm stop all')!
+    assert.match(r.preface!, /already cancelled/)
+    assert.equal(r.tell, true)
     const c = card(m, id)!.body.todos
     assert.deepEqual(c.map((t) => t.status), ['completed', 'cancelled', 'cancelled'])
     assert.equal(c[1]!.reason, 'Cancelled by the owner')

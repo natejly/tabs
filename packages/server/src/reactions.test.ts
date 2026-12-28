@@ -201,7 +201,7 @@ function chat(script: ConstructorParameters<typeof FakeClaude>[0]) {
   const claude = new FakeClaude(script)
   const orig = claude.stream.bind(claude)
   claude.stream = (req, h) => orig(req, Object.create(h, { delta: { value: (k: 'text' | 'thinking', t: string) => { for (let i = 0; i < t.length; i += 3) h.delta(k, t.slice(i, i + 3)) } } }) as typeof h)
-  const m = makeCtx(claude, new FakeBox(), [acme as never])
+  const m = makeCtx(claude, new FakeBox(), [{ ...acme } as never])
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: ['core', 'memory', 'acme'] })
   const ever: string[] = [], heard: string[] = []
@@ -395,6 +395,21 @@ test('the same reaction is put once, however often it was called', () => run([[T
   assert.deepEqual(c.history()[3]!.content, [THUMB('r2')]) // a call in the step that may be silent is still a call
 }))
 
+test('the owner\'s own 👍 on a Bot message: a reaction to what they said before is a whole reply', () => run([[text('Shall I send it?')], [THUMB('r1', { message_id: 'm1' })], SILENT()], async (c) => {
+  await c.say('m1', 'the draft is ready')
+  await c.send('tap', 'The owner reacted 👍.', { hidden: true })
+  await c.idle()
+  assert.deepEqual([c.reacted('m1'), c.texts(), c.claude.calls.length], [['👍'], ['Shall I send it?'], 3])
+}))
+
+test('words beside a reaction that is not right are the reply: they are not asked for again', () => run([[text('Hi.')], [text('Step 1 is done.'), THUMB('r1', { message_id: 'm0' })], SILENT()], async (c) => {
+  await c.say('m0', 'hello')
+  await c.send('m1', 'Step 1 of the mission', { scripted: true })
+  await c.idle()
+  assert.match(c.told('react'), WORDS)
+  assert.deepEqual([c.pills(), c.texts(), c.claude.calls.length], [0, ['Hi.', 'Step 1 is done.'], 3])
+}))
+
 test('only the owner\'s own words in this chat can get a reaction: not a plugin\'s, another Bot\'s, or one of another chat', async () => {
   const from = { agentId: 'other', name: 'Ann', hop: 1, exchangeId: 'x1' }
   for (const by of [{ scripted: true }, { from }, { from, initiator: 'agent' }]) await run([[THUMB()], SILENT(), [text('Step 1 is done.')]], async (c) => {
@@ -428,13 +443,18 @@ test('a voice call: react is refused and silence is asked again; the tool list s
   } finally { setVoiceLive(c.main.id, false) }
 }))
 
-test('something done for the message before the turn began (a plugin note with `tell`) is told in words; any other note leaves the reaction right', async () => {
+test('something done for the message before the turn began (`tell` of a plugin\'s note or route) is told in words; any other note leaves the reaction right', async () => {
   const noted = (c: Chat, tell?: true) => { c.ctx.plugins.get('acme')!.notes = async () => ({ text: '<notice>Bob was asked.</notice>', ...(tell ? { tell } : {}) }) }
   await run([[THUMB()], SILENT(), [text('Bob says yes.')]], async (c) => {
     noted(c, true)
     await c.say('m1', 'ask Bob, thanks')
     assert.match(c.told('react'), OWED)
     assert.deepEqual([c.pills(), c.texts()], [0, ['Bob says yes.']])
+  })
+  for (const script of [[[THUMB()], SILENT()], [SILENT()]]) await run([...script, [text('Stopped it.')]], async (c) => { // the word alone does not end it either
+    c.ctx.plugins.get('acme')!.turnRoute = () => ({ preface: '<notice>One worker was stopped.</notice>', tell: true })
+    await c.say('m1', 'stop all')
+    assert.deepEqual([c.pills(), c.texts()], [0, ['Stopped it.']])
   })
   await run([], async (c) => { // a routine made from the owner's words, and the second time, when it is there already
     const made = () => c.ctx.plugins.get('routines')!.notes!(c.ctx, c.main, { text: 'every weekday morning, check the inbox' }, () => true)
@@ -490,8 +510,8 @@ test('a "thanks" that got a reaction is not kept as open work for the next sessi
     assert.ok(!(loadMemo(c.ctx.db, c.main.currentSessionId)?.summary ?? '').includes('thanks'))
   })
   await run([SILENT()], async (c) => { // silence with no reaction answered nothing: that stays open
-    await c.say('m1', 'keep an eye on the build')
-    assert.match(loadMemo(c.ctx.db, c.main.currentSessionId)?.summary ?? '', /Open: keep an eye on the build/)
+    await c.say('m1', 'look at the build')
+    assert.match(loadMemo(c.ctx.db, c.main.currentSessionId)?.summary ?? '', /Open: look at the build/)
   })
 })
 

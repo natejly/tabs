@@ -129,6 +129,8 @@ interface Queued {
   turnModel?: string
   /** The plugin that supplied `turnModel` (audited as `<id>.escalated`). */
   turnModelBy?: string
+  /** A plugin's `turnRoute` did or refused something for this message that is still to be told. */
+  tell?: boolean
   /** Extra per-turn note from a plugin's `turnRoute`, rendered right after the preface. */
   note?: string
   /** Turn note for a reply that will be spoken. */
@@ -320,7 +322,7 @@ export interface ConversationOpts {
   messageId?: string
   /** The owner message tagged other Bots: they answer, so this Bot's announcement is not a stall. */
   mentions?: unknown[]
-  /** Something done for this message before the turn began is still to be told (a plugin's `notes` with `tell`): silence is no whole reply. */
+  /** Something done for this message before the turn began is still to be told (a plugin's `notes` or `turnRoute` with `tell`): silence is no whole reply. */
   owes?: boolean
 }
 
@@ -650,6 +652,7 @@ export class Loop {
       ...(turnModel ? { turnModel, turnModelBy: plugins[ti]!.id } : {}),
       ...(note !== undefined ? { note } : {}),
       ...(preface ? { preface } : {}),
+      ...(rt.some((r) => r?.tell) ? { tell: true } : {}),
       messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, ...(attachments ? { attachments } : {}), initiator, at: Date.now(),
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
       ...(req.from ? { from: req.from } : {}), ...(req.chain ? { chain: req.chain } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(initiator === 'user' || req.sessionId ? { sid: here } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.scripted ? { scripted: true } : {}), ...(req.plain ? { plain: true } : {}), ...(req.keepPlan ? { keepPlan: true } : {}), ...(req.reportsWork ? { reportsWork: true } : {}), ...(req.resends ? { resends: true } : {}),
@@ -1382,7 +1385,7 @@ export class Loop {
    * `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). Returns the final text.
    */
   async runTurn(
-    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; note?: string; preface?: string; from?: BotFrom; chain?: number; inheritSources?: string[]; scripted?: boolean; mentions?: MentionChip[]; keepPlan?: boolean; rerun?: boolean; reportsWork?: boolean } | undefined,
+    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; note?: string; preface?: string; tell?: boolean; from?: BotFrom; chain?: number; inheritSources?: string[]; scripted?: boolean; mentions?: MentionChip[]; keepPlan?: boolean; rerun?: boolean; reportsWork?: boolean } | undefined,
     signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'model' | 'why' | 'plain' | 'hold' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'read' | 'chain' | 'inheritSources' | 'scripted'> = {},
   ): Promise<string> {
     const { ctx } = this
@@ -1392,7 +1395,7 @@ export class Loop {
     let system: SystemBlock[] | undefined
     let hint: string | undefined
     const noteItems: ManifestItem[] = []
-    let owes = false
+    let owes = !!m?.tell
     const ids = [...new Set([t.agent.id, t.tAgentId])]
     for (const id of ids) this.live.set(id, (this.live.get(id) ?? 0) + 1)
     try {
@@ -1890,7 +1893,7 @@ export class Loop {
       }
 
       // L2: an owner/task turn that ends on nothing after tool calls; an owner turn with no tools too if the owner's message is in the chat (a hidden reaction turn may end empty), unless the model said NO_REPLY on purpose. Else NO_REPLY is silent only for proactive turns, which `pro` marks, and behind a quiet call.
-      const empty = !silent && !uses.length && (guard.toolCalls > 0 || lost || (source === 'user' && !isNoReply(finalText) && !!answers && !!ctx.tx.get(answers))) && !pro && !o.hold && !quiet && !o.child && (source === 'user' || source === 'task') && !stripNoReply(finalText).trim() && !signal.aborted && msg.stop_reason !== 'pause_turn'
+      const empty = !silent && !uses.length && (guard.toolCalls > 0 || lost || o.owes || (source === 'user' && !isNoReply(finalText) && !!answers && !!ctx.tx.get(answers))) && !pro && !o.hold && !quiet && !o.child && (source === 'user' || source === 'task') && !stripNoReply(finalText).trim() && !signal.aborted && msg.stop_reason !== 'pause_turn'
       if (!replayed) { // a replayed message is already in the history, and its cards are already shown
         this.put(signal, t.mSessionId, { role: 'assistant', content: silent || empty ? [{ type: 'text', text: silent ? QUIET_REPLY : EMPTY_REPLY }] : msg.content }) // an empty assistant message is invalid history
         this.serverToolEntries(t, msg.content, snap, turn)

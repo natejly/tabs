@@ -339,7 +339,8 @@ export const EMPTY_REPLY = '(no reply)'
 export const QUIET_REPLY = 'NO_REPLY'
 /** Has this text something to read in it? NO_REPLY has not (nor as _NO_REPLY_), nor half of it from a step that was cut, nor an emoji alone. `open`: more may come, so "No" can still become it. */
 export const legible = (text: string, open = false): boolean => {
-  const c = text.replace(/[^\p{L}\p{N}_]/gu, '').replace(/^(_+)(.*)\1$/, '$2').replace(/^_+/, '').toUpperCase()
+  const w = text.replace(/[^\p{L}\p{N}_]/gu, '').toUpperCase()
+  const c = w[0] === '_' ? w.replace(/^_+/, '').replace(/(?<!_)_+$/, '') : w // no backreference: a page of blank lines to write on would take seconds
   return !!c && !(QUIET_REPLY.startsWith(c) && (open || c.includes('_')))
 }
 /** Ends a reply that the owner's send-now cut, after the words they saw of it (there may be none). The turn goes on behind it. */
