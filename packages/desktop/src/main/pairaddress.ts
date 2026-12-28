@@ -1,5 +1,6 @@
 import { isTailnetIpv4 } from '@tabs/protocol'
 import { normalizePairUrl } from '@tabs/protocol/joinlink'
+import { t } from '../shared/i18n'
 // The address half of pairing by hand: what a person types or pastes, to the address the code is sent to. Pure (the Tailscale lookup is injected) so it can be unit-tested.
 
 const EXAMPLE = 'It looks like http://100.101.102.103:4000 or https://name.ts.net.'
@@ -35,9 +36,10 @@ export function shortHost(url: string): string {
 export const unreachable = (url: string): string => `Can't reach ${shortHost(url)}. Is Tabs open there with "Let other computers use this server" on? Tailscale must be on here too.`
 
 const PAIRED = 'That computer is already paired.'
-/** The server refused the code because it has this computer, and this app does not hold that pairing. Its own advice stands; the plain answer gets the way out. `own`: the address is this computer's. */
-export function alreadyPaired(said: string | undefined, own: boolean): string {
+/** The server refused the code because it has this computer, and this app does not hold that pairing. Its own advice stands; the plain answer gets the way out. `own`: the address is this computer's. `held`: this app does hold it; it was made without a code, and goes on. */
+export function alreadyPaired(said: string | undefined, own: boolean, held = false): string {
   if (own) return 'That is the address of this computer. Use the address of the other one.'
+  if (held && said === PAIRED) return t('The two stay paired as they were. Only a code with full control changes that: press Add a computer on the other one and use its code.')
   return said && said !== PAIRED ? said : 'That computer still has this one as paired. To pair again, press Revoke next to it there (Settings > Serving > Paired devices), then use a new code.'
 }
 

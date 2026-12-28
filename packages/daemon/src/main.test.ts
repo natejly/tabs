@@ -26,7 +26,7 @@ after(async () => {
 async function server(o: { uses?: string; cli?: string; token?: string; strict?: boolean; proves?: boolean; port?: number; machine?: string } = {}) {
   const got: string[] = [], hellos: { auth: string; liveSpawns: string[]; app?: true }[] = [], frames: { type: string; requestId: string; event?: string; pid?: number }[] = [], watchers: ServerResponse[] = []
   /** `queue`: frames for whoever presents `auth`; `takes`: the credential accepted on /uc (unset: any); `revoked`: this computer was removed there; `access`: whose access was ended here, for the owner (plugins/devices/alone.ts). */
-  const st: { queue: { auth: string; frame: { requestId: string } }[]; takes?: string; revoked?: boolean; access?: { revoked: string[][]; revokedAt: number[]; inside: string[][] } } = { queue: [] }
+  const st: { queue: { auth: string; frame: { requestId: string } }[]; takes?: string; revoked?: boolean; access?: { ended?: { names: string[]; at: number }[]; revoked: string[][]; revokedAt: number[]; inside: string[][] }; /** Its answer from now on. */ machine?: string } = { queue: [] }
   const s = createServer(async (q, a) => {
     const u = new URL(q.url!, 'http://x'), auth = (q.headers.authorization ?? '-').replace(/^Bearer /, '')
     got.push(`${q.method} ${u.pathname} ${q.headers.authorization ?? '-'}`)
@@ -40,8 +40,9 @@ async function server(o: { uses?: string; cli?: string; token?: string; strict?:
       return st.revoked ? json({ error: 'Unknown', revoked: createHmac('sha256', key).update(`revoked:${nonce}`).digest('hex') }, 404) : json({ proof: createHmac('sha256', key).update(nonce).digest('hex') })
     }
     if (u.pathname === '/api/uc/credential') return st.revoked || (o.strict && auth !== o.token) ? json({}, 401) : json({ credential: 'minted' })
-    if (u.pathname === '/api/devices/me' && o.machine && auth === o.token) return json({ server: o.machine })
+    if (u.pathname === '/api/devices/me' && o.machine && auth === o.token) return json({ server: st.machine ?? o.machine })
     if (u.pathname === '/api/devices/pair/tailnet' && st.access && auth === OWNER) return json(st.access)
+    if (u.pathname === '/api/devices' && auth === OWNER) return json([]) // nobody is in with full control
     if (u.pathname.startsWith('/uc/') && (st.revoked || (st.takes !== undefined && auth !== st.takes))) return json({}, 401)
     if (u.pathname === '/uc/hello') { const h = JSON.parse(text) as { liveSpawns?: string[]; capabilities?: { app?: true } }; hellos.push({ auth, liveSpawns: h.liveSpawns ?? [], ...(h.capabilities?.app && { app: true }) }) }
     if (u.pathname === '/uc/submit') frames.push(...(JSON.parse(text) as { frames: typeof frames }).frames)
@@ -471,6 +472,37 @@ test('a computer whose access was ended here: its server runs nothing here any m
   assert.deepEqual(runs(), [false, false, true, true, true]) // the last one ended a link for coding sessions, which says nothing about the server
   assert.deepEqual((JSON.parse(readFileSync(join(root, 'daemon-servers.json'), 'utf8')) as { url: string }[]).map((e) => e.url), [again!.url, joinedAgain!.url, linked!.url])
   assert.match(log(), /its access to this computer's server was ended/)
+  p.kill('SIGTERM')
+})
+
+test('which computer a server is on is kept from the first connection: what it says after its computer was thrown out changes nothing. One that left by itself goes on running things here', { skip: !supervisionAvailable() }, async () => {
+  const at = Date.now(), [out, left, gone] = await Promise.all(['ma', 'mb', 'mc'].map((machine) => server({ token: `t-${machine}`, machine }))), root = dataRoot(), own = await server({ uses: root })
+  const joined = () => JSON.parse(readFileSync(join(root, 'daemon-servers.json'), 'utf8')) as { url: string; machineId?: string }[]
+  file(root, [{ url: out!.url, deviceToken: 't-ma', joinedAt: at - 1 }, { url: left!.url, deviceToken: 't-mb' }, { url: gone!.url, deviceToken: 't-mc', machineId: 'first' }])
+  const { p } = daemon(root, own.port), all = [out!, left!]
+  await until(() => all.every((s) => s.hellos.length > 0) && joined().every((e) => e.machineId))
+  assert.deepEqual(joined().map((e) => e.machineId), ['ma', 'mb', 'first'])
+  for (const [i, s] of all.entries()) s.send('minted', spawnFrame(`k${i}`))
+  await until(() => all.every((s, i) => pidOf(s, `k${i}`) > 0))
+  out!.st.machine = 'someone-else'
+  own.st.access = { ended: [{ names: ['ma', '100.64.0.9'], at }], revoked: [['ma', '100.64.0.9'], ['mb']], revokedAt: [at, at], inside: [] } // `tabs-daemon remove` on the second one
+  await until(() => !alive(pidOf(out!, 'k0')))
+  await later(6000) // one more look
+  assert.ok(alive(pidOf(left!, 'k1')))
+  assert.deepEqual(joined().map((e) => e.url), [left!.url, gone!.url])
+  p.kill('SIGTERM')
+})
+
+test('a server that never says which computer it is on, joined by its name while this one has its address only: it runs nothing here any more either', { skip: !supervisionAvailable() }, async () => {
+  const at = Date.now(), old = await server({ token: 't-old' }), root = dataRoot(), own = await server({ uses: root })
+  file(root, [{ url: old.url, deviceToken: 't-old' }])
+  const { p } = daemon(root, own.port)
+  await until(() => old.hellos.length > 0)
+  old.send('minted', spawnFrame('n0'))
+  await until(() => pidOf(old, 'n0') > 0)
+  own.st.access = { ended: [{ names: ['mold', '127.0.0.1', '::1'], at }], revoked: [], revokedAt: [], inside: [['its-coding-link', '127.0.0.1']] }
+  await until(() => !alive(pidOf(old, 'n0')))
+  assert.equal(readFileSync(join(root, 'daemon-servers.json'), 'utf8'), '[]')
   p.kill('SIGTERM')
 })
 

@@ -10,16 +10,6 @@ export interface PairBackDeps extends ServingDeps { machineId: string; name: str
 
 const WAIT_MS = 20_000, STEP_MS = 1000
 
-/** That computer's own id, when it says it. One from before `/me` said it tells a pairing with full control only. */
-export async function machineOf(url: string, token: string, f: typeof fetch): Promise<string | undefined> {
-  for (const [path, key] of [['me', 'server'], ['pair/back', 'machineId']] as const) try {
-    const r = await f(`${url.replace(/\/+$/, '')}/api/devices/${path}`, { redirect: 'error', headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) })
-    const id = r.ok ? ((await smallJson(r)) as Record<string, unknown> | null)?.[key] : undefined
-    if (typeof id === 'string' && id) return isTailnetName(id) ? undefined : id
-  } catch { return undefined }
-  return undefined
-}
-
 /** Offers this computer's server to the paired one and waits a little for its app to take it. `machineId` is that computer's own id, once it said it. */
 export async function pairBack(d: PairBackDeps, b: Pick<Backend, 'url' | 'token' | 'grant' | 'routes'>): Promise<{ back: PairBack; machineId?: string }> {
   if (b.grant !== 'owner' || !b.token) return { back: 'limited' }

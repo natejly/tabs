@@ -1409,7 +1409,7 @@ export interface LocalServing { state: 'no-tailscale' | 'no-address' | 'server-d
 export interface ComputerCode { address: string; code: string; expiresAt: number; command: string; /** boathouse://join link for the Tabs app on the other computer (click it, or paste it in Settings > Serving > Pair another computer). */ link: string }
 /** A computer paired with the local server, as the Add a computer dialog watches for it to appear and connect. */
 export interface LocalComputer { id: string; label: string; online: boolean }
-export interface JoinResult { name: string; url: string; ok: boolean; error?: string; /** Joined: its id in this computer's server list. */ backendId?: string; /** Joined: whether the owner let it run commands and use files on this computer. */ serves?: boolean }
+export interface JoinResult { name: string; url: string; ok: boolean; /** With `ok`: they were paired already with no code, stay so, and this is why the code changed nothing. */ error?: string; /** Joined: its id in this computer's server list. */ backendId?: string; /** Joined: whether the owner let it run commands and use files on this computer. */ serves?: boolean }
 /** `grant` defaults to `device`; `secrets` (default false) also lets the paired computer receive saved secrets. */
 /** What a paired device's token may reach: `code` = coding sessions, their approvals and folder pickers only (plugins declare the paths). `runner` = an account that only runs coding sessions for this server: its daemon can connect, and the token opens nothing else. */
 export type PairScope = 'code' | 'mesh' | 'chat' | 'files' | 'settings' | 'runner'
@@ -2295,7 +2295,7 @@ export interface LocalSettings {
   /** Desktop only: computers the owner took off `backends`, or that removed this one, each by every name it had (machine id, hosts). Nothing pairs with them by itself; pairing by hand clears it. */
   removedComputers?: string[][]
   /** Servers taken off the list whose computer's access here is still to end: this computer's own server did not answer then. */
-  endLater?: { url: string; routes?: string[]; machineId?: string }[]
+  endLater?: { url: string; routes?: string[]; machineId?: string; name?: string; /** It matched none of the sign-ins there were then (device ids), and the owner was told. One made since is not its old access. */ among?: string[] }[]
   /** Desktop only: the backend the next launch uses. */
   activeBackendId?: string
   /** Desktop only: the quick-entry global shortcut (absent = default). */

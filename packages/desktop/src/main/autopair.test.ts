@@ -274,16 +274,19 @@ test('a change while a round runs goes round once more; two calls never run side
 
 test('this server\'s own word: open only at the port the others look at, and it is told whom to keep out when that changed', async () => {
   const seen: { m: string; path: string; body?: unknown }[] = [], there = { removed: [['m-a']], refused: [], unsure: false }
+  let more: object = {} // an older server has no `ended`
   const d = (localUrl = 'http://localhost:4000'): ServingDeps => ({
     localUrl, localToken: () => 'owner', tailscaleIp: async () => { throw new Error('not asked') }, reachable: async () => true,
     fetch: (async (u: string, init: RequestInit) => {
       const { pathname: path } = new URL(u)
       seen.push({ m: init.method!, path, ...(init.body ? { body: JSON.parse(init.body as string) } : {}) })
-      return Response.json(path === '/api/bind' ? { hosts: ['127.0.0.1', '100.64.0.1'], tailnetIp: '100.64.0.1' } : path.endsWith('/vouch') ? { nonce: 'n' } : { on: true, lists: there, revoked: [['m-x']], inside: [['m-y']], news: [] })
+      return Response.json(path === '/api/bind' ? { hosts: ['127.0.0.1', '100.64.0.1'], tailnetIp: '100.64.0.1' } : path.endsWith('/vouch') ? { nonce: 'n' } : { on: true, lists: there, ...more, revoked: [['m-x']], inside: [['m-y']], news: [] })
     }) as unknown as typeof fetch,
   })
   assert.deepEqual(await ownPairing(d(), (l) => l), { open: true, on: true, revoked: [['m-x']], inside: [['m-y']], news: [] })
   assert.ok(seen.every((x) => x.m === 'GET'))
+  more = { ended: [{ names: ['m-x'], at: 5 }] }
+  assert.deepEqual((await ownPairing(d(), (l) => l))?.ended, [{ names: ['m-x'], at: 5 }])
   await ownPairing(d(), (l) => ({ ...l, refused: [['m-b']] }))
   assert.deepEqual(seen.at(-1), { m: 'PUT', path: '/api/devices/pair/tailnet', body: { lists: { removed: [['m-a']], refused: [['m-b']], unsure: false } } })
   assert.equal((await ownPairing(d('http://localhost:4100'), (l) => l))?.open, false)

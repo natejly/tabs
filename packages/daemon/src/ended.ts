@@ -1,37 +1,47 @@
+import { lookup } from 'node:dns/promises'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { endedAt, type Access } from '@tabs/protocol/access'
-import { provenAddress, smallJson } from '@tabs/protocol/proof'
+import type { Device } from '@tabs/protocol'
+import { endedAt, withNames, type Access } from '@tabs/protocol/access'
 import { ownServer } from './linkoffer.js'
-import { appSays, loadServers, tokenKey, type ServerEntry } from './servers.js'
+import { appSays, loadServers, type ServerEntry } from './servers.js'
 
 // The owner ends a computer's access to this one's server: its server then runs nothing here either. The app sees to the servers in its own list while it is open; this holds with no app, and for one joined in the terminal.
 
 const hosts = (e: ServerEntry): string[] => [e.url, ...(e.also ?? [])].flatMap((u) => { try { return [new URL(u).hostname.toLowerCase()] } catch { return [] } })
-/** Which computer the server of an entry says it is on. It says so to a paired device only. */
-async function machineOf(e: ServerEntry, f: typeof fetch): Promise<string | undefined> {
-  try {
-    const at = await provenAddress([e.url, ...(e.also ?? [])], e.deviceToken, undefined, f)
-    const r = await f(`${at}/api/devices/me`, { redirect: 'error', headers: { authorization: `Bearer ${e.deviceToken}` }, signal: AbortSignal.timeout(5000) })
-    const id = r.ok ? ((await smallJson(r)) as { server?: unknown } | null)?.server : undefined
-    return typeof id === 'string' && id ? id : undefined
-  } catch { return undefined }
+
+type Look = (host: string) => Promise<string[]>
+const looked = new Map<string, { got: Promise<string[]>; until: number }>()
+/** The addresses of a server joined by its name: the list here may have that computer by its address alone. Kept for a minute, as this is asked every few seconds; no answer means none. */
+const lookUp: Look = (host) => {
+  const had = looked.get(host)
+  if (had && had.until > Date.now()) return had.got
+  const now = { until: Infinity, got: Promise.resolve<string[]>([]) }
+  now.got = lookup(host, { all: true }).then((l) => l.map((a) => a.address), () => []).finally(() => { now.until = Date.now() + 60_000 }) // one at a time for each name: a dead DNS server holds each for long
+  looked.set(host, now)
+  return now.got
 }
-const known = new Map<string, string>() // by token: it does not change
+const LOOK_MS = 3000
+const within = (p: Promise<string[]>): Promise<string[]> => { let t: NodeJS.Timeout; return Promise.race([p, new Promise<string[]>((r) => { t = setTimeout(r, LOOK_MS, []) })]).finally(() => clearTimeout(t)) }
 
 /** The servers in daemon-servers.json whose computer lost its access here after the owner joined it. Throws while this computer's own server does not answer. */
-export async function endedServers(root: string, urls: readonly string[], f: typeof fetch = fetch): Promise<ServerEntry[]> {
+export async function endedServers(root: string, urls: readonly string[], f: typeof fetch = fetch, look: Look = lookUp): Promise<ServerEntry[]> {
   const all = loadServers(root)
   if (!all.length || !existsSync(join(root, 'server.json'))) return []
   const at = await ownServer(root, urls, f), token = (JSON.parse(readFileSync(join(root, 'server.json'), 'utf8')) as { token: string }).token
-  const r = await f(`${at}/api/devices/pair/tailnet`, { redirect: 'error', headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) })
-  const said = r.ok ? ((await r.json()) as Partial<Access> | null) : null, here = { revoked: said?.revoked ?? [], revokedAt: said?.revokedAt ?? [], inside: said?.inside ?? [] }
-  if (!here.revoked.length) return []
-  const app = all.map((e) => (e.source === 'desktop' ? appSays(root, e.id) : undefined))
-  const ids = await Promise.all(all.map(async (e, i) => { const k = tokenKey(e.deviceToken), id = app[i]?.machineId ?? known.get(k) ?? (await machineOf(e, f)); if (id) known.set(k, id); return id }))
-  return all.filter((e, i) => {
-    const id = ids[i], shared = !!id && all.some((x, j) => ids[j] === id && x.deviceToken !== e.deviceToken)
-    const ended = endedAt({ machineId: id ?? '-', hosts: hosts(e), shared }, here) // not said: what else ended at its address may be only a link
+  const ask = async (path: string): Promise<unknown> => { const r = await f(`${at}/api/devices${path}`, { redirect: 'error', headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) }); return r.ok ? r.json() : null }
+  const said = (await ask('/pair/tailnet')) as Partial<Access> | null
+  if (!said || !(said.ended ?? said.revoked)?.length) return []
+  const app = all.map((e) => (e.source === 'desktop' ? appSays(root, e.id) : undefined)), ids = all.map((e, i) => e.machineId ?? app[i]?.machineId)
+  const names = said.ended ? await Promise.all([...new Set(all.flatMap(hosts))].map(async (h) => [h, ...(await within(look(h)))])) : []
+  const here = withNames<Access>({ ...said, revoked: said.revoked ?? [], inside: said.inside ?? [] }, names)
+  const over = (now: Access) => all.filter((e, i) => {
+    const id = ids[i] ?? (now.ended ? undefined : '-'), shared = !!id && all.some((x, j) => ids[j] === id && x.deviceToken !== e.deviceToken) // an older server does not tell what else ended at an address: it may be only a link
+    const ended = endedAt({ ...(id ? { machineId: id } : {}), hosts: hosts(e), shared }, now)
     return ended !== undefined && ended > Math.max(app[i]?.letIn ?? 0, e.joinedAt ?? 0) // the owner said yes again since
   })
+  const gone = over(here)
+  if (!gone.length || !here.ended) return gone
+  const devices = (await ask('')) as Device[] | null // who is in with full control, only now: this is asked every few seconds
+  return devices ? over({ ...here, full: devices.filter((d) => d.grant === 'owner' && !d.scope).map((d) => d.id) }) : [] // not known: the next look tells
 }

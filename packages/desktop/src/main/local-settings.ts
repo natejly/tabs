@@ -84,10 +84,11 @@ export const getRemovedComputers = (): string[][] => removedAfter(read().removed
 /** That computer removed this one: not to be asked again, also after a restart. */
 export function addRemovedComputer(names: string[]): void { const raw = read(); write({ ...raw, removedComputers: removedAfter([...removedAfter(raw.removedComputers, [], []), names], [], getBackendState().backends) }) }
 /** Servers taken off the list whose computer's access here is still to end, as this computer's own server did not answer then. */
-export const getEndLater = (): Pick<Backend, 'url' | 'routes' | 'machineId'>[] => (read().endLater ?? []).filter((b) => typeof b?.url === 'string')
-export function setEndLater(l: readonly Pick<Backend, 'url' | 'routes' | 'machineId'>[]): void {
+type EndLater = NonNullable<LocalSettings['endLater']>
+export const getEndLater = (): EndLater => (read().endLater ?? []).filter((b) => typeof b?.url === 'string')
+export function setEndLater(l: EndLater): void {
   const { endLater: _was, ...rest } = read()
-  write({ ...rest, ...(l.length ? { endLater: l.slice(-20).map((b) => ({ url: b.url, ...(b.routes ? { routes: b.routes } : {}), ...(b.machineId ? { machineId: b.machineId } : {}) })) } : {}) }) // no token
+  write({ ...rest, ...(l.length ? { endLater: l.slice(-20).map((b) => ({ url: b.url, ...(b.routes ? { routes: b.routes } : {}), ...(b.machineId ? { machineId: b.machineId } : {}), ...(b.name ? { name: b.name } : {}), ...(b.among ? { among: b.among } : {}) })) } : {}) }) // no token
 }
 /** What this computer's server is to keep out, given what it has; what only it still knows comes back into the settings. */
 export function keepOutLists(there: KeepOut): KeepOut {

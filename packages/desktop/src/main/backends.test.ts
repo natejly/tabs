@@ -221,6 +221,8 @@ test('the sign-ins of one computer: by its id, its addresses, and all that Tails
   assert.deepEqual(signInsWith('link', inside), ['second', 'link'])
   assert.deepEqual(signInsWith('m-x', inside), ['m-x', 'second'])
   assert.deepEqual(signInsOf({ url: 'http://100.64.0.9:4000', machineId: '100.64.0.7' }, inside), [])
+  const moved = [['m-x', 'n1CNTRL', '100.64.0.6', 'x.t1.ts.net'], ['m-y', 'n2CNTRL', '100.64.0.6', 'y.t1.ts.net']] // y has the address x had
+  assert.deepEqual([signInsWith('m-x', moved), signInsOf({ url: 'https://x.t1.ts.net', routes: ['http://100.64.0.6:4000'] }, moved)], [['m-x'], ['m-x']])
 })
 
 test('pairing again at another address of a server in the list does not list it twice: the pairing (token) is what it is known by', () => {

@@ -2,7 +2,6 @@ import type { CodeMachine, CodePeer } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { errMsg, uid } from '../../util.js'
-import { needAsked } from '../devices/alone.js'
 import { linkConfirmed } from './automove.js'
 import { isPeerUrl, pairPeer, peerForMachine, peerView, setPeerMachine, type PeerRow } from './peers.js'
 
@@ -28,7 +27,6 @@ export function candidates(addrs: string[], port: number): string[] {
 export function linkMachine(ctx: Ctx, machineId: string, by: string): Promise<PeerRow | undefined> {
   const have = peerForMachine(ctx, machineId)
   if (have) return Promise.resolve(have)
-  try { needAsked(ctx) } catch { return Promise.resolve(undefined) } // it could not use the link
   const f = flightsOf(ctx)
   const cur = f.get(machineId)
   if (cur) return cur

@@ -54,7 +54,6 @@ import { dropMedia } from './sendmedia.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
 import { diffTarget } from './diffrepo.js'
 import { keepStarting } from './unsent.js'
-import { deviceIdOf } from '../devices/index.js'
 
 /** An existing folder: absolute, symlinks resolved, never `/`, the home folder itself, or anything inside a `.git` folder. */
 export function safeDir(p: string): string | undefined {
@@ -201,7 +200,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const row = who?.kind === 'owner' && who.via && !isCli(who) && c.req.query('light') !== '1' ? (s: CodeSession) => s : listRow
     const mine = sessions(ctx).list().filter((s) => !hidden.has(s.id) && !!s.archivedAt === archived && !(noSettled && s.settledAt) && (!s.sideOf || c.req.query('side') === '1')).map((s) => row(pub(s, machineView(ctx))))
     // Linked servers' sessions ride along (owner only), each tagged `peer`; this server's own are untouched when none are linked or one is unreachable.
-    const theirs = !archived && !ownerOrPhone(c) ? (await peerSessions(ctx, deviceIdOf(who)).catch(() => [])).filter((s) => !(noSettled && s.settledAt)) : [] // the home device or a paired phone (the phone is the owner away from the Mac)
+    const theirs = !archived && !ownerOrPhone(c) ? (await peerSessions(ctx).catch(() => [])).filter((s) => !(noSettled && s.settledAt)) : [] // the home device or a paired phone (the phone is the owner away from the Mac)
     return c.json([...mine, ...theirs].sort((a, b) => b.createdAt - a.createdAt))
   })
   app.get('/api/claude-code/sessions/:id', async (c) => {

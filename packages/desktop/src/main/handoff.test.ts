@@ -122,12 +122,12 @@ test('reusablePairing: a hand-joined token the server still accepts for this mac
 })
 
 /** A server that knows one token: /device-proof as the real one answers it, and /api/devices/me. */
-const boxes = (tokens: Record<string, string>, seen: string[] = []) => (async (url: string, init?: RequestInit) => {
+const boxes = (tokens: Record<string, string>, seen: string[] = [], me: object = {}) => (async (url: string, init?: RequestInit) => {
   const u = new URL(url), auth = (init?.headers as Record<string, string> | undefined)?.authorization, token = tokens[u.origin]
   seen.push(`${u.origin}${u.pathname}${auth ? ` ${auth}` : ''}`)
   if (!token) throw new TypeError('fetch failed')
   if (u.pathname === '/device-proof') return Response.json({ proof: createHmac('sha256', createHash('sha256').update(token).digest('hex')).update(u.searchParams.get('nonce')!).digest('hex') })
-  return auth === `Bearer ${token}` ? Response.json({ deviceId: 'mac-1', grant: 'owner' }) : new Response('{}', { status: 401 })
+  return auth === `Bearer ${token}` ? Response.json({ deviceId: 'mac-1', grant: 'owner', ...me }) : new Response('{}', { status: 401 })
 }) as typeof fetch
 
 test('heldPairing: joining again uses the pairing this app has, under any address that proves to be that server, also when the stored one is dead; no other address gets a token', async () => {
@@ -168,6 +168,26 @@ test('the background service is told every address of a server, those taken off 
   assert.deepEqual(loadServers(s).map((e) => [e.id, e.also]), [['x', [A]]], 'listed twice, handed over once')
 })
 
+test('which computer a server is on goes to the background service; what its list has already for that pairing stays', () => {
+  const r = root(), URL1 = 'http://100.99.2.50:4000', x = { ...B('x', 'remote', URL1, 'tok-x'), machineId: 'said-now' }, ids = () => loadServers(r).map((e) => [e.deviceToken, e.machineId])
+  writeHandoff(r, desktopEntries([x]))
+  assert.deepEqual(ids(), [['tok-x', 'said-now']])
+  assert.equal(writeHandoff(r, desktopEntries([{ ...x, machineId: 'said-later' }])), false)
+  saveServer(r, { url: URL1, deviceToken: 'tok-x', machineId: 'said-first' }); saveServer(r, { url: 'http://100.99.2.51:4000', deviceToken: 'tok-y' })
+  writeHandoff(r, desktopEntries([x]))
+  assert.deepEqual(ids(), [['tok-x', 'said-first'], ['tok-y', undefined]])
+  writeHandoff(r, desktopEntries([{ ...x, token: 'fresh' }])) // paired again: another pairing, so what is there now
+  assert.deepEqual(ids(), [['tok-x', 'said-first'], ['tok-y', undefined], ['fresh', 'said-now']])
+})
+
+test('a pairing that was made without a code says so, in the list of this app and in the one joined by hand', async () => {
+  const A = 'http://100.99.2.50:4000', r = root(), f = boxes({ [A]: 'tok-x' }, [], { alone: true })
+  saveServer(r, { url: A, deviceToken: 'tok-x' })
+  assert.equal((await heldPairing([B('x', 'remote', A, 'tok-x')], A, 'mac-1', f))?.alone, true)
+  assert.equal((await reusablePairing(r, A, 'mac-1', f))?.alone, true)
+  assert.equal((await heldPairing([B('x', 'remote', A, 'tok-x')], A, 'mac-1', boxes({ [A]: 'tok-x' })))?.alone, undefined)
+})
+
 test('an element that is no server entry is kept: a mistyped key still holds a token', () => {
   const r = root(), f = join(r, 'daemon-servers.json'), odd = { url: 'http://100.64.0.5:4000', token: 'HAND' }
   writeFileSync(f, JSON.stringify([odd, null, { url: 'http://100.64.0.6:4000', deviceToken: 'ok' }]))
@@ -183,6 +203,11 @@ test('dropDeadJoin: a fresh pairing replaces the dead one joined by hand for tha
   await dropDeadJoin(r, `${X}/`, 'new', net)
   assert.deepEqual(loadServers(r).map((e) => e.deviceToken), ['other'])
   assert.ok(!seen.some((x) => x.includes('Bearer')))
+  // a code replaced the pairing it was joined with: it goes on with the new one, at an address that is off now too
+  saveServer(r, { url: 'http://100.64.0.7:4000', deviceToken: 'replaced', label: 'x' })
+  await dropDeadJoin(r, X, 'new', net, 'replaced')
+  assert.deepEqual(loadServers(r).map((e) => [e.url, e.deviceToken]), [['http://100.64.0.6:4000', 'other'], ['http://100.64.0.7:4000', 'new']])
+  assert.ok(loadServers(r)[1]!.joinedAt! > Date.now() - 5000) // joined now: an access that ended before does not end this one
   writeFileSync(f, '[ half')
   await dropDeadJoin(r, X, 'new', net)
   assert.equal(readFileSync(f, 'utf8'), '[ half')

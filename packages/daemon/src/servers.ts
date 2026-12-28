@@ -4,12 +4,13 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import type { CredentialResponse } from '@tabs/protocol'
 import { isPairableUrl } from '@tabs/protocol/joinlink'
+import { machineOf } from '@tabs/protocol/proof'
 import { describeError } from './errors.js'
 import { writePrivateText } from './state.js'
 
 /** A server this computer joined as a computer (`tabs-daemon join`): its address and this computer's own device token there. */
-/** `source: 'desktop'`: handed over by the Tabs app on this computer (its stored device token); the app owns and prunes these entries. `also`: the server's other addresses the app knows; the token goes to one of them only once it proved itself. `was`: addresses taken off it, never connected to; what runs here for it may be filed under one. `id`: the app's own entry for it. `joinedAt`: when the owner joined it in the terminal. */
-export interface ServerEntry { url: string; deviceToken: string; label?: string; source?: 'desktop'; id?: string; also?: string[]; was?: string[]; joinedAt?: number }
+/** `source: 'desktop'`: handed over by the Tabs app on this computer (its stored device token); the app owns and prunes these entries. `also`: the server's other addresses the app knows; the token goes to one of them only once it proved itself. `was`: addresses taken off it, never connected to; what runs here for it may be filed under one. `id`: the app's own entry for it. `joinedAt`: when the owner joined it in the terminal. `machineId`: which computer it is on, as it first said (learnMachine). */
+export interface ServerEntry { url: string; deviceToken: string; label?: string; source?: 'desktop'; id?: string; also?: string[]; was?: string[]; joinedAt?: number; machineId?: string }
 
 export const serversFile = (root: string): string => join(root, 'daemon-servers.json')
 /** Same server regardless of a trailing slash or host case. */
@@ -35,7 +36,7 @@ export function loadServers(root: string): ServerEntry[] {
     seen.add(`${urlKey(e.url)}\n${e.deviceToken}`)
     const urls = (v: unknown): string[] => (Array.isArray(v) ? v.filter((u): u is string => typeof u === 'string' && isPairableUrl(u) && urlKey(u) !== urlKey(e.url)).map((u) => u.replace(/\/+$/, '')) : [])
     const also = urls(e.also), was = urls(e.was)
-    return [{ url: e.url.replace(/\/+$/, ''), deviceToken: e.deviceToken, ...(typeof e.label === 'string' && e.label ? { label: e.label } : {}), ...(e.source === 'desktop' ? { source: 'desktop' as const } : {}), ...(typeof e.id === 'string' && e.id ? { id: e.id } : {}), ...(also.length ? { also } : {}), ...(was.length ? { was } : {}), ...(typeof e.joinedAt === 'number' ? { joinedAt: e.joinedAt } : {}) }]
+    return [{ url: e.url.replace(/\/+$/, ''), deviceToken: e.deviceToken, ...(typeof e.label === 'string' && e.label ? { label: e.label } : {}), ...(e.source === 'desktop' ? { source: 'desktop' as const } : {}), ...(typeof e.id === 'string' && e.id ? { id: e.id } : {}), ...(also.length ? { also } : {}), ...(was.length ? { was } : {}), ...(typeof e.joinedAt === 'number' ? { joinedAt: e.joinedAt } : {}), ...(typeof e.machineId === 'string' && e.machineId ? { machineId: e.machineId } : {}) }]
   })
 }
 
@@ -64,6 +65,19 @@ export function removeServer(root: string, url: string): ServerEntry | undefined
 /** The owner joined with this pairing again, at whichever address: what was ended here before that is over (ended.ts). */
 export function joinedNow(root: string, token: string): void {
   writePrivateText(serversFile(root), JSON.stringify(readList(root).map((x) => (isEntry(x) && x.deviceToken === token ? { ...x, joinedAt: Date.now() } : x)), null, 2))
+}
+
+/** Keeps which computer the server of this pairing is on, asked while it is joined or connected at `at`. The first answer stays: once the owner has ended that computer's access here, its server is not the one to say who it is. */
+export async function learnMachine(root: string, e: ServerEntry, at: string, f: typeof fetch = fetch): Promise<void> {
+  const said = e.machineId ? undefined : await machineOf(at, e.deviceToken, f)
+  if (!said || serversFileError(root)) return
+  const l = readList(root), its = (x: unknown): x is ServerEntry => isEntry(x) && x.deviceToken === e.deviceToken, id = l.filter(its).find((x) => x.machineId)?.machineId ?? said
+  if (l.some((x) => its(x) && !x.machineId)) writePrivateText(serversFile(root), JSON.stringify(l.map((x) => (its(x) ? { ...x, machineId: id } : x)), null, 2))
+}
+
+/** A code replaced this pairing: one joined by hand goes on with the new token at every address it is at. The app sees to its own. */
+export function newToken(root: string, old: string, token: string): void {
+  writePrivateText(serversFile(root), JSON.stringify(readList(root).map((x) => (isEntry(x) && x.deviceToken === old && x.source !== 'desktop' ? { ...x, deviceToken: token, joinedAt: Date.now() } : x)), null, 2))
 }
 
 /** Takes these pairings out, at every address they are at. */
@@ -140,7 +154,7 @@ export function mayRunOn(root: string, refused?: ReadonlySet<string>, own = 'htt
 export const tokenKey = (token: string): string => createHash('sha256').update(token).digest('hex').slice(0, 16)
 
 export type DeviceCheck =
-  | { ok: true; deviceId?: string; online?: boolean }
+  | { ok: true; deviceId?: string; online?: boolean; /** That sign-in was made without a code. */ alone?: true }
   | { ok: false; status?: number; error: string }
 
 /** What the server thinks of this device token (GET /api/devices/me). Using it also slides the token's idle expiry, so a daemon that never re-mints stays paired. */
@@ -148,8 +162,8 @@ export async function checkDevice(url: string, token: string, f: typeof fetch = 
   try {
     const r = await f(url.replace(/\/+$/, '') + '/api/devices/me', { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) })
     if (!r.ok) { await r.body?.cancel().catch(() => {}); return { ok: false, status: r.status, error: `HTTP ${r.status}` } }
-    const j = (await r.json().catch(() => ({}))) as { deviceId?: string; online?: boolean }
-    return { ok: true, ...(typeof j.deviceId === 'string' ? { deviceId: j.deviceId } : {}), ...(typeof j.online === 'boolean' ? { online: j.online } : {}) }
+    const j = (await r.json().catch(() => ({}))) as { deviceId?: string; online?: boolean; alone?: boolean }
+    return { ok: true, ...(typeof j.deviceId === 'string' ? { deviceId: j.deviceId } : {}), ...(typeof j.online === 'boolean' ? { online: j.online } : {}), ...(j.alone === true ? { alone: true as const } : {}) }
   } catch (e) { return { ok: false, error: describeError(e) } }
 }
 

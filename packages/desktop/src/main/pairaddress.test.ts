@@ -70,7 +70,9 @@ test('already paired: the way out follows the plain answer only; the server\'s o
   assert.equal(alreadyPaired(odd, false), odd)
   assert.equal(alreadyPaired(gone, false), gone)
   assert.match(alreadyPaired(plain, true), /this computer/)
-  for (const t of [plain, odd, gone]) for (const own of [true, false]) shown(alreadyPaired(t, own))
+  assert.match(alreadyPaired(plain, false, true), /stay paired as they were.*full control.*Add a computer/)
+  assert.equal(alreadyPaired(odd, false, true), odd)
+  for (const t of [plain, odd, gone]) for (const own of [true, false]) for (const held of [true, false]) shown(alreadyPaired(t, own, held))
 })
 
 test('isOwnAddress: this computer\'s port at one of its own addresses, or its published name', () => {

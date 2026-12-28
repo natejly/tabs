@@ -1,6 +1,7 @@
 import { isTailnetBindHost, type BindStatus, type ComputerCode, type Device, type LocalComputer, type LocalServing, type PairStartResponse } from '@tabs/protocol'
 import { hostname } from 'node:os'
 import { encodeJoin } from '@tabs/protocol/joinlink'
+import type { Ended } from '@tabs/protocol/access'
 import type { KeepOut } from './backends'
 // "Let other computers use this server": the LOCAL server's Tailscale listener and a pairing code for another computer's daemon. Always the local server and its owner token,
 // whichever backend is active, so the Mac can offer its own server to sliger while it works on sliger's. Pure (fetch and tailscale injected) so it can be unit-tested.
@@ -17,7 +18,7 @@ export interface ServingDeps {
 const call = async <T>(d: ServingDeps, method: string, path: string, body?: unknown): Promise<T> => {
   const r = await d.fetch(`${d.localUrl}${path}`, { method, headers: { authorization: `Bearer ${await d.localToken()}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(8000) })
   const j = (await r.json().catch(() => null)) as (T & { error?: string }) | null
-  if (!r.ok || !j) throw new Error(j?.error ?? `The local server said no (${r.status})`)
+  if (!r.ok || !j) throw Object.assign(new Error(j?.error ?? `The local server said no (${r.status})`), { status: r.status })
   return j
 }
 const port = (d: ServingDeps) => new URL(d.localUrl).port || '80'
@@ -55,7 +56,7 @@ export async function keepAddress(d: ServingDeps): Promise<void> {
 }
 
 /** This computer's own server, as pairing by itself goes by it. Computers are groups of names (backends.ts namesOf). `wait`: the owner was not told yet that it pairs by itself. */
-export interface Own { open: boolean; on: boolean; wait?: boolean; /** Removed from this server, and when. */ revoked: string[][]; revokedAt?: number[]; /** They can use this server; the device id is first. */ inside: string[][]; news: News[] }
+export interface Own { open: boolean; on: boolean; wait?: boolean; /** Whose access the owner here ended (protocol access.ts). */ ended?: Ended[]; /** Removed from this server, and when: also those that left by themselves. */ revoked: string[][]; revokedAt?: number[]; /** They can use this server; the device id is first. */ inside: string[][]; news: News[] }
 /** A computer that came in by itself, not told yet, by Tailscale's name for it. `times`: how often since the last notice. `gone`: its access has ended already. */
 export interface News { id: string; name: string; times?: number; gone?: boolean }
 type Said = Partial<Omit<Own, 'open'>> & { lists?: KeepOut }
@@ -68,13 +69,20 @@ export async function ownPairing(d: ServingDeps, lists: (there: KeepOut) => Keep
     let p = await call<Said>(d, 'GET', PAIRING)
     const now = lists(p.lists ?? { removed: [], refused: [], unsure: false })
     if (JSON.stringify(p.lists) !== JSON.stringify(now)) p = await call<Said>(d, 'PUT', PAIRING, { lists: now })
-    return { open: port(d) === '4000' && !!bind.tailnetIp && bind.hosts.includes(bind.tailnetIp), on: p.on === true, ...(p.wait ? { wait: true } : {}), revoked: p.revoked ?? [], ...(p.revokedAt ? { revokedAt: p.revokedAt } : {}), inside: p.inside ?? [], news: p.news ?? [] }
+    return { open: port(d) === '4000' && !!bind.tailnetIp && bind.hosts.includes(bind.tailnetIp), on: p.on === true, ...(p.wait ? { wait: true } : {}), ...(p.ended ? { ended: p.ended } : {}), revoked: p.revoked ?? [], ...(p.revokedAt ? { revokedAt: p.revokedAt } : {}), inside: p.inside ?? [], news: p.news ?? [] }
   } catch { return undefined }
 }
 /** The owner was told that own computers pair by themselves (`told`), which ones came in (`seen`: ids of news), or that the one with these names and this one can use each other (`paired`). */
 export const toldOwner = (d: ServingDeps, what: { told?: true; seen?: string[]; paired?: string[] }): Promise<unknown> => call(d, 'PUT', PAIRING, what)
 /** Ends a computer's access to this server, as Revoke does. */
 export const endAccess = (d: ServingDeps, deviceId: string): Promise<unknown> => call(d, 'DELETE', `/api/devices/${encodeURIComponent(deviceId)}`)
+/** Ends these sign-ins, and answers those that did not end. The ones for part of this server come last: a link for coding sessions that ends with its computer's access works again with it, one ended on its own does not. */
+export async function endAll(d: ServingDeps, ids: readonly string[]): Promise<string[]> {
+  const parts = new Set((await call<Device[]>(d, 'GET', '/api/devices').catch(() => [])).filter((x) => x.scope).map((x) => x.id)), left: string[] = []
+  for (const some of [ids.filter((id) => !parts.has(id)), ids.filter((id) => parts.has(id))])
+    await Promise.all(some.map((id) => endAccess(d, id).catch((e: { status?: number }) => { if (e.status !== 404) left.push(id) }))) // 404: it ended with another one of these
+  return left
+}
 /** This computer's own word that Tabs is what asks the server at `url` to pair without a code (devices/vouch.ts). */
 export const vouch = async (d: ServingDeps, url: string, machineId: string): Promise<{ nonce: string }> => ({ nonce: (await call<{ nonce: string }>(d, 'POST', '/api/devices/pair/vouch', { url, machineId })).nonce })
 

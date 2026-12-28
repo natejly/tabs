@@ -16,7 +16,7 @@ import { machineId as readMachineId } from './machine-id.js'
 import { makeLinkOffer, ownServer, ownServerUrls } from './linkoffer.js'
 import { createMesh, specsFrom, type ServerSpec } from './mesh.js'
 import { effectivePermission } from './permission.js'
-import { LOCAL, appEntry, checkDevice, dropServers, listLostAt, loadServers, mayRunOn, mintCredential, sameServer, serveRules, serverKey, serversFile, serversFileError, tokenKey, type ServerEntry } from './servers.js'
+import { LOCAL, appEntry, checkDevice, dropServers, learnMachine, listLostAt, loadServers, mayRunOn, mintCredential, sameServer, serveRules, serverKey, serversFile, serversFileError, tokenKey, type ServerEntry } from './servers.js'
 import { createStatusWriter } from './status.js'
 import { dataRoot, loadSettings } from './settings.js'
 import { createGuard, createSpawnRegistry, reapOrphans } from './spawnreg.js'
@@ -128,7 +128,7 @@ function fileSpec(l: readonly Joined[], id: string): ServerSpec {
     },
     mint: async (at) => {
       const e = [using.get(key), ...l].find((x) => x && addressesOf(x).some((u) => serverKey(u) === serverKey(at))) ?? first
-      try { return await mintCredential(at, e.deviceToken, id) } catch (err) {
+      try { const got = await mintCredential(at, e.deviceToken, id); void learnMachine(root, e, at); return got } catch (err) {
         const { status } = err as { status?: number }
         if (status !== 401 && status !== 403) throw err
         dead.add(e.deviceToken)
@@ -145,7 +145,7 @@ function fileSpec(l: readonly Joined[], id: string): ServerSpec {
 const TOUCH_TOKENS_MS = 12 * 3_600_000
 function touchTokens(): void {
   for (const e of loadServers(root)) {
-    void provenAddress(addressesOf(e), e.deviceToken).then((at) => checkDevice(at, e.deviceToken), (x: { revoked?: boolean }) => ({ ok: false as const, status: x.revoked ? 401 : undefined })).then((r) => {
+    void provenAddress(addressesOf(e), e.deviceToken).then((at) => { void learnMachine(root, e, at); return checkDevice(at, e.deviceToken) }, (x: { revoked?: boolean }) => ({ ok: false as const, status: x.revoked ? 401 : undefined })).then((r) => {
       if (!r.ok && (r.status === 401 || r.status === 403)) log(`[${e.url}] the server no longer accepts this computer's device token (HTTP ${r.status}); join again with a new code: tabs-daemon join ${e.url} <code>`)
     })
   }

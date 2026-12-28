@@ -26,7 +26,8 @@ test('pair back: who may offer, what address, when the owner is asked, and one h
     const offer = { url: 'http://100.64.0.7:4000', code: '12345678', name: 'Studio', machineId: 'm-full' }
     const waiting = async () => ((await (await call('GET', '/api/devices/pair/back/waiting', owner)).json()) as { waiting: number }).waiting
 
-    for (const t of [limited, code, owner, ensureCliToken(root)]) assert.equal((await call('POST', '/api/devices/pair/back', t, offer, '100.64.0.7')).status, 403)
+    // From another computer: a limited sign-in used at the address of `m-full` would be the owner's last word on that one.
+    for (const t of [limited, code, owner, ensureCliToken(root)]) assert.equal((await call('POST', '/api/devices/pair/back', t, { ...offer, url: 'http://100.64.0.8:4000' }, '100.64.0.8')).status, 403)
     assert.equal(await waiting(), 0)
     assert.deepEqual(await (await call('GET', '/api/devices/pair/back', full, undefined, '100.64.0.7')).json(), { machineId: null }) // no app here yet
 

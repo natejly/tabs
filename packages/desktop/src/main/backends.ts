@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Backend, BackendView, PairGrant } from '@tabs/protocol'
-import { endedAt, type Access } from '@tabs/protocol/access'
+import { endedAt, oneComputer, type Access } from '@tabs/protocol/access'
 import { isPairableUrl } from '@tabs/protocol/joinlink'
 // The list of servers this computer is paired to. Pure (no electron, no fs) so it can be unit-tested; local-settings.ts persists it.
 
@@ -91,12 +91,12 @@ export const namesOf = (b: Pick<Backend, 'url' | 'routes' | 'machineId'>): strin
 export const sharesId = (b: Backend, list: readonly Backend[]): boolean => list.some((x) => x.id !== b.id && !!x.machineId && x.machineId === b.machineId && x.token !== b.token)
 /** The sign-ins here of the computer that `first` finds one of, by device id: also the others Tailscale gives the same names, as a computer can have several. `inside`: each the device id, then those names (localserving.ts Own). */
 const signIns = (inside: readonly string[][], first: (g: readonly string[]) => boolean): string[] => {
-  const its = inside.filter(first), names = its.flatMap((g) => g.slice(1))
-  return inside.filter((g) => its.includes(g) || g.slice(1).some((n) => names.includes(n))).map((g) => g[0]!)
+  const its = inside.filter(first)
+  return inside.filter((g) => its.some((x) => x === g || oneComputer(x.slice(1), g.slice(1)))).map((g) => g[0]!)
 }
 const hostsOf = (b: Pick<Backend, 'url' | 'routes'>): string[] => namesOf({ url: b.url, routes: b.routes })
 /** Those of the computer a server in the list is on. Its machine id is compared with device ids only: a computer chooses its own, and could give another one's address. */
-export const signInsOf = (b: Pick<Backend, 'url' | 'routes' | 'machineId'>, inside: readonly string[][]): string[] => signIns(inside, (g) => g[0] === b.machineId || g.slice(1).some((n) => hostsOf(b).includes(n)))
+export const signInsOf = (b: Pick<Backend, 'url' | 'routes' | 'machineId'>, inside: readonly string[][]): string[] => signIns(inside, (g) => g[0] === b.machineId || oneComputer(hostsOf(b), g.slice(1)))
 export const signInsWith = (id: string, inside: readonly string[][]): string[] => signIns(inside, (g) => g[0] === id)
 
 /** When the access of a computer in the list was ended here (localserving.ts Own); undefined: it was not. */

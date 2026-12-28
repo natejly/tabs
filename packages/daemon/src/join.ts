@@ -4,7 +4,7 @@ import { verifyDevice } from '@tabs/protocol/proof'
 import { runningDaemon } from './control.js'
 import { describeError, explain } from './errors.js'
 import { machineId } from './machine-id.js'
-import { checkDevice, joinedNow, loadServers, saveServer, serversFileError, urlKey } from './servers.js'
+import { checkDevice, joinedNow, learnMachine, loadServers, newToken, saveServer, serversFileError, urlKey, type ServerEntry } from './servers.js'
 import { readStatus, serverStatus } from './status.js'
 
 // `tabs-daemon join`: redeem a pairing code as this computer, store the device token in daemon-servers.json, then prove the daemon connected.
@@ -28,7 +28,7 @@ export function parseTargets(pos: readonly string[], env: NodeJS.ProcessEnv = pr
 }
 
 export type JoinResult =
-  | { url: string; ok: true; already: boolean; /** A server joined before, now also at this address. */ moved?: boolean; grant?: PairGrant }
+  | { url: string; ok: true; already: boolean; /** A server joined before, now also at this address. */ moved?: boolean; /** Joined before without a code, and why the server did not take this one: that pairing goes on. */ refused?: string; grant?: PairGrant }
   | { url: string; ok: false; error: string; hint?: string }
 
 export interface EnrollOpts { targets: readonly Target[]; label: string; dataRoot: string }
@@ -36,6 +36,7 @@ export interface EnrollOpts { targets: readonly Target[]; label: string; dataRoo
 /**
  * Each target, one at a time (each server has one live code and a rate limit); one failure never stops the rest.
  * Already joined with a token the server still accepts: nothing is redeemed (the code stays unspent). So too at an address that is new here but proves it gave a stored token: the server moved, and would refuse the code.
+ * Unless that pairing was made without a code: with one its server gives a full one for it.
  */
 export async function enroll(o: EnrollOpts, f: typeof fetch = fetch): Promise<JoinResult[]> {
   const id = machineId(o.dataRoot)
@@ -44,36 +45,44 @@ export async function enroll(o: EnrollOpts, f: typeof fetch = fetch): Promise<Jo
   if (bad) return o.targets.map((t) => ({ url: t.url, ok: false, error: bad, hint: 'It holds the servers this computer joined. Fix the file, or move it away and join them again.' }))
   for (const target of o.targets) {
     const t = { ...target, url: target.url.replace(/\/+$/, '') }
-    const fail = (error: string, hint = explain(error, t.url)) => out.push({ url: t.url, ok: false, error, ...(hint ? { hint } : {}) })
     const all = loadServers(o.dataRoot), here = all.filter((e) => urlKey(e.url) === urlKey(t.url)), rest = all.filter((e) => !here.includes(e))
-    const works = (l: typeof all) => Promise.all(l.map((e) => checkDevice(t.url, e.deviceToken, f).then((c) => c.ok && (!c.deviceId || c.deviceId === id))))
-    const ok = await works(here), live = here.find((_, i) => ok[i])
-    if (live) { joinedNow(o.dataRoot, live.deviceToken); out.push({ url: t.url, ok: true, already: true }); continue }
-    const proved = await Promise.all(rest.map((e) => verifyDevice(t.url, e.deviceToken, f))), moved = rest.find((_, i) => proved[i])
-    if (moved && (await works([moved])).includes(true)) {
-      saveServer(o.dataRoot, { url: t.url, deviceToken: moved.deviceToken, ...(moved.label ? { label: moved.label } : {}) })
-      joinedNow(o.dataRoot, moved.deviceToken)
-      out.push({ url: t.url, ok: true, already: true, moved: true })
-      continue
+    /** The first of these that the server takes as this computer's. `alone`: it was made without a code. */
+    const live = async (l: typeof all) => {
+      for (const [i, c] of (await Promise.all(l.map((e) => checkDevice(t.url, e.deviceToken, f)))).entries()) if (c.ok && (!c.deviceId || c.deviceId === id)) return { e: l[i]!, moved: !here.includes(l[i]!), alone: c.alone }
+      return undefined
     }
+    const moved = async () => { const proved = await Promise.all(rest.map((e) => verifyDevice(t.url, e.deviceToken, f))), e = rest.find((_, i) => proved[i]); return e && live([e]) }
+    const had = (await live(here)) ?? (await moved())
+    const keep = async (refused?: string) => {
+      const { e, moved: at } = had!
+      if (at) saveServer(o.dataRoot, { url: t.url, deviceToken: e.deviceToken, ...(e.label ? { label: e.label } : {}), ...(e.machineId ? { machineId: e.machineId } : {}) })
+      joinedNow(o.dataRoot, e.deviceToken)
+      await learnMachine(o.dataRoot, e, t.url, f)
+      out.push({ url: t.url, ok: true, already: true, ...(at ? { moved: true } : {}), ...(refused ? { refused } : {}) })
+    }
+    const fail = async (error: string, hint = explain(error, t.url)) => { if (had) await keep(error); else out.push({ url: t.url, ok: false, error, ...(hint ? { hint } : {}) }) }
+    if (had && !had.alone) { await keep(); continue }
     try {
       const h = await f(`${t.url}/health`, { signal: AbortSignal.timeout(8000) }) // reachable at all? A clear "can't reach" beats a pairing error
       await h.body?.cancel().catch(() => {})
-    } catch (e) { fail(`can't reach the server: ${describeError(e)}`); continue }
+    } catch (e) { await fail(`can't reach the server: ${describeError(e)}`); continue }
     let r: Response
     try {
       r = await f(`${t.url}/pair/complete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: t.code, label: o.label, platform: process.platform, machineId: id }), signal: AbortSignal.timeout(15_000) })
-    } catch (e) { fail(`can't reach the server: ${describeError(e)}`); continue }
+    } catch (e) { await fail(`can't reach the server: ${describeError(e)}`); continue }
     const j = (await r.json().catch(() => null)) as (Partial<PairCompleteResponse> & { error?: string }) | null
     if (!r.ok || !j?.deviceToken) {
       const error = j?.error ?? `HTTP ${r.status}`
-      if (r.status === 409) { fail(error, 'This computer is paired there already, but no token stored here works at this address. On the server, remove it in Settings > Serving > Paired devices, get a new code, and join again.'); continue }
-      if (r.status === 404) { fail(error, 'That address answers but is not a Tabs server (or a very old one). Check the port.'); continue }
+      if (r.status === 409) { await fail(error, 'This computer is paired there already, but no token stored here works at this address. On the server, remove it in Settings > Serving > Paired devices, get a new code, and join again.'); continue }
+      if (r.status === 404) { await fail(error, 'That address answers but is not a Tabs server (or a very old one). Check the port.'); continue }
       const said = r.status === 400 || r.status === 429 || (r.status === 403 && j?.error) // the server's own reason; the general advice for a 403 can contradict it
-      fail(error, said ? undefined : explain(`HTTP ${r.status}`, t.url))
+      await fail(error, said ? undefined : explain(`HTTP ${r.status}`, t.url))
       continue
     }
-    saveServer(o.dataRoot, { url: t.url, deviceToken: j.deviceToken, label: t.name ?? o.label, joinedAt: Date.now() })
+    if (had) newToken(o.dataRoot, had.e.deviceToken, j.deviceToken)
+    const e: ServerEntry = { url: t.url, deviceToken: j.deviceToken, label: t.name ?? o.label, joinedAt: Date.now() }
+    saveServer(o.dataRoot, e)
+    await learnMachine(o.dataRoot, e, t.url, f)
     out.push({ url: t.url, ok: true, already: false, ...(j.grant ? { grant: j.grant } : {}) })
   }
   return out

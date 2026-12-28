@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { claimOffers, machineOf, pairBack, type PairBackDeps } from './pairback'
+import { machineOf } from '@tabs/protocol/proof'
+import { claimOffers, pairBack, type PairBackDeps } from './pairback'
 
 const LOCAL = 'http://localhost:4000', THERE = 'http://100.64.0.6:4000'
 const B = { url: THERE, token: 'their-token', grant: 'owner' as const }

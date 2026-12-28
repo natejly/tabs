@@ -19,7 +19,7 @@ const body = (req: IncomingMessage) => new Promise<any>((res) => { let s = ''; r
 
 /** A stand-in Tabs server: /health, /pair/complete (codes in `codes`), /api/devices/me (tokens in `tokens`, `online` per token). */
 async function fakeServer() {
-  const st = { codes: new Map<string, number>(), tokens: new Set<string>(), online: new Set<string>(), pairs: [] as any[], meCalls: 0 }
+  const st = { machine: undefined as string | undefined, alone: new Set<string>(), codes: new Map<string, number>(), tokens: new Set<string>(), online: new Set<string>(), pairs: [] as any[], meCalls: 0 }
   const srv = createServer(async (req, res: ServerResponse) => {
     const json = (code: number, j: unknown) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(j))
     if (req.url === '/health') return json(200, { ok: true })
@@ -30,7 +30,7 @@ async function fakeServer() {
     if (req.url === '/api/devices/me') {
       st.meCalls++
       const t = req.headers.authorization?.replace(/^Bearer /, '') ?? ''
-      return st.tokens.has(t) ? json(200, { label: 'x', expiresAt: 1, online: st.online.has(t) }) : json(401, { error: 'unauthorized' })
+      return st.tokens.has(t) ? json(200, { label: 'x', expiresAt: 1, online: st.online.has(t), server: st.machine, ...(st.alone.has(t) ? { alone: true } : {}) }) : json(401, { error: 'unauthorized' })
     }
     if (req.url === '/pair/complete') {
       const b = await body(req)
@@ -117,6 +117,41 @@ test('enroll: a server that moved proves at the new address that it gave the sto
     assert.deepEqual([no[0]!.ok, stranger.st.meCalls], [false, 0], 'an address that proves nothing is not shown a token')
     assert.match((no[0] as { hint: string }).hint, /no token stored here works at this address/)
   } finally { s.close(); stranger.close() }
+})
+
+test('enroll: the computer a server is on is kept with the join, and its first answer stays', async () => {
+  const s = await fakeServer(), root = tmp(), ids = () => loadServers(root).map((e) => e.machineId), join1 = (code: string) => enroll({ dataRoot: root, label: 'x', targets: [{ url: s.url, code }] })
+  try {
+    s.st.codes.set('111111', 200)
+    await join1('111111')
+    assert.deepEqual(ids(), [undefined]) // an older server does not say it
+    s.st.machine = 'box'
+    await join1('222222') // already joined: learned now
+    assert.deepEqual(ids(), ['box'])
+    s.st.machine = 'other'
+    await join1('222222')
+    assert.deepEqual(ids(), ['box'])
+    s.st.tokens.clear(); s.st.codes.set('333333', 200)
+    await join1('333333') // the owner joins what is there now
+    assert.deepEqual(ids(), ['other'])
+  } finally { s.close() }
+})
+
+test('enroll: a pairing that was made without a code takes the code, at every address it is joined at; one the server does not take leaves it as it is, with the reason', async () => {
+  const s = await fakeServer(), old = await deadUrl(), root = tmp(), join1 = (code: string) => enroll({ dataRoot: root, label: 'x', targets: [{ url: s.url, code }] })
+  try {
+    saveServer(root, { url: old, deviceToken: 'tok-alone', joinedAt: 1 })
+    s.st.tokens.add('tok-alone'); s.st.alone.add('tok-alone'); s.st.codes.set('555555', 409)
+    assert.deepEqual(await join1('555555'), [{ url: s.url, ok: true, already: true, moved: true, refused: 'That computer is already paired.' }])
+    assert.match((await join1('000000') as { refused?: string }[])[0]!.refused!, /wrong/)
+    assert.deepEqual(loadServers(root).map((e) => e.deviceToken), ['tok-alone', 'tok-alone'])
+    s.st.codes.set('666666', 200)
+    assert.deepEqual(await join1('666666'), [{ url: s.url, ok: true, already: false, grant: 'owner' }])
+    assert.deepEqual(loadServers(root).map((e) => [e.url, e.deviceToken]), [[old, 'tok-666666'], [s.url, 'tok-666666']])
+    const n = s.st.pairs.length
+    assert.deepEqual(await join1('777777'), [{ url: s.url, ok: true, already: true }])
+    assert.equal(s.st.pairs.length, n, 'this one has a yes: no code is used')
+  } finally { s.close() }
 })
 
 test('enroll: a list that cannot be read is left alone, and no code is used up', async () => {

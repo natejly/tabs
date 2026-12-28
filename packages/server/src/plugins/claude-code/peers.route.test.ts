@@ -322,34 +322,3 @@ test('the "could not ask" sentence stays short enough to be shown, whatever the 
   assert.match(couldNotAsk(['a', 'b', 'c', 'd']), /Could not ask a, b and 2 more, so/)
   assert.ok(couldNotAsk(Array.from({ length: 40 }, () => 'x'.repeat(200))).length <= 160)
 })
-
-test('one that came in without a code does not reach a linked server through this one, nor does a phone it added; the owner and the background still do', async () => {
-  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
-  try {
-    const b = box('link-token', 'tabs', { sessions: ['s1'] }), at = await listen(b.h), row = link(ctx, at.url), app = createApp(ctx, 'owner-tok'), now = Date.now()
-    ctx.settings.put({ workflowsEnabled: true }, 'owner')
-    for (const [id, more] of [['alone', { grant: 'owner', alone: true }], ['phone', { platform: 'ios', parentDeviceId: 'alone' }], ['coded', { grant: 'owner' }]] as const) ctx.store('devices').put({ id, label: id, platform: 'linux', tokenHash: crypto.createHash('sha256').update(id).digest('hex'), createdAt: now, lastSeenAt: now, expiresAt: now + 1e6, ...more } as never)
-    const ask = async (token: string, method: string, p: string, body?: unknown) => { const r = await app.request(p, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, body: (await r.json().catch(() => null)) as { error?: string } } }
-    const list = async (token: string) => ((await ask(token, 'GET', '/api/claude-code/sessions')).body as unknown as { id: string }[]).map((s) => s.id)
-    const far = `peer:${row.id}`, dir = encodeURIComponent(root)
-    const ways: [string, string, unknown?][] = [['GET', '/api/claude-code/sessions/s1'], ['GET', '/api/claude-code/sessions/s1/events'], ['DELETE', '/api/claude-code/sessions/s1'], ['POST', '/api/claude-code/sessions/s1/send', { text: 'x' }], ['GET', `/api/claude-code/browse?machineId=${far}&path=${dir}`], ['GET', `/api/claude-code/repos/candidates?machineId=${far}`],
-      ['POST', '/api/claude-code/sessions', { machineId: far, scratch: true, engine: 'claude-code', prompt: 'x' }], ['GET', `/api/claude-code/peers/${row.id}/relay/api/claude-code/config`], ['GET', `/api/workflows/runs/r1?server=${row.id}`], ['GET', `/api/workflows/runs?server=${row.id}`]]
-    assert.equal((await ask('alone', 'GET', '/api/claude-code/sessions/s1')).status, 409) // asked first by one that may not: this server itself reads the list all the same
-    await until(() => peerView(ctx, peerById(ctx, row.id)!).online)
-    await until(() => b.got.includes('GET /api/claude-code/machines')) // what the link learns by itself
-    b.got.length = 0
-    for (const [method, p, body] of ways) {
-      const r = await ask('alone', method, p, body)
-      assert.deepEqual([r.status, /without a code/.test(r.body.error ?? '')], [409, true], `${method} ${p}`)
-    }
-    for (const p of ['/api/claude-code/sessions/s1/events', `/api/workflows/runs/r1?server=${row.id}`]) assert.equal((await ask('phone', 'GET', p)).status, 409, p)
-    assert.deepEqual([await list('alone'), await list('phone')], [[], []])
-    assert.deepEqual(b.got.filter((x) => x !== 'GET /api/claude-code/sessions'), []) // nothing of it got there
-    for (const t of ['owner-tok', 'coded']) {
-      assert.deepEqual(await list(t), ['s1'], t)
-      assert.equal((await ask(t, 'GET', '/api/claude-code/sessions/s1')).status, 200, t)
-    }
-    assert.equal((await ask('alone', 'DELETE', `/api/claude-code/peers/${row.id}`)).status, 200)
-    assert.ok(b.got.includes('DELETE /api/devices/me')) // unlinking still ends the link there: it takes access away
-  } finally { cleanup() }
-})

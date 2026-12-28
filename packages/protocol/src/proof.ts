@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { isTailnetName } from './access.js'
 import { dataRootId } from './dataroot.js'
 import { serverAt } from './datalock.js'
 import { healthProof, readCliToken } from './serverproof.js'
@@ -59,6 +60,16 @@ export async function provenAddress(urls: readonly string[], token: string, now?
     if (now !== undefined && bare(now) !== bare(urls[0]!)) throw new Error('none of its addresses proved to be that server; its token was not sent')
   }
   return urls[0]!
+}
+
+/** The id of the computer the server at `url` is on, when it says it. One from before `/me` said it tells a pairing with full control only. */
+export async function machineOf(url: string, token: string, f: typeof fetch = fetch): Promise<string | undefined> {
+  for (const [path, key] of [['me', 'server'], ['pair/back', 'machineId']] as const) try {
+    const r = await f(`${bare(url)}/api/devices/${path}`, { redirect: 'error', headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) })
+    const id = r.ok ? ((await smallJson(r)) as Record<string, unknown> | null)?.[key] : undefined
+    if (typeof id === 'string' && id) return isTailnetName(id) ? undefined : id
+  } catch { return undefined }
+  return undefined
 }
 
 /** `unknown`: it names this data folder and gives no proof (a server from before the proof). `stranger`: anything else that answers, another program included. `down`: no answer. */

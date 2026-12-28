@@ -10,17 +10,18 @@ import { checkedToken, localToken, serverUrl } from './server'
 import { dropDeadJoin, dropJoin, heldPairing, joinedInTerminal, reusablePairing } from './handoff'
 import { dataRoot } from './paths'
 import { AutoPair, type Answer, type At } from './autopair'
+import { withNames } from '@tabs/protocol/access'
 import { endedHere, instanceNameOf, MAX_ROUTES, namesOf, nameForUrl, refusedBefore, sharesId, signInsOf, signInsWith } from './backends'
 import { deviceProof } from './connection'
-import { endAccess, fullControl, keepAddress, localComputers, ownPairing, toldOwner, vouch, type Own, type ServingDeps } from './localserving'
+import { endAll, fullControl, keepAddress, localComputers, ownPairing, toldOwner, vouch, type Own, type ServingDeps } from './localserving'
 import { nativeNote } from './notify'
-import { claimOffers, machineOf, pairBack } from './pairback'
+import { claimOffers, pairBack } from './pairback'
 import * as tailscale from './tailscale'
 import { removeBackendAndSwitch, switchBackend } from './workspaceMain'
 import { pairRequestText } from './pairtext'
 import { alreadyPaired, isOwnAddress, pairFailure, pairTarget } from './pairaddress'
 import { isPairableUrl, LOCAL_URL } from './remote'
-import { provenAddress, smallJson } from '@tabs/protocol/proof'
+import { machineOf, provenAddress, smallJson } from '@tabs/protocol/proof'
 import { t, tn } from '../shared/i18n'
 
 /** Native yes/no before this computer is paired with another server; the renderer cannot answer it. What the code grants is not known until it is redeemed, so the result says it afterwards. */
@@ -39,6 +40,8 @@ async function taken(url: string, said?: string): Promise<string> {
   const mine = isOwnAddress(url, { localUrl: LOCAL_URL, ips, ...(serveUrl ? { serveUrl } : {}) }) && (await localToken().then(() => true, () => false)) // a tunnel can hold the port
   return alreadyPaired(said, mine)
 }
+/** Why a server did not take a code, for the owner. */
+const refusal = async (url: string, r: Refused): Promise<string> => (r.status !== 409 ? r.error : r.had ? alreadyPaired(r.error, false, true) : taken(url, r.error))
 
 let last: Promise<void> = Promise.resolve()
 /** One pairing at a time, from asking to saved: the owner's press, an offer and pairing by itself may reach for the same computer at once, and the later one then finds what the earlier one saved. Resolves to what ends the turn. */
@@ -57,14 +60,18 @@ async function asking<T>(urls: readonly string[], ask: () => Promise<T>): Promis
   try { return await ask() } finally { questions.delete(names) }
 }
 
-interface Got { token: string; grant: PairGrant; secrets: boolean }
-/** This computer's sign-in at the server at `url`: the one it holds already (then nothing is spent), else what `proof` gets there: a code, or a nonce that says Tabs here asks (devices/vouch.ts). `alone`: nobody pressed anything, so a limited pairing stays as it is. `apart`: it is another computer than the one in the list with its id. */
-async function redeem(url: string, proof: () => { code: string } | Promise<{ nonce: string }>, alone = false, apart = false): Promise<Got | { error: string; status: number; reason?: string }> {
-  const reuse = await reusablePairing(dataRoot(), url, machineId())
-  if (reuse) return { token: apart ? await anew(url, reuse.token) : reuse.token, grant: reuse.grant, secrets: false } // the code stays unspent
-  const held = await heldPairing(getBackendState().backends, url, machineId())
-  if (held && (alone || held.grant === 'owner')) return { token: apart ? await anew(url, held.token) : held.token, grant: held.grant ?? 'device', secrets: held.secrets === true } // paired already, and the server takes one pairing per computer; a limited one asks, so the answer says why it stays limited
-  const p = await proof()
+/** `id`: the entry in the list whose sign-in it is, or replaces. */
+interface Got { token: string; grant: PairGrant; secrets: boolean; id?: string }
+/** `had`: the sign-in this computer has there all the same. */
+interface Refused { error: string; status: number; reason?: string; had?: () => Promise<Got> }
+/** This computer's sign-in at the server at `url`: the one it holds already (then nothing is spent), else what `proof` gets there: a code, or a nonce that says Tabs here asks (devices/vouch.ts). A code does replace one that was made without. `keep`: a limited pairing stays as it is (nobody pressed anything, or it is about something else). `apart`: it is another computer than the one in the list with its id. */
+async function redeem(url: string, proof: string | (() => Promise<{ nonce: string }>), { keep = false, apart = false } = {}): Promise<Got | Refused> {
+  const reuse = await reusablePairing(dataRoot(), url, machineId()), held = reuse ? undefined : await heldPairing(getBackendState().backends, url, machineId())
+  const id = held && !apart ? { id: held.id } : {}
+  const got = reuse ? { token: reuse.token, grant: reuse.grant, secrets: false } : held && (keep || held.grant === 'owner') ? { token: held.token, grant: held.grant ?? 'device' as const, secrets: held.secrets === true, ...id } : undefined // the server takes one pairing per computer; a limited one asks, so the answer says why it stays limited
+  const had = got && (async (): Promise<Got> => (apart ? { ...got, token: await anew(url, got.token) } : got))
+  if (had && !(typeof proof === 'string' && (reuse ?? held)!.alone)) return had()
+  const p = typeof proof === 'string' ? { code: proof } : await proof()
   const r = await fetch(`${url}/pair/${'nonce' in p ? 'tailnet' : 'complete'}`, {
     method: 'POST',
     ...('nonce' in p ? { redirect: 'error' as const } : {}),
@@ -73,9 +80,9 @@ async function redeem(url: string, proof: () => { code: string } | Promise<{ non
     signal: AbortSignal.timeout(20_000), // that server asks Tailscale, then this computer, before it answers
   })
   const j = (await smallJson(r)) as { deviceToken?: string; error?: string; message?: string; reason?: string; grant?: PairGrant; secrets?: boolean } | null
-  if (!r.ok || !j?.deviceToken) return { error: j?.error ?? j?.message ?? (r.ok ? 'Pairing failed' : `Pairing failed (${r.status})`), status: r.status, ...(j?.reason ? { reason: j.reason } : {}) }
-  await dropDeadJoin(dataRoot(), url, j.deviceToken)
-  return { token: j.deviceToken, grant: j.grant === 'owner' ? 'owner' : 'device', secrets: j.secrets === true } // the grant is the server's answer, shown after the fact; the code's minter chose it
+  if (!r.ok || !j?.deviceToken) return { error: j?.error ?? j?.message ?? (r.ok ? 'Pairing failed' : `Pairing failed (${r.status})`), status: r.status, ...(j?.reason ? { reason: j.reason } : {}), ...(had ? { had } : {}) }
+  await dropDeadJoin(dataRoot(), url, j.deviceToken, fetch, apart ? undefined : reuse?.token)
+  return { token: j.deviceToken, grant: j.grant === 'owner' ? 'owner' : 'device', secrets: j.secrets === true, ...id } // the grant is the server's answer, shown after the fact; the code's minter chose it
 }
 
 /** A copied data folder has this computer's sign-in too, so one token works at both. The copy gives a new one for it: then each has its own, and the one in the list stays as it is. */
@@ -95,7 +102,7 @@ async function entryAt(url: string, id?: string): Promise<{ id?: string; machine
 
 /** Saves a sign-in before anything uses it (a server gives it once). The daemon then serves that server too, no relaunch. */
 function save(url: string, got: Got, name: string, more: { id?: string; noServe?: boolean; oneWay?: boolean; machineId?: string; apart?: boolean } = {}): string {
-  const id = addBackend({ url, ...got, name, ...more })
+  const id = addBackend({ url, name, ...more, ...got })
   void syncDaemonServers().catch(() => {})
   return id
 }
@@ -115,8 +122,8 @@ export async function pairWithHome(s: { url: string; code?: string }): Promise<{
   if (!(await asking([n.url], () => confirmServerSwitch(n.url)))) return { ok: false, error: 'Cancelled' }
   const free = await turn()
   try {
-    const at = await entryAt(n.url), got = await redeem(n.url, () => (code === undefined ? vouch(serving, n.url, machineId()) : { code: String(code).trim() }), false, at.apart)
-    if ('error' in got) return { ok: false, error: got.status === 409 ? await taken(n.url, got.error) : got.error }
+    const at = await entryAt(n.url), got = await redeem(n.url, code === undefined ? () => vouch(serving, n.url, machineId()) : String(code).trim(), { apart: at.apart })
+    if ('error' in got) return { ok: false, error: await refusal(n.url, got) }
     const { grant, secrets } = got, host = new URL(n.url).host
     const backendId = save(n.url, got, host, { noServe: false, oneWay: false, ...at }) // the question above said both ways, so an earlier no (an unticked join link, or Revoke) no longer holds
     free() // the questions below take as long as the owner does
@@ -185,11 +192,12 @@ async function takeOffer(o: PairBackOffer): Promise<void> {
   }
   const free = await turn()
   try {
+    const held = at.apart ? undefined : await heldPairing(getBackendState().backends, o.url, machineId()) // its code replaces a sign-in made without one
     const r = await fetch(`${o.url}/pair/complete`, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: o.code, label: hostname(), platform: process.platform, machineId: machineId() }), signal: AbortSignal.timeout(15_000) })
     const j = (await smallJson(r)) as { deviceToken?: string; error?: string; grant?: PairGrant } | null
     if (!r.ok || !j?.deviceToken) { if (r.status !== 409) say(`Could not pair with ${o.name}`, j?.error ?? `It answered ${r.status}.`); return } // 409: already paired, nothing to do
     await dropDeadJoin(dataRoot(), o.url, j.deviceToken)
-    addBackend({ url: o.url, token: j.deviceToken, name: o.name, grant: j.grant === 'owner' ? 'owner' : 'device', ...at, oneWay: false, ...(ask ? { noServe: false } : before === 'no' && { noServe: true }) }) // a yes to the question above replaces an earlier no
+    addBackend({ url: o.url, token: j.deviceToken, name: o.name, grant: j.grant === 'owner' ? 'owner' : 'device', ...at, ...(held ? { id: held.id } : {}), oneWay: false, ...(ask ? { noServe: false } : before === 'no' && { noServe: true }) }) // a yes to the question above replaces an earlier no
     void syncDaemonServers().catch(() => {})
     say(`Paired with ${o.name}`, `${before === 'no' && !ask ? `This computer can now use ${o.name}. It still may not run commands here, as you chose before.` : `This computer and ${o.name} can now use each other.`} Remove it in Settings > Serving.`)
     if (!ask) await saidPaired(namesOf({ url: o.url })) // the name is Tailscale's then, and the address is the one it called from
@@ -201,32 +209,47 @@ export function watchOffers(): void { setInterval(() => void takeOffers().catch(
 /** Without its machine id where another one in the list has the same: only addresses tell the two apart. */
 const apartOf = (b: Backend): Backend => (sharesId(b, getBackendState().backends) ? { ...b, machineId: undefined } : b)
 /** What each server in the list may run here follows its access: over when that was ended, wherever that was pressed, and back when the owner let it in again with a code for full control. True: something changed. */
-async function inStep(now: Own): Promise<boolean> {
+async function inStep(said: Own): Promise<boolean> {
+  const full = said.ended?.length || getBackendState().backends.some((b) => b.ended) ? await fullControl(serving).catch(() => undefined) : []
+  if (!full) return false // who is back is not known: the next look tells
+  const now = { ...said, full }
   const lost = dropRevoked(now) ?? [], list = getBackendState().backends
   for (const token of lost) try { dropJoin(dataRoot(), token) } catch { /* the list of the terminal is not readable: left as it is */ }
-  const maybe = list.filter((b) => b.ended && endedHere(b, list, now) === undefined), full = maybe.length ? await fullControl(serving).catch(() => []) : []
-  const back = maybe.filter((b) => signInsOf(apartOf(b), now.inside).some((id) => full.includes(id)))
+  const back = list.filter((b) => b.ended && endedHere(b, list, now) === undefined && signInsOf(apartOf(b), now.inside).some((id) => full.includes(id)))
   for (const b of back) letServe(b.id)
   if (!lost.length && !back.length) return false
   void syncDaemonServers().catch(() => {})
   return true
 }
-/** The computers taken off the list while this computer's own server did not answer: their access ends now, unless the owner paired one again since. */
+/** The computers taken off the list while this computer's own server did not answer: their access ends now, unless the owner paired one again since. One that no sign-in matches may be any of those here: the owner hears of it once, and it stays as long as one of those does, as its address can turn up. True: some ended. */
 async function endLate(now: Own): Promise<boolean> {
   const late = getEndLater()
   if (!late.length) return false
+  let did = false
   const list = new Set(getBackendState().backends.filter((b) => b.kind === 'remote').flatMap(namesOf)), due = late.filter((b) => !namesOf(b).some((n) => list.has(n)))
-  const left = await Promise.all(due.map(async (b) => (await Promise.all(signInsOf(b, now.inside).map((id) => endAccess(serving, id).then(() => true, () => false)))).every(Boolean) ? [] : [b])) // tried again at the next look
-  setEndLater(left.flat())
-  return true
+  const left = (await Promise.all(due.map(async (b) => {
+    const here = now.inside.filter((g) => b.among?.includes(g[0]!) ?? true), its = signInsOf(b, here)
+    if (its.length) { did = true; return (await endAll(serving, its)).length ? [b] : [] } // tried again at the next look
+    if (here.length && !b.among) nativeNote({ title: t('Check who can still use this computer'), body: unmatched(b) }).show()
+    return here.length ? [{ ...b, among: here.map((g) => g[0]!) }] : []
+  }))).flat()
+  if (JSON.stringify(left) !== JSON.stringify(late)) setEndLater(left)
+  return did
 }
+const unmatched = (b: { url: string; name?: string }): string => t('You removed {name}, but Tabs can\'t tell which sign-in here is its. If it is under Paired devices in Settings > Serving, press Revoke next to it.', { name: b.name ?? nameForUrl(b.url) })
 let saying: Promise<unknown> = Promise.resolve()
+/** What Tailscale calls each computer that is or was in goes with its sign-in (protocol access.ts): one made with a code may hold an address only, and the list its name. */
+async function asIs(): Promise<Own | undefined> {
+  const now = await ownPairing(serving, keepOutLists)
+  if (!now || !(now.inside.length || now.ended?.length) || !(getEndLater().length || getBackendState().backends.some((b) => b.kind === 'remote'))) return now
+  return withNames(now, (await tailscale.computers([], { answers: async () => false })).map((c) => c.names ?? []))
+}
 /** This computer's own server, told on the way which computers to keep out, and what it says is taken over (inStep). One at a time: an earlier call must not put back what a later one just changed. */
 function own(): Promise<Own | undefined> {
   const r = saying.then(async () => {
-    let now = await ownPairing(serving, keepOutLists)
-    if (now && (await endLate(now))) now = await ownPairing(serving, keepOutLists)
-    return now && (await inStep(now)) ? ownPairing(serving, keepOutLists) : now // a computer that lost it is among those to keep out now
+    let now = await asIs()
+    if (now && (await endLate(now))) now = await asIs()
+    return now && (await inStep(now)) ? asIs() : now // a computer that lost it is among those to keep out now
   })
   saying = r.catch(() => undefined)
   return r
@@ -250,7 +273,7 @@ async function pairAlone(c: TailnetComputer & { url: string }, still: () => Prom
   const free = await turn(), names = [...(c.names ?? []), ...namesOf(c)]
   try {
     if ([...questions].some((q) => q.some((x) => names.includes(x))) || !(await still())) return 'later'
-    const got = await redeem(c.url, () => vouch(serving, c.url, machineId()), true)
+    const got = await redeem(c.url, () => vouch(serving, c.url, machineId()), { keep: true })
     if ('error' in got) return { error: got.status === 409 ? alreadyPaired(got.error, false) : got.error, removed: got.reason === 'removed' }
     if (!(await still())) return 'later' // turned off meanwhile. The token stays unused, so that computer gives another one when it is asked again
     const had = !!c.backendId || getBackendState().backends.some((b) => b.token === got.token) // a new sign-in for one in the list, or the same pairing under another address
@@ -276,7 +299,11 @@ async function identify(): Promise<void> {
 async function check(c: At, b: Backend) {
   const said = await deviceProof(c.url, b.token, fetch, 3000, c.auto === true) // each Tabs that pairs by itself says where it was asked
   if (said === 'stranger' && !c.moved && b.url !== c.url && (await deviceProof(b.url, b.token)) === 'proved') return 'proved' // that computer has two servers, and the list has the other one
-  if (said === 'proved' && c.auto) { const id = await machineOf(c.url, b.token, fetch); if (id) setBackendMachine(b.id, id) } // the call also tells that server where this computer is now
+  if (said === 'stranger') { // `tabs-daemon join` with a code replaced the sign-in this app has: there is one per computer
+    const its = await reusablePairing(dataRoot(), c.url, machineId())
+    if (its && its.token !== b.token) { save(c.url, { ...its, secrets: false, id: b.id }, b.name); return 'proved' }
+  }
+  if (said === 'proved' && c.auto) { const id = await machineOf(c.url, b.token, fetch); if (id && !b.machineId) setBackendMachine(b.id, id) } // the call also tells that server where this computer is now. What it said first stays (protocol access.ts)
   return said
 }
 /** That server is at `c.url` too: first when its old address does not answer as it any more. */
@@ -320,8 +347,7 @@ export const canUseThis = async (id: string): Promise<boolean | 'unknown'> => {
 }
 /** Ends these sign-ins here, as Revoke does, and answers the names of those that still work. */
 async function endSignIns(ids: readonly string[]): Promise<string[]> {
-  const no = (await Promise.all(ids.map((id) => endAccess(serving, id).then(() => '', () => id)))).filter(Boolean)
-  const now = await own(), left = no.filter((id) => !now || now.inside.some((g) => g[0] === id)) // one that another had added went with it
+  const no = await endAll(serving, ids), now = await own(), left = no.filter((id) => !now || now.inside.some((g) => g[0] === id)) // its answer may be all that was lost
   const all = left.length ? await localComputers(serving).catch(() => []) : []
   return left.map((id) => all.find((x) => x.id === id)?.label ?? id)
 }
@@ -334,16 +360,17 @@ export async function endAccessOf(id: string): Promise<{ ok: boolean; error?: st
 export async function removeServer(id: string, end: boolean): Promise<{ ok: boolean; error?: string }> {
   const b = remote(id), active = getBackendState().activeId === id, its = b && end ? await insideAs(b) : []
   if (b && !its) { const { machineId = await machineOf(b.url, b.token, fetch) } = b; setEndLater([...getEndLater(), apartOf({ ...b, ...(machineId ? { machineId } : {}) })]) }
-  let left: string[] | undefined // unknown until the server here said it
+  let left: string[] | undefined, unsure = false // unknown until the server here said it
   const r = await removeBackendAndSwitch(id, async () => {
     if (b && end) try { dropJoin(dataRoot(), b.token) } catch { /* the list of the terminal is not readable: left as it is */ }
     const now = await own()
     if (its) left = await endSignIns(its)
-    else if (now && !getEndLater().length) left = [] // it answers again, and has ended it
+    else if (now && b) { const late = getEndLater().find((x) => x.url === b.url); unsure = !!late?.among; if (!late || unsure) left = [] } // it answers again, and has ended it
     const gone = b ? leave(b) : undefined
     if (active) await gone // the app restarts after this
     void autoPairNow()
   })
+  if (r.ok && b && unsure) return { ok: false, error: unmatched(b) }
   if (!r.ok || !end || left?.length === 0) return r
   return { ok: false, error: left ? t('It is off the list, but it can still use this computer. Press Revoke under Paired devices next to: {names}.', { names: left.join(', ') }) : t("It is off the list. This computer's own server is not running, so its access here, if it has any, ends when that server starts again.") }
 }
@@ -405,25 +432,15 @@ export async function joinNodes(link: string): Promise<{ ok: boolean; error?: st
   for (const [i, n] of nodes.entries()) { // one at a time: each node has one live code and a rate limit
     const r = { name: n.name, url: n.url }, free = await turn()
     try {
-      const reuse = await reusablePairing(dataRoot(), n.url, machineId()), { apart } = auto.known(n.url)
-      let j: { deviceToken?: string; error?: string; grant?: PairGrant; secrets?: boolean } | null
-      const held = reuse ? undefined : await heldPairing(getBackendState().backends, n.url, machineId()) // joined before: only what it may do here changes
-      if (reuse) j = { deviceToken: apart ? await anew(n.url, reuse.token) : reuse.token, grant: reuse.grant, secrets: false } // joined by hand already: the code stays unspent
-      else if (held) j = { deviceToken: apart ? await anew(n.url, held.token) : held.token, grant: held.grant, secrets: held.secrets }
-      else {
-        const res = await fetch(`${n.url}/pair/complete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: n.code, label: hostname(), platform: process.platform, machineId: machineId() }), signal: AbortSignal.timeout(15_000) })
-        j = (await smallJson(res)) as typeof j
-        if (res.ok && j?.deviceToken) await dropDeadJoin(dataRoot(), n.url, j.deviceToken)
-        if (!res.ok || !j?.deviceToken) { results.push({ ...r, ok: false, error: res.status === 409 ? await taken(n.url, j?.error) : j?.error ?? `Pairing failed (${res.status})` }); continue }
-      }
-      if (!j?.deviceToken) continue
+      const j = await redeem(n.url, n.code, { keep: true, apart: auto.known(n.url).apart }), why = 'error' in j ? { error: await refusal(n.url, j) } : {} // joined before: only what it may do here changes, unless the code gives it more
+      const got = 'error' in j ? await j.had?.() : j
+      if (!got) { results.push({ ...r, ok: false, ...why }); continue }
       const noServe = !ans.checkboxChecked && (opts.checkboxChecked || !now[i] || undefined) // an empty box takes nothing from one the question did not offer it for
       const health = await fetch(`${n.url}/health`, { signal: AbortSignal.timeout(3000) }).then((h) => smallJson(h)).catch(() => null)
       const name = instanceNameOf(health) ?? n.name
-      const its = j.grant === 'owner' ? await machineOf(n.url, j.deviceToken, fetch) : undefined // so a "no" here is found again when it offers itself from another address
-      only = { name, id: addBackend({ url: n.url, token: j.deviceToken, name, grant: j.grant === 'owner' ? 'owner' : 'device', secrets: j.secrets === true, noServe, ...(!held && { oneWay: true }), ...(await entryAt(n.url, its)) }) }
-      void syncDaemonServers().catch(() => {})
-      results.push({ ...r, ok: true, backendId: only.id, serves: !noServe || !!reuse || (!!held && joinedInTerminal(dataRoot(), held.token)) }) // one joined from the terminal is served whatever the box says
+      const its = got.grant === 'owner' ? await machineOf(n.url, got.token, fetch) : undefined // so a "no" here is found again when it offers itself from another address
+      only = { name, id: save(n.url, got, name, { ...(noServe === undefined ? {} : { noServe }), ...(!got.id && { oneWay: true }), ...(await entryAt(n.url, its)) }) }
+      results.push({ ...r, ok: true, ...why, backendId: only.id, serves: !noServe || joinedInTerminal(dataRoot(), got.token) }) // one joined from the terminal is served whatever the box says
     } catch (e) { results.push({ ...r, ok: false, error: pairFailure(e, n.url) }) } finally { free() }
   }
   await own() // a no goes to this computer's server at once: that computer may be asking it to pair

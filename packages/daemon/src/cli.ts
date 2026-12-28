@@ -78,7 +78,7 @@ const tabsApp = () => process.platform === 'darwin' && (existsSync('/Application
 const whoRuns = (d: RunningDaemon) => (d.standalone ? `headless daemon, pid ${d.pid}` : `the Tabs app's daemon, pid ${d.pid}`)
 
 function printJoin(r: JoinResult): void {
-  if (r.ok) out(`  ✓ ${r.moved ? 'joined before; saved its new address' : r.already ? 'already joined' : 'joined'}  ${r.url}${r.grant === 'owner' ? ' (full access, like the owner)' : ''}`)
+  if (r.ok) out(`  ✓ ${r.moved ? 'joined before; saved its new address' : r.already ? 'already joined' : 'joined'}  ${r.url}${r.grant === 'owner' ? ' (full access, like the owner)' : ''}${r.refused ? `; the server did not take the code: ${r.refused}` : ''}`)
   else { out(`  ✗ ${r.url}: ${r.error}`); if (r.hint) out(`    ${r.hint}`) }
 }
 

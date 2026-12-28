@@ -231,10 +231,10 @@ async function handleJoinLink(link: string) {
   if (!app.isReady()) return void (pendingJoin = link)
   showMain()
   const r = await joinNodes(link)
-  const failed = r.results?.filter((x) => !x.ok) ?? []
+  const failed = r.results?.filter((x) => x.error) ?? []
   if (r.error === 'Cancelled' || (r.ok && !failed.length)) return
   const detail = r.error ?? failed.map((x) => `${x.name}: ${x.error ?? 'failed'}`).join('\n')
-  const msg = { type: 'warning' as const, message: 'Could not join from that link', detail }
+  const msg = { type: 'warning' as const, message: failed.length && failed.every((x) => x.ok) ? t('Paired as before: the code changed nothing') : 'Could not join from that link', detail }
   await (mainWindow ? dialog.showMessageBox(mainWindow, msg) : dialog.showMessageBox(msg))
 }
 

@@ -98,12 +98,12 @@ export function clientKey(c: { req: { header(n: string): string | undefined }; e
   return (LOOPBACK.includes(addr) && c.req.header('tailscale-user-login')) || (LOOPBACK.includes(addr) ? 'loopback' : addr)
 }
 
-/** The first plugin that recognises `token` as a paired device's (expired, revoked or rotated-out tokens are not). */
-export function devicePrincipal(ctx: Ctx, token: string): Principal | undefined {
+/** The first plugin that recognises `token` as a paired device's (expired, revoked or rotated-out tokens are not). `from`: the caller's address (clientKey). */
+export function devicePrincipal(ctx: Ctx, token: string, from?: string): Principal | undefined {
   for (const p of ctx.plugins.list()) {
     if (!p.principal) continue
     try {
-      const hit = p.principal(ctx, token)
+      const hit = p.principal(ctx, token, { from })
       if (hit) return hit
     } catch (e) { log.error('auth', `[auth] ${p.id}.principal`, { extra: e }) }
   }
@@ -148,14 +148,14 @@ export function recheckToken(ctx: Ctx, token: string): Recheck {
 }
 
 /** Owner token (constant time), else a paired device's. */
-export function makeAuthenticate(ctx: Ctx, ownerToken: string, opts: { scoped?: boolean; cliToken?: string } = {}): (token?: string) => Principal | null {
+export function makeAuthenticate(ctx: Ctx, ownerToken: string, opts: { scoped?: boolean; cliToken?: string } = {}): (token?: string, from?: string) => Principal | null {
   const want = digest(ownerToken), wantCli = opts.cliToken ? digest(opts.cliToken) : undefined
-  return (token) => {
+  return (token, from) => {
     if (!token) return null
     const d0 = digest(token)
     if (crypto.timingSafeEqual(d0, want)) return { kind: 'owner' }
     if (wantCli && crypto.timingSafeEqual(d0, wantCli)) return { kind: 'owner', via: CLI_VIA }
-    const d = devicePrincipal(ctx, token)
+    const d = devicePrincipal(ctx, token, from)
     if (d?.scope && !opts.scoped) return null // a scoped token is for the HTTP routes that check its paths (http.ts); sockets and anything else that authenticates itself refuse it
     return d ?? null
   }
