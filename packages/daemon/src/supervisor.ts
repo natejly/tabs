@@ -18,6 +18,7 @@ import type { SpawnRegistry } from './spawnreg.js'
  */
 export const SUPERVISOR_SOURCE = String.raw`
 const fs = require('fs'), net = require('net'), cp = require('child_process')
+process.on('SIGUSR2', () => giveUp()) // the daemon gave up on this start. Before the config is read: from then on there is a process to end
 const cfg = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'))
 try { fs.unlinkSync(process.argv[1]) } catch (e) {}
 for (const s of ['SIGHUP', 'SIGINT', 'SIGTERM', 'SIGPIPE']) process.on(s, () => {}) // only the child's exit (or an explicit stop through the socket) ends this
@@ -73,6 +74,8 @@ const server = net.createServer((c) => {
     }
   })
 })
+const giveUp = () => { kill('SIGKILL'); process.exit(1) } // nobody can reach this child: it must not run on alone
+server.on('error', giveUp)
 try { fs.unlinkSync(cfg.sock) } catch (e) {}
 server.listen(cfg.sock, () => { try { fs.chmodSync(cfg.sock, 0o600) } catch (e) {} })
 `
@@ -157,12 +160,14 @@ export interface SupervisorHost {
   done(id: string): void
 }
 
-/** The longest path a unix socket can have, in bytes. */
-const SOCK_MAX = process.platform === 'darwin' ? 103 : 107
+/** The longest path a unix socket can have, in bytes. Linux takes all 108 of its field; on a Mac (104) the last one is left for the end mark, to be sure. */
+export const SOCK_MAX = process.platform === 'linux' ? 108 : 103
+/** How long a supervisor may take to come up. A busy computer needs a while for a new process; the server waits 40 s. */
+const UP_MS = 15_000
 /** Whether supervisors can run here (not Windows: unix sockets and process groups). */
 export const supervisionAvailable = (env: NodeJS.ProcessEnv = process.env): boolean => process.platform !== 'win32' && env.TABS_DAEMON_NO_SUPERVISOR !== '1'
 
-export function createSupervisorHost(root: string, reg: SpawnRegistry, log: (m: string) => void = () => {}): SupervisorHost {
+export function createSupervisorHost(root: string, reg: SpawnRegistry, log: (m: string) => void = () => {}, o: { node?: string; upMs?: number } = {}): SupervisorHost {
   const dir = join(root, 'sup')
   const sockOf = (id: string): string => join(dir, `${id.replace(/[^\w-]/g, '').slice(0, 24)}.sock`)
   const ready = (): void => { mkdirSync(dir, { recursive: true, mode: 0o700 }); chmodSync(dir, 0o700) }
@@ -174,12 +179,17 @@ export function createSupervisorHost(root: string, reg: SpawnRegistry, log: (m: 
       reg.supervised(id, sock, srv) // BEFORE exec: a boot reconcile must never mistake this child for an orphan
       const cfg = join(dir, `${id.replace(/[^\w-]/g, '').slice(0, 24)}.cfg`)
       writeFileSync(cfg, JSON.stringify({ ...spec, sock, retain: SPAWN_RETAIN }), { mode: 0o600 })
-      const c = spawn(process.execPath, ['-e', SUPERVISOR_SOURCE, cfg], { detached: true, stdio: 'ignore', cwd: spec.cwd, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
-      c.unref(); c.on('error', () => {})
-      for (let i = 0; i < 100; i++) { // the socket appears once the supervisor listens
+      const c = spawn(o.node ?? process.execPath, ['-e', SUPERVISOR_SOURCE, cfg], { detached: true, stdio: 'ignore', cwd: spec.cwd, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+      let gone = false
+      c.unref(); c.on('error', () => { gone = true }); c.on('exit', () => { gone = true })
+      for (const end = Date.now() + (o.upMs ?? UP_MS); !gone && Date.now() < end;) { // the socket appears once the supervisor listens
         if (existsSync(sock)) { try { return await connectSup(sock) } catch { /* not listening yet */ } }
         await new Promise((r) => setTimeout(r, 30))
       }
+      // The caller is told it did not start, so it must not start later with nobody in charge of it. The supervisor removes the config as it reads it: still there, it has started nothing.
+      let idle = false
+      try { unlinkSync(cfg); idle = true } catch { /* read */ }
+      if (!gone) c.kill(idle ? 'SIGKILL' : 'SIGUSR2')
       reg.exited(id)
       throw new Error('the process supervisor did not start')
     },

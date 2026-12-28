@@ -231,7 +231,11 @@ export function createExecutor(o: ExecutorOpts) {
           const sup = await o.supervisor!.launch(id, o.serverKey!, { command, args: f.args, cwd, env })
           sp = startSpawn({ ...f, cwd }, command, send, o.spawnGuard, sup)
         } else sp = startSpawn({ ...f, cwd }, command, send, o.spawnGuard)
-      } catch (e) { o.spawnGuard?.exited(id); return refuse(id, `Could not start this process on this computer: ${(e as Error).message}`) } // without an answer the server waits 40 s and calls this computer offline
+      } catch (e) { // without an answer the server waits 40 s and calls this computer offline
+        o.spawnGuard?.exited(id)
+        const { code, message } = e as NodeJS.ErrnoException
+        return refuse(id, `Could not start this process on this computer: ${code?.startsWith('ERR_') ? code : message}`) // Node's own texts quote the argument or variable they object to
+      }
       spawns.set(id, sp)
       sp.setLink(link)
       inflight.set(id, sp.cancel)

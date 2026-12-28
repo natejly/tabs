@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { SPAWN_GAP, SPAWN_UNKNOWN, SPAWN_WINDOW, type RequestFrame, type ResponseFrame } from '@tabs/protocol'
 import { ptyModule, type PtyLike } from './pty.js'
 import { createExecutor, HALTED, type DaemonSettings } from './executor.js'
 import { createSpawnRegistry } from './spawnreg.js'
-import { createSupervisorHost, supervisionAvailable, type SupervisorHost } from './supervisor.js'
+import { createSupervisorHost, SOCK_MAX, supervisionAvailable, type SupervisorHost } from './supervisor.js'
 
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'spawn-home-')))
 const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'spawn-cwd-')))
@@ -295,19 +295,53 @@ function supervised(root: string, over: Partial<SupervisorHost> = {}) {
   return { frames, launched, run, out: () => frames.flatMap((f) => (f.type === 'client' && f.stream === 'stdout' ? [f.chunk] : [])).join('') }
 }
 
-test('spawn: a data folder with a path too long for a socket runs a session as a plain child; a short one runs it under a supervisor', { skip: !supervisionAvailable() }, async () => {
-  for (const [name, under] of [['d', true], ['a-folder-with-a-long-name-'.repeat(4), false]] as const) {
-    const root = join(realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sup-'))), name)
-    const r = supervised(root)
-    await r.run('00000000-0000-4000-8000-000000000001')
-    assert.equal(r.out(), 'ran\n')
-    assert.equal(r.launched.length, under ? 1 : 0, name)
-    assert.equal((r.frames.find((f) => f.type === 'control' && f.event === 'exit') as { exitCode?: number }).exitCode, 0)
-  }
+const ID = '00000000-0000-4000-8000-000000000001'
+/** A folder whose socket for ID has a path of exactly `bytes`. */
+function rootFor(t: TestContext, bytes: number): string {
+  const top = mkdtempSync(join(realpathSync('/tmp'), 'sup-')) // the system's own temp folder is too long on a Mac
+  t.after(() => rmSync(top, { recursive: true, force: true }))
+  const root = join(top, 'x'.repeat(bytes - Buffer.byteLength(join(top, 'sup', `${ID.slice(0, 24)}.sock`)) - 1))
+  mkdirSync(root)
+  return root
+}
+const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
+
+for (const [what, bytes, under] of [['the longest path a socket can have: under a supervisor', SOCK_MAX, true], ['one byte more: as a plain child', SOCK_MAX + 1, false]] as const) test(`spawn: a session runs in a data folder with ${what}`, { skip: !supervisionAvailable() }, async (t) => {
+  const r = supervised(rootFor(t, bytes))
+  await r.run(ID)
+  assert.equal(r.out(), 'ran\n')
+  assert.equal(r.launched.length, under ? 1 : 0)
+  assert.equal((r.frames.find((f) => f.type === 'control' && f.event === 'exit') as { exitCode?: number }).exitCode, 0)
 })
 
-test('spawn: a session whose supervisor does not start is refused with the reason, not left without an answer', { skip: !supervisionAvailable() }, async () => {
-  const r = supervised(realpathSync(mkdtempSync(join(tmpdir(), 'sup-'))), { fits: () => true, launch: async () => { throw new Error('the process supervisor did not start') } })
+test('supervisor: one that comes up after the start was given up runs nothing', { skip: !supervisionAvailable() }, async (t) => {
+  const root = rootFor(t, SOCK_MAX), node = join(root, 'slow-node'), ran = join(root, 'ran')
+  writeFileSync(node, `#!/bin/sh\nsleep 0.6\nexec '${process.execPath}' "$@"\n`, { mode: 0o755 })
+  const host = createSupervisorHost(root, createSpawnRegistry(root, { bootId: 'b1' }), undefined, { node, upMs: 200 })
+  await assert.rejects(host.launch(ID, 's1', { command: '/bin/sh', args: ['-c', `echo x > '${ran}'`], cwd, env: { PATH: process.env.PATH! } }), /did not start/)
+  assert.deepEqual(readdirSync(join(root, 'sup')), []) // the config holds the session's variables
+  await new Promise((r) => setTimeout(r, 1500))
+  assert.equal(existsSync(ran), false)
+})
+
+test('supervisor: one that runs but cannot be reached ends its process when the start is given up', { skip: !supervisionAvailable() }, async (t) => {
+  const root = rootFor(t, SOCK_MAX + 20), note = join(root, 'pid') // no socket can be there
+  const host = createSupervisorHost(root, createSpawnRegistry(root, { bootId: 'b1' }), undefined, { upMs: 1500 })
+  await assert.rejects(host.launch(ID, 's1', { command: '/bin/sh', args: ['-c', `echo $$ > '${note}'; exec sleep 60`], cwd, env: { PATH: process.env.PATH! } }), /did not start/)
+  if (!existsSync(note)) return // it ended before its process had begun
+  const pid = Number(readFileSync(note, 'utf8')), end = Date.now() + 5000
+  while (alive(pid) && Date.now() < end) await new Promise((r) => setTimeout(r, 25))
+  assert.equal(alive(pid), false)
+})
+
+test('spawn: a session whose supervisor does not start is refused with the reason, not left without an answer', { skip: !supervisionAvailable() }, async (t) => {
+  const r = supervised(rootFor(t, SOCK_MAX), { fits: () => true, launch: async () => { throw new Error('the process supervisor did not start') } })
   await r.run('x')
   assert.equal(refusal(r.frames, 'x'), 'Could not start this process on this computer: the process supervisor did not start')
+})
+
+test('spawn: a refused start does not repeat the arguments or variables Node objects to', async () => {
+  const r = rig()
+  await r.ex.handle(r.spawnF('n', ['-e', '1'], { env: { PATH: process.env.PATH!, KEY: 'my-own-value\0' } }))
+  assert.equal(refusal(r.frames, 'n'), 'Could not start this process on this computer: ERR_INVALID_ARG_VALUE')
 })
