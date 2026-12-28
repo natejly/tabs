@@ -608,6 +608,33 @@ test('update: a held event waits for the owner when any card says a repeat could
   }
 })
 
+test('update: an event that may have sent something never runs again by itself, whatever happens to the other cards', async () => {
+  const warned: [string, (ctx: Ctx, r: Routine) => void][] = [
+    ['its own card', (ctx, r) => flag(ctx, ctx.triggers.notifier, r as never, 'failed', 'it failed', 'the tool broke', { acted: true })],
+    ['a card shared with other routines', (ctx, r) => flag(ctx, ctx.triggers.notifier, r as never, 'unreachable', 'the model could not be reached', 'socket hang up', { acted: true })],
+  ]
+  for (const [name, arrange] of warned) for (const then of ['another event runs well', 'Dismiss']) {
+    await setup(async ({ ctx, main, r, runs }) => {
+      keepEvent(ctx, r.id, main, { label: 'webhook', text: 'order 1' })
+      oldCard(ctx, r); arrange(ctx, r)
+      for (let i = 0; i < 2; i++) await boot(ctx)
+      const mine = then === 'Dismiss' ? 0 : 1, card = ctx.inbox.list().find((i) => i.id.startsWith('routine-fail:') && !i.id.endsWith(':budget'))!
+      if (mine) await ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 2' })
+      else await ctx.inbox.act(card.id, 'dismiss', { owner: true })
+      for (let i = 0; i < 2; i++) await boot(ctx)
+      assert.deepEqual([runs(), holdOf(ctx, r.id)?.events.map((e) => e.text) ?? []], mine ? [1, ['order 1']] : [0, []], `${name}, ${then}`)
+      if (mine) assert.ok(ctx.inbox.get(card.id), 'the card with the warning stays')
+    })
+  }
+  // two events and two cards: which event is on which was not saved, so the warning is for both
+  await setup(async ({ ctx, main, r }) => {
+    keepEvent(ctx, r.id, main, { label: 'webhook', text: 'order 1' }); flag(ctx, ctx.triggers.notifier, r as never, 'timeout', 'it ran past the 30 minute limit', 'The run was stopped.', { acted: true })
+    keepEvent(ctx, r.id, main, { label: 'webhook', text: 'order 2' }); flag(ctx, ctx.triggers.notifier, r as never, 'failed', 'it failed', 'the tool broke', {})
+    await boot(ctx); await ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 3' })
+    assert.deepEqual([cards(ctx, r), holdOf(ctx, r.id)!.events.map((e) => e.why)], [['timeout'], ['timeout', 'timeout']])
+  })
+})
+
 test('update: a held event of a paused routine waits on the spending limit card; resumed, it is run at the next start', async () => {
   await setup(async ({ ctx, main, r, runs }) => {
     keepEvent(ctx, r.id, main, { label: 'webhook', text: '{"a":1}' })

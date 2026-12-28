@@ -192,9 +192,9 @@ export function endPromise(ctx: Ctx, routineId: string): void {
 /** Is a card about this routine on screen, its own or a shared one that names it? With `why`: that card. */
 export const carded = (ctx: Ctx, routineId: string, why?: Why): boolean => (why ? [why] : WHYS).some((w) => flagged(ctx, routineId, w) || (SHARED.includes(w) && shares(ctx, routineId, w)))
 
-/** The cards an older version may have kept an event on, likeliest first. It did not save which. */
+/** The cards an older version may have kept an event on, likeliest first. It did not save which. One that says a repeat could double something comes first: it must not close, or be let go, while the event is still held. */
 const KEPT_ON: Why[] = ['budget', 'failed', 'provider', 'unreachable', 'timeout', 'cut', 'stopped', 'missed', 'plan', 'paused', 'needs', 'approval']
-export const keptOn = (ctx: Ctx, routineId: string): Why | undefined => KEPT_ON.find((w) => carded(ctx, routineId, w))
+export const keptOn = (ctx: Ctx, routineId: string): Why | undefined => KEPT_ON.find((w) => warns(ctx, routineId, w)) ?? KEPT_ON.find((w) => carded(ctx, routineId, w))
 
 /** Is this routine's own card for `why` on screen? */
 export const flagged = (ctx: Ctx, routineId: string, why: Why): boolean => !!ctx.inbox.get(id(routineId, why))
@@ -245,13 +245,14 @@ export async function actOn(ctx: Ctx, item: InboxItem, actionId: string): Promis
   if (actionId === 'run') for (const x of back) ctx.triggers.syncPaused(x) // no run follows that would
 }
 
-/** Does any open card of this routine say that a repeat could double something? */
-export const mayDouble = (ctx: Ctx, routineId: string): boolean => WHYS.some((w) => {
+/** Does the open card for `w` say that a repeat of this routine could double something? */
+function warns(ctx: Ctx, routineId: string, w: Why): boolean {
   const card = ctx.inbox.get(id(routineId, w))
   // The button too: a long error can push the sentence out of the summary.
   return !!card && (card.summary.includes(MAY_HAVE_ACTED) || !!card.actions?.some((a) => a.id === 'run' && a.label === 'Run again'))
     || (SHARED.includes(w) && !!ctx.inbox.get(id(ALL, w)) && !!membersOf(ctx, w)[routineId]?.acted)
-})
+}
+export const mayDouble = (ctx: Ctx, routineId: string): boolean => WHYS.some((w) => warns(ctx, routineId, w))
 
 /**
  * Boot, after closeStaleRuns: spending limits are gone, so a card one left behind is stale. A routine that still holds events runs them, once: the card goes
