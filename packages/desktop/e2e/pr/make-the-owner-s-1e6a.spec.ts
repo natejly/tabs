@@ -19,7 +19,7 @@ const painted = (page: Page) => page.evaluate(() => { const r = document.documen
 async function newInstall(run: (o: { page: Page; app: ElectronApplication; settings(): Promise<Record<string, unknown>> }) => Promise<void>) {
   const root = mkdtempSync(join(tmpdir(), 'tabs-e2e-new-'))
   const data = join(root, 'data'); mkdirSync(data, { recursive: true })
-  const port = await freePort(), url = `http://localhost:${port}`
+  const port = await freePort(), url = `http://127.0.0.1:${port}`
   const env = { PORT: String(port), TABS_DATA_ROOT: data, TABS_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: '', CLAUDE_KEY: '', OPENAI_API_KEY: '', FIREWORKS_API_KEY: '', BRAVE_API_KEY: '' }
   const server = spawnServer(serverDir, { ...env, TABS_E2E_CLEANUP: root })
   let app: ElectronApplication | undefined
