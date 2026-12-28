@@ -98,6 +98,7 @@ import { refreshStatusLine } from './setup.js'
 import { BYPASS, auditMode, bypassProblem } from './bypass.js'
 import { keepImages } from './toolimages.js'
 import { claudeCodingModel } from './claudemodel.js'
+import { sessionDefault } from './defaultmodel.js'
 import { lowerSession } from './agentprio.js'
 
 /** Test seam: the SDK (a stub under TABS_FAKE_PROVIDER, like the model providers). */
@@ -460,6 +461,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     delete l.start
     if (l.toldCut) { delete s.cutOff; l.toldCut = false }
     if (s.notice?.kind === 'offline') clearNotice(s) // the computer is back and the process answered
+    if (s.remote && !s.engine && !s.model && !s.sdkSessionId && !claudeCodingModel(ctx, s) && !config(ctx).model) s.awayModel = m.model // asked for none: what Default is on that computer
     s.sdkSessionId = m.session_id
     if (!s.engine) l.keySource = (m as { apiKeySource?: string }).apiKeySource
     delete s.cleared
@@ -1498,7 +1500,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     const why = bypassProblem(ctx, s)
     if (why) { delete s.bypassPermissions; note(ctx, s, `Running in Normal mode, not bypass-permissions: ${why}`); auditMode(ctx, s, 'default', 'system', why) }
   }
-  const model = s.model ?? (eng ? undefined : claudeCodingModel(ctx, s) ?? c.model) // an engine session's model is the engine's to resolve (start, Bot coding model, Bot model, else its own default)
+  const model = !eng && s.model === 'default' ? sessionDefault(ctx, s, launch.env) ?? 'default' : s.model ?? (eng ? undefined : claudeCodingModel(ctx, s) ?? c.model) // an engine session's model is the engine's to resolve (start, Bot coding model, Bot model, else its own default)
   const interactive = !eng && !extra && c.interactive === true && c.auth === 'cli' && !remote && !ccForcesSdk(s.cc) ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
   let l = interactive
   if (!l) {
@@ -1523,8 +1525,9 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     if (!eng && shared.deny.length) options.disallowedTools = [...(options.disallowedTools ?? []), ...shared.deny] // this thread's skill switches
     if (mcpFile) delete options.mcpServers // plainClaude carried the owner's servers (with their secrets): only the file reaches the CLI
     if (s.bypassPermissions) Object.assign(options, { permissionMode: BYPASS, allowDangerouslySkipPermissions: true, hooks: { ...options.hooks, ...bypassHooks(ctx, s) } }) // after sdkCcOptions: the session's own mode option cannot undo it; disallowedTools (Tabs's deny list) still holds in bypass
+    if (options.fallbackModel === options.model) delete options.fallbackModel // Claude Code refuses to start on a fallback that is the model itself
     assertSafe(options, !!s.bypassPermissions)
-    if (!eng && !remote && launch.args.length) options.extraArgs = { ...options.extraArgs, ...claudeExtraArgs(launch.args) } // after assertSafe: the owner's own flags, already screened for bypass and permission flags (cleanArgs)
+    if (!eng && !remote && launch.args.length) options.extraArgs = { ...options.extraArgs, ...claudeExtraArgs(launch.args), ...(model ? { model } : {}) } // after assertSafe: the owner's own flags, already screened for bypass and permission flags (cleanArgs); a --model there is a default, so a session's own goes before it
     let q: Query
     const holder: { p?: RemoteProcess } = {}
     try { q = eng ? eng.query(ctx, s, { prompt: input, options }) : env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
@@ -1722,7 +1725,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     fs.chmodSync(settings, 0o600)
     fs.chmodSync(hooksFile, 0o600) // mode only applies on create
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
-  const args = claudeArgs({ prompt: text, mode: s.startMode === 'ask' ? 'ask' : config(ctx).permissions.mode, model, cont: continuesFolder(s), resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted), plain: originOf(s) === 'user', mcpConfig: writeMcpConfig(ctx, s.id, forSession(ctx, { id: s.id, ...(s.repoId ? { repoId: s.repoId } : {}), trusted: originOf(s) === 'user' && !s.tainted }, (t) => note(ctx, s, t)).servers), ccMode: s.bypassPermissions ? BYPASS : s.cc?.mode, bypass: !!s.bypassPermissions, noHint: !!s.cc?.systemPrompt, extra: ccArgs(s.cc, { debugFile: path.join(jobs, `claude-${s.id}.debug.log`), plain: originOf(s) === 'user', cardHint: CARD_HINT }) })
+  const args = claudeArgs({ prompt: text, mode: s.startMode === 'ask' ? 'ask' : config(ctx).permissions.mode, model, cont: continuesFolder(s), resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted), plain: originOf(s) === 'user', mcpConfig: writeMcpConfig(ctx, s.id, forSession(ctx, { id: s.id, ...(s.repoId ? { repoId: s.repoId } : {}), trusted: originOf(s) === 'user' && !s.tainted }, (t) => note(ctx, s, t)).servers), ccMode: s.bypassPermissions ? BYPASS : s.cc?.mode, bypass: !!s.bypassPermissions, noHint: !!s.cc?.systemPrompt, extra: ccArgs(s.cc && s.cc.fallbackModel === model ? { ...s.cc, fallbackModel: undefined } : s.cc, { debugFile: path.join(jobs, `claude-${s.id}.debug.log`), plain: originOf(s) === 'user', cardHint: CARD_HINT }) })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
@@ -2328,7 +2331,7 @@ export function haltSessions(ctx: Ctx): number {
 export const livePid = (ctx: Ctx, id: string): number | undefined => livesOf(ctx).get(id)?.pty?.pid
 
 /** The running session's query, for a mid-session model switch (modelswitch.ts). */
-export const liveQuery = (ctx: Ctx, id: string): { query: Query; pty: boolean; rec: Rec; bypassOk: boolean } | undefined => { const l = livesOf(ctx).get(id); return l && { query: l.query, pty: !!l.pty, rec: l.rec, bypassOk: !!l.bypassOk } } // rec: the live record, the one the runner keeps writing
+export const liveQuery = (ctx: Ctx, id: string): { query: Query; pty: boolean; rec: Rec; bypassOk: boolean; launchEnv?: Record<string, string | undefined> } | undefined => { const l = livesOf(ctx).get(id); return l && { query: l.query, pty: !!l.pty, rec: l.rec, bypassOk: !!l.bypassOk, launchEnv: l.launchEnv } } // rec: the live record, the one the runner keeps writing
 
 /** The live terminal of a session, for controls typed as keys (sessionctl.ts). */
 export const livePty = (ctx: Ctx, id: string): PtyProc | undefined => livesOf(ctx).get(id)?.pty

@@ -8,7 +8,7 @@ import { tabApi } from './api'
 import { modelLabel } from './labels'
 import { useApp } from '../../../context'
 import { arrangeModels, effortChoices, hasMillion, modelChoices, moveId, useCaps, withContext } from './claude'
-import { modelName } from '../modelNames'
+import { defaultName, modelName, rowOf } from '../modelNames'
 import { ModelPicker } from './ModelPicker'
 import { providerLocked, type PickerEngine } from './modelPickerModel'
 import { openItem } from '../../../lib/stage'
@@ -50,12 +50,15 @@ export function ModelChip({ s }: { s: CodeSession }) {
   const caps = useCaps(s, open || view === 'model') // the picker opened by its key skips the menu, and still needs the CLI's own list (else it shows the short alias list, no versions):  Claude Code's own model list (with each model's efforts) when it reported one; the engines list otherwise
   const { settings, patchSettings } = useApp()
   const all = modelChoices(eng, eng === 'claude-code' ? caps : null, models) // every model there is: effort lookups and the Favorites and Hide lists use it
+  const every = arrangeModels(all, { custom: settings.codeCustomModels }) // the owner's typed-in models too: a pick of one is its own row
+  const now = rowOf(every, model)?.id ?? model // the row this session is on: a running session gives the exact id, the list a short name
   const fav = settings.codeModelFavorites ?? [], hid = settings.codeModelHidden ?? []
-  const list = arrangeModels(all, { favorites: fav, hidden: hid, custom: settings.codeCustomModels }, model)
+  const list = arrangeModels(all, { favorites: fav, hidden: hid, custom: settings.codeCustomModels }, now)
   const own = eng === 'acp' ? s.agentOptions ?? [] : [] // what an ACP agent listed for this session
   const switchable = (CAN_SWITCH.has(eng) || own.length > 0) && !!s.live
   const ownText = own.map((o) => o.values.find((v) => v.id === o.current)?.label).filter(Boolean).join(' · ')
-  const modelText = ownText || modelName({ id: eng, label: engineLabel(s) }, model && model !== 'default' ? { id: model, label: modelLabel(model, list) } : undefined)
+  const engine = { id: eng, label: engineLabel(s) }
+  const modelText = ownText || modelName(engine, model, list)
   const bars = settings.codeEffortDisplay === 'bars'
   const effortText = bars && effort ? effortBars(effort) : EFFORTS.find((e) => e.value === effort)?.label
   const text = [modelText, effortText].filter(Boolean).join(' · ')
@@ -73,10 +76,10 @@ export function ModelChip({ s }: { s: CodeSession }) {
   }
   // Two sections, each showing its current value, so neither list has to be read to know where it stands. An unset effort says so (nothing checked) instead of guessing.
   const toggle = (key: 'codeModelFavorites' | 'codeModelHidden', cur: string[], id: string) => void patchSettings({ [key]: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] })
-  const hiddenNow = arrangeModels(all, { custom: settings.codeCustomModels }).filter((m) => hid.includes(m.id) && m.id !== model)
-  const efforts = effortChoices(EFFORTS, model, list)
+  const hiddenNow = every.filter((m) => hid.includes(m.id) && m.id !== now)
+  const efforts = effortChoices(EFFORTS, now, list)
   const stepEffort = (dir: -1 | 1) => { if (!switchable || !efforts.length) return; const i = efforts.findIndex((e) => e.value === effort); const to = efforts[Math.min(Math.max((i < 0 ? (dir > 0 ? -1 : efforts.length) : i) + dir, 0), efforts.length - 1)]!; setPicked(to.value); void set({ effort: to.value }) }
-  useEffect(() => { if (view !== 'model') return; let live = true; void codeApi.engines().then((l) => { if (live) setRail(l.map((e) => ({ id: e.id, label: e.label, ready: e.ready, ...(e.hint ? { hint: e.hint } : {}), models: e.models.map((m) => ({ id: m.id, label: m.label })) }))) }).catch(() => undefined); return () => { live = false } }, [view])
+  useEffect(() => { if (view !== 'model') return; let live = true; void codeApi.engines().then((l) => { if (live) setRail(l.map((e) => ({ id: e.id, label: e.label, ready: e.ready, ...(e.hint ? { hint: e.hint } : {}), models: e.models.map((m) => ({ id: m.id, label: m.label, ...(m.resolved ? { resolved: m.resolved } : {}) })) }))) }).catch(() => undefined); return () => { live = false } }, [view])
   useEffect(() => { // the session tab's keys (keys.ts) reach the chip as events
     const el = btn.current; if (!el) return
     const on = (e: Event) => { const d = (e as CustomEvent<string>).detail; if (!switchable) return; if (own.length) { if (d === 'model' || d === 'effort') setView('menu') } else if (d === 'model' || d === 'effort') setView(d); else if (d === 'effort+') stepEffort(1); else if (d === 'effort-') stepEffort(-1) }
@@ -84,12 +87,12 @@ export function ModelChip({ s }: { s: CodeSession }) {
   })
   const effortLabel = EFFORTS.find((e) => e.value === effort)?.label
   const items: MenuEntry[] = own.length ? own.map((o) => ({ label: `${o.name} \u00b7 ${o.values.find((v) => v.id === o.current)?.label ?? o.current}`, sub: o.values.map((v) => ({ label: v.label, checked: v.id === o.current, onSelect: () => void set({ option: { id: o.id, value: v.id } }) })) })) : [
-    { label: `Model \u00b7 ${modelLabel(model, list) || 'Default'}`, shortcut: mac ? '⌘⇧K' : 'Ctrl+Shift+K', onSelect: () => setView('model'), keepOpen: true },
+    { label: `Model \u00b7 ${now && now !== 'default' ? modelText : defaultName(engine, list)}`, shortcut: mac ? '⌘⇧K' : 'Ctrl+Shift+K', onSelect: () => setView('model'), keepOpen: true },
     { label: `Effort \u00b7 ${effortLabel ?? 'Default'}`, sub: efforts.map((e) => ({ label: e.label, checked: e.value === effort, onSelect: () => { setPicked(e.value); void set({ effort: e.value }) } })) },
     ...(fastOk ? [{ label: `Speed \u00b7 ${s.fast ? 'Fast' : 'Standard'}`, sub: [{ label: t('Standard'), checked: !s.fast, onSelect: () => void set({ fast: false }) }, { label: eng === 'codex' ? 'Fast (priority tier)' : 'Fast mode', checked: !!s.fast, onSelect: () => void set({ fast: true }) }] }] : []),
     ...(eng === 'claude-code' && model && model !== 'default' ? [{ label: `Context window \u00b7 ${hasMillion(model) ? '1M' : 'Standard'}`, sub: [{ label: t('Standard'), checked: !hasMillion(model), onSelect: () => void set({ model: withContext(model, false) }) }, { label: t('1M tokens'), checked: hasMillion(model), onSelect: () => void set({ model: withContext(model, true) }) }] }] : []),
     ...(eng === 'claude-code' ? [{ label: t('Ultrathink'), checked: !!s.ultrathink, desc: t('Think harder on every message'), onSelect: () => void set({ ultrathink: !s.ultrathink }) }] : []),
-    ...(hiddenNow.length ? [{ label: `Hidden models (${hiddenNow.length})`, sub: hiddenNow.map((m) => ({ label: `Show ${m.label}`, onSelect: () => toggle('codeModelHidden', hid, m.id) })) }] : []),
+    ...(hiddenNow.length ? [{ label: `Hidden models (${hiddenNow.length})`, sub: hiddenNow.map((m) => ({ label: `Show ${modelName(engine, m.id, every)}`, onSelect: () => toggle('codeModelHidden', hid, m.id) })) }] : []),
     ...(eng === 'claude-code' || eng === 'codex' ? ['sep' as const, { label: t('Plan usage'), node: <Suspense fallback={null}><RouteMeter route={eng === 'codex' ? 'chatgpt' : 'claude-cli'} /></Suspense> }] : []),
   ]
   return (
@@ -100,7 +103,7 @@ export function ModelChip({ s }: { s: CodeSession }) {
       </Button>
       {open && <Menu anchor={btn} items={items} label={t('Model and effort')} onClose={() => setOpen(false)} />}
       {view === 'effort' && <Menu anchor={btn} items={efforts.map((e) => ({ label: e.label, checked: e.value === effort, onSelect: () => { setPicked(e.value); void set({ effort: e.value }) } }))} label={t('Effort')} onClose={() => setView(null)} />}
-      {view === 'model' && <ModelPicker anchor={btn} current={model || 'default'} models={list.map((m) => ({ id: m.id, label: m.label, fav: fav.includes(m.id) }))} engine={eng} engines={rail} canChangeProvider={!providerLocked(s)} onPick={(id) => void set({ model: id })} onPickOther={(engine, model) => void tabApi.continueOn(s.id, engine as never, model === 'default' ? undefined : model).then((r) => openItem({ kind: 'code', ref: r.sessionId, botId: s.agentId, title: s.title }, {})).catch((e) => { setNote('Failed'); setErr(errText(e)) })} onClose={() => setView(null)}
+      {view === 'model' && <ModelPicker anchor={btn} current={now || 'default'} models={list.map((m) => ({ id: m.id, label: m.label, fav: fav.includes(m.id), ...('resolved' in m && m.resolved ? { resolved: m.resolved } : {}) }))} engine={eng} engines={rail} canChangeProvider={!providerLocked(s)} onPick={(id) => void set({ model: id })} onPickOther={(engine, model) => void tabApi.continueOn(s.id, engine as never, model === 'default' ? undefined : model).then((r) => openItem({ kind: 'code', ref: r.sessionId, botId: s.agentId, title: s.title }, {})).catch((e) => { setNote('Failed'); setErr(errText(e)) })} onClose={() => setView(null)}
         onFavorite={(id) => toggle('codeModelFavorites', fav, id)} onMove={(id, d) => void patchSettings({ codeModelFavorites: moveId(fav, id, d) })} onHide={(id) => toggle('codeModelHidden', hid, id)} />}
       {s.usingFallback && <span className="ct-fallback" role="status">{s.usingFallback.until ? t('Out of usage until {time}. Using {model}.', { time: clock(s.usingFallback.until, { hour: 'numeric', minute: '2-digit' }), model: modelText }) : t('Out of usage. Using {model}.', { model: modelText })} <Button variant="ghost" className="ct-fallback-use" onClick={() => void set({ model: s.usingFallback!.from })}>{t('Use {v0}', { v0: s.usingFallback.from === 'default' ? 'default' : modelLabel(s.usingFallback.from, all) || s.usingFallback.from })}</Button></span>}
       <span className="sr-only" role="status">{note}</span>

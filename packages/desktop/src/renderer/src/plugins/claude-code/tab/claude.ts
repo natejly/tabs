@@ -99,8 +99,8 @@ export const terminalAllowed = (_devMode: boolean, _s: Pick<CodeSession, 'pty'>)
 export const viewAllowed = (v: { devOnly?: boolean; id: string }, devMode: boolean, s: Pick<CodeSession, 'pty'>): boolean => !v.devOnly || (v.id === 'terminal' ? terminalAllowed(devMode, s) : devMode)
 
 /** The model menu's list: Claude Code's own report when it has one, else the engines list; always a Default entry for Claude Code. */
-export function modelChoices(engine: string, caps: CodeCaps | null | undefined, fallback: { id: string; label: string }[]): { id: string; label: string; efforts?: string[] }[] {
-  const list = caps?.models?.length ? caps.models.map((m) => ({ id: m.id, label: m.label || m.id, ...(m.efforts?.length ? { efforts: m.efforts } : {}) })) : fallback
+export function modelChoices(engine: string, caps: CodeCaps | null | undefined, fallback: { id: string; label: string; resolved?: string }[]): { id: string; label: string; efforts?: string[]; resolved?: string }[] {
+  const list = caps?.models?.length ? caps.models.map((m) => ({ id: m.id, label: m.label || m.id, ...(m.efforts?.length ? { efforts: m.efforts } : {}), ...(m.resolved ? { resolved: m.resolved } : {}) })) : fallback
   return engine === 'claude-code' && !list.some((m) => m.id === 'default') ? [{ id: 'default', label: 'Default' }, ...list] : list
 }
 /** A custom model line: `id` or `id | Display name`. */
@@ -110,10 +110,11 @@ export function parseCustom(line: string): { id: string; label: string } {
   return { id: id.trim(), label: name || id.trim() }
 }
 /** The picker's list after the owner's choices: custom ids added (with their display names), hidden ones dropped (never the session's own model or Default), favorites first in the order the owner gave them. */
-export function arrangeModels<T extends { id: string; label: string }>(list: T[], p: { favorites?: string[]; hidden?: string[]; custom?: string[] }, current?: string): (T | { id: string; label: string })[] {
+export function arrangeModels<T extends { id: string; label: string }>(list: T[], p: { favorites?: string[]; hidden?: string[]; custom?: string[] }, current?: string): (T | { id: string; label: string; resolved?: string })[] {
   const seen = new Set(list.map((m) => m.id))
-  const extra = (p.custom ?? []).map(parseCustom).filter((c) => c.id && !seen.has(c.id) && seen.add(c.id))
-  const all: { id: string; label: string }[] = [...list, ...extra]
+  const stood = new Set(list.map((m) => (m.id !== 'default' && 'resolved' in m && (m.id === current || !p.hidden?.includes(m.id)) ? m.resolved : undefined))) // a typed-in id a short name already stands for would be the same row twice, unless the owner named or starred it
+  const extra = (p.custom ?? []).map(parseCustom).filter((c) => c.id && !(stood.has(c.id) && c.label === c.id && !p.favorites?.includes(c.id)) && !seen.has(c.id) && seen.add(c.id))
+  const all: { id: string; label: string; resolved?: string }[] = [...list, ...extra]
   const shown = all.filter((m) => !p.hidden?.includes(m.id) || m.id === current || m.id === 'default')
   const rank = (m: { id: string }) => { const i = p.favorites?.indexOf(m.id) ?? -1; return i < 0 ? Infinity : i }
   return shown.map((m, i) => ({ m, i })).sort((a, b) => (rank(a.m) === rank(b.m) ? a.i - b.i : rank(a.m) < rank(b.m) ? -1 : 1)).map((x) => x.m)

@@ -3,6 +3,7 @@ import { query as sdkQuery, type AgentInfo, type McpServerStatus, type ModelInfo
 import type { CodeCaps } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
+import { defaultRow } from './defaultmodel.js'
 import { profileEnv } from './profiles.js'
 import { assertSafe, buildEnv, env as runnerEnv, isolation, liveQuery, PushQueue, userMcpServers } from './runner.js'
 import { save } from './save.js'
@@ -16,7 +17,7 @@ import { config, env as clock, originOf, sessions, useGlobalSetup, type Rec } fr
 type Loose = Record<string, unknown>
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
 
-export const modelsOf = (ms: readonly ModelInfo[]): CodeCaps['models'] => ms.map((m) => ({ id: m.value, label: m.displayName || m.value, ...(m.description ? { description: m.description } : {}), ...(m.supportedEffortLevels?.length ? { efforts: [...m.supportedEffortLevels] } : {}) }))
+export const modelsOf = (ms: readonly ModelInfo[]): CodeCaps['models'] => ms.map((m) => ({ id: m.value, label: m.displayName || m.value, ...(m.description ? { description: m.description } : {}), ...(m.supportedEffortLevels?.length ? { efforts: [...m.supportedEffortLevels] } : {}), ...(m.resolvedModel && m.resolvedModel !== m.value ? { resolved: m.resolvedModel } : {}) }))
 export const commandsOf = (cs: readonly SlashCommand[]): CodeCaps['commands'] => cs.map((c) => ({ name: c.name, ...(c.description ? { description: c.description } : {}), ...(c.argumentHint ? { hint: c.argumentHint } : {}) }))
 export const agentsOf = (as: readonly AgentInfo[]): CodeCaps['agents'] => as.map((a) => ({ name: a.name, ...(a.description ? { description: a.description } : {}), ...((a as { model?: string }).model ? { model: (a as { model?: string }).model } : {}) }))
 export const mcpOf = (v: readonly (McpServerStatus | Loose)[]): CodeCaps['mcp'] => v.map((y) => {
@@ -46,7 +47,7 @@ export async function discoverLive(ctx: Ctx, s: Rec, q: Partial<Query>): Promise
   if (typeof q.supportedModels !== 'function' || typeof q.supportedCommands !== 'function') return
   try {
     const [models, commands, agents, mcp] = await Promise.all([q.supportedModels(), q.supportedCommands(), q.supportedAgents?.().catch(() => undefined), q.mcpServerStatus?.().catch(() => undefined)])
-    s.caps = mergeCaps(s.caps, { models: modelsOf(models), commands: commandsOf(commands), ...(agents ? { agents: agentsOf(agents) } : {}), ...(mcp ? { mcp: mcpOf(mcp) } : {}) }, 'session')
+    s.caps = mergeCaps(s.caps, { models: defaultRow(ctx, s, modelsOf(models)), commands: commandsOf(commands), ...(agents ? { agents: agentsOf(agents) } : {}), ...(mcp ? { mcp: mcpOf(mcp) } : {}) }, 'session')
     save(ctx, s)
   } catch { /* the session closed first */ }
 }
@@ -96,7 +97,7 @@ export async function capsFor(ctx: Ctx, id: string): Promise<CodeCaps> {
   if (live && !live.pty) { await discoverLive(ctx, s, live.query); if (s.caps?.models?.length) return s.caps }
   if (s.remote) return s.caps ?? { from: 'session', at: clock.now() }
   const p = await probe(ctx, { cwd: s.cwd, owner: originOf(s) === 'user' && !s.tainted, env: profileEnv(ctx, s) })
-  return { ...p, ...(s.caps?.tools?.length ? { tools: s.caps.tools } : {}), ...(s.caps?.skills?.length ? { skills: s.caps.skills } : {}), ...(s.caps?.plugins?.length ? { plugins: s.caps.plugins } : {}) }
+  return { ...p, ...(p.models ? { models: defaultRow(ctx, s, p.models) } : {}), ...(s.caps?.tools?.length ? { tools: s.caps.tools } : {}), ...(s.caps?.skills?.length ? { skills: s.caps.skills } : {}), ...(s.caps?.plugins?.length ? { plugins: s.caps.plugins } : {}) }
 }
 
 /** The start box's lists (no session yet): the owner's own setup in that folder, else the home folder. */
