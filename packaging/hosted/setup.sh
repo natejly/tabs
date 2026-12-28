@@ -695,14 +695,14 @@ step_pair() {
       say '  The coding account is paired.'
     elif ! has_command pair || [ ! -f "$join" ]; then
       later 'this release cannot pair the coding account, so coding sessions do not run yet'
-    elif out=$(tabs-server pair --runner --bind --yes --label 'Coding account' 2>&1); then
+    elif out=$(tabs-server pair --runner --bind --yes --label 'Coding account' 2>"$TMP/pair"); then
       code=$(sed -n 's/^ *Code: *\([0-9][0-9]*\) *$/\1/p' <<<"$out")
       # It ends with 3 when it saved the server and started nothing, which is what is wanted: systemd starts it.
       tabs-server work "$release/node/bin/node" "$join" join http://127.0.0.1:4000 "$code" --no-start </dev/null >"$TMP/join" 2>&1 || true
       tabs-server as tabs-work test -s /home/tabs-work/.boathouse/daemon-servers.json || { cat "$TMP/join" >&2; die 'the coding account could not pair.'; }
       say '  The coding account is paired.'
     else
-      later "the coding account is not paired: $(head -n 1 <<<"$out")"
+      later "the coding account is not paired: $(head -n 1 "$TMP/pair")" # what it prints before it asks the server is on stdout
     fi
     # Sessions run on while it restarts.
     if outdated tabs-worker.service "$UNITS/tabs-worker.service"; then systemctl restart tabs-worker.service; fi

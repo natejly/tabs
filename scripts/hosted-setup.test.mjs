@@ -358,6 +358,17 @@ test('the coding service restarts when it changed, and only then', { skip: linux
   assert.deepEqual(pair(-60), ['systemctl enable --quiet --now tabs-worker.service'])
 })
 
+test('setup says why the coding account was not paired, not what the command shows before it asks', { skip: linux }, () => {
+  const d = folder('unpaired')
+  mkdirSync(join(d, 'opt/current/daemon'), { recursive: true }); writeFileSync(join(d, 'opt/current/daemon/cli.mjs'), '')
+  const r = pretend('unpaired', `${second(d)}agree() { false; }; start_units() { :; }; step_pair`, { 'tabs-server': `case $1 in
+  as) exit 1 ;;
+  pair) printf '\\n  Server:   127.0.0.1:4000\\n'; echo 'Tailscale is not installed on this box.' >&2; exit 1 ;;
+esac` })
+  assert.equal(r.status, 0, r.out)
+  assert.match(r.out, /^  Not done: the coding account is not paired: Tailscale is not installed on this box\.$/m)
+})
+
 test('a second run offers the devices and the time zone that are in force, not the ones from the first run', { skip: linux }, () => {
   const d = folder('second-offer')
   mkdirSync(join(d, 'etc/firewall'), { recursive: true })

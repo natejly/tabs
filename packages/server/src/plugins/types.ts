@@ -110,6 +110,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /** Resolve a non-owner bearer token (a paired device). Return undefined when it is not yours. `touch: false` is a stream's periodic re-check: answer the same, but slide no expiry and record no last-seen. */
   /** Paths a limited paired device (a code's `scope`) may reach: scope name -> path prefixes (an exact path or a prefix ending in `/`). A scoped token is refused everywhere else, owner grant or not. */
   principalScopes?: Record<string, readonly string[]>
+  /**
+   * Closed scopes: scope name -> every route a paired device with that scope may call, as 'METHOD /path' with no patterns. Everything else is refused, also a route added later, a longer path, and what every other scope may reach.
+   * The first plugin that declares a scope here owns it: what others say about it, here or in `principalScopes`, is ignored.
+   */
+  closedScopes?: Record<string, readonly string[]>
   principal?(ctx: Ctx, token: string, opts?: { touch?: boolean }): Principal | undefined
   /**
    * Websocket upgrades this plugin serves, matched against the request path (no query). Boot-time only, like `routes`.
@@ -225,6 +230,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   client?: { desktop?: string; ios?: 'generic' | 'bespoke' }
   /** A Bot finished a turn in its own chat (not a quiet run). `text` is its final reply ('' when it said nothing). Errors are logged, not fatal. */
   turnDone?(ctx: Ctx, e: TurnDone): void
+  /** A turn ended on an error card (a thrown failure, a halt, a refusal or a cut-off), never a Stop and never a quiet run (those fail their task or routine). Asked of every registered plugin. Sync; errors are logged, not fatal. `turnDone` may still follow for the same `messageId`. */
+  turnFailed?(ctx: Ctx, e: TurnFailed): void
   /**
    * Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts.
    * Stored data only. Work that calls a model or settles something outside goes in `ctx.boot.afterHold(...)`: a server on hold, or a check of a copy, has migrated but starts nothing.
@@ -270,7 +277,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * A background task (subagent, shell job, build) started, ended or stalled, in the Bot's current chat. Sync; errors are logged.
    * On `finished`/`failed`/`stalled` a returned line rides on the message that wakes the Bot, so a plugin can tell the model what it changed because of it (how things stand when it reads that: `wakeNotes`).
    */
-  taskEvent?(ctx: Ctx, e: { event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; task: Task }): string | void
+  taskEvent?(ctx: Ctx, e: TaskEvent): string | void
   onInterrupt?(ctx: Ctx, t: { agentId: string; sessionId: string; /** The Bot-to-Bot messages dropped from the stopped run's queue (their senders are still waiting). */ dropped?: BotFrom[] }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
   /**
@@ -375,11 +382,15 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
 
 export interface TurnDone {
   agentId: string
+  /** The model session the turn ran in: a chat of the Bot, a thread a plugin drives, or the parallel request's own (its messages are in the chat, its session is not). */
+  sessionId: string
   source: Initiator
   text: string
   /** The message that started the turn. */
   messageId: string
   messageText: string
+  /** Every message the turn read, when there were more than that one: those waiting with it, and those the owner typed into it while it ran. */
+  read?: string[]
   mentions?: MentionChip[]
   from?: BotFrom
   /** Untrusted sources the turn had read: whatever it hands on (a reply, an invite) starts tainted. */
@@ -391,6 +402,36 @@ export interface TurnDone {
   outcomeReasons?: string[]
   /** Names of the tool calls that finished OK this turn, in order; absent for plain chat. */
   tools?: string[]
+}
+export interface TaskEvent {
+  event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'
+  task: Task
+  /** No wake message follows. Whoever started the task already has this result (a worker the Bot waited for), or the task's own plugin reports it. */
+  told?: true
+  /** `failed` only: just this turn of the task failed and the task goes on (`task.status` is still 'running', its result is this turn's). Each turn is reported once. */
+  turn?: string
+  /** The end of the task's log, when the task ended with no result of its own (`task.result` is then the wake message's text). */
+  printed?: string
+}
+export interface TurnFailed {
+  /** The chat the error card was posted in. */
+  agentId: string
+  sessionId: string
+  /** It is the Bot's own open chat (not a thread a plugin drives, not a side turn): the only kind `ctx.loop.retryUnanswered` runs again. */
+  own: boolean
+  /** The Bot whose turn it was, when that is not the chat's own Bot (one that was invited into it). */
+  author?: string
+  /** Whose message it was. An owner message that was run again with nobody there is still 'user', though that run was a task turn. */
+  source: Initiator
+  /** The card's words (already safe to show) and its code ('overloaded', 'network', 'timeout', 'rate_limited', 'auth', 'config', 'halted', 'refusal', ...). */
+  message: string
+  code?: string
+  /** The message that started the turn; absent on a resumed turn. */
+  messageId?: string
+  /** A plugin wrote the message on the owner's behalf: it never gets the rights of words the owner typed, also when it is run again (`retryUnanswered`). */
+  scripted?: true
+  /** Messages in the model history when it failed: `retryUnanswered` runs only while this is unchanged. */
+  history: number
 }
 export interface ThreadDriver {
   /** Does this id name a thread this plugin runs? */

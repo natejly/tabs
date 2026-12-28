@@ -498,11 +498,15 @@ test('steer: while the turn only watches (ToolDef.watches) the Bot reads as watc
 })
 
 test('steer: a call that is not a wait keeps the Bot working (no watching line)', async () => {
+  // The two calls run side by side for as long as it takes to look ten times: with two timers of the same length, a slow machine ended the busy one first.
+  const seen: (string | undefined)[] = []
+  let watching = false, look: () => string | undefined = () => undefined, busyOver = () => {}
+  const over = new Promise<void>((res) => { busyOver = res })
   const plugin = {
     id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: ['acme_busy', 'acme_watch'], outbound: [], defaultEnabled: false,
     tools: [
-      { name: 'acme_busy', description: 'busy', required: [], properties: {}, readOnly: true, summary: () => 'b', run: () => new Promise<string>((res) => setTimeout(() => res('done'), 300)) },
-      { name: 'acme_watch', description: 'watches', required: [], properties: {}, readOnly: true, summary: () => 'w', watches: () => 'Watching', run: () => new Promise<string>((res) => setTimeout(() => res('settled'), 300)) },
+      { name: 'acme_busy', description: 'busy', required: [], properties: {}, readOnly: true, summary: () => 'b', run: async () => { for (let i = 0; i < 500 && seen.length < 10; i++) { await new Promise((r) => setTimeout(r, 20)); if (watching) seen.push(look()) } busyOver(); return 'done' } },
+      { name: 'acme_watch', description: 'watches', required: [], properties: {}, readOnly: true, summary: () => 'w', watches: () => 'Watching', run: async () => { watching = true; await over; return 'settled' } },
     ],
   }
   const claude = new FakeClaude([[toolUse('t1', 'acme_busy', {}), toolUse('t2', 'acme_watch', {})], [text('ok')]])
@@ -510,12 +514,10 @@ test('steer: a call that is not a wait keeps the Bot working (no watching line)'
   try {
     const main = ctx.agents.ensureMain()
     ctx.agents.update(main.id, { plugins: ['core', 'acme'] })
-    const seen: (string | undefined)[] = []
-    const t = setInterval(() => seen.push(ctx.agents.get(main.id)!.watching), 20)
+    look = () => ctx.agents.get(main.id)!.watching
     await send(ctx, main.id, 'a', 'go')
     await ctx.loop.idle(main.id)
-    clearInterval(t)
-    assert.ok(!seen.includes('Watching')) // a busy call alongside: still working
+    assert.deepEqual(seen, Array(10).fill(undefined)) // a busy call alongside: still working
   } finally {
     cleanup()
   }
@@ -957,5 +959,26 @@ test('A03 loop-turns-05: an owner message that preempts a Bot-to-Bot turn runs t
     hold.release()
     await ctx.loop.idle(main.id)
     assert.ok(done.some((d) => d.source === 'agent' && d.messageId === 'm1'), `colleague turn completed after the owner's: ${JSON.stringify(done)}`)
+  } finally { cleanup() }
+})
+
+test('turnDone names every message the turn read: the one that started it and what the owner typed into it', async () => {
+  const claude = new FakeClaude([[text('long')], [text('both')], [text('next')]])
+  const hold = holdFirstCall(claude)
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const read: (string[] | undefined)[] = []
+    const core = ctx.plugins.list()[0]!
+    const was = core.turnDone
+    core.turnDone = (c, e) => { read.push(e.read); was?.(c, e) }
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'long job' })
+    await waitFor(() => hold.started())
+    assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm2', text: 'and this' })).mode, 'steered')
+    hold.release()
+    await ctx.loop.idle(main.id)
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm3', text: 'alone' })
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(read, [['m1', 'm2'], undefined])
   } finally { cleanup() }
 })
