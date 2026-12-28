@@ -164,6 +164,14 @@ test('tab groups: the same with pinned tabs and tabs a Bot is driving: the group
       return g || tabs.length ? [{ id, tabs, first, left: i * 100, right: i * 100 + 90, pinned: pins.has(first), split: !!lead && tabs.includes(lead), bare: isBare(first, tabs, (x) => pins.has(x)) }] : []
     })
   }
+  // Work's first tab b is drawn in a split with a: with b loose it may still go in front of that split, with b pinned and only loose tabs left it may not.
+  assert.equal(isBare('b', ['c'], () => false), false)
+  assert.equal(isBare('b', ['c'], (x) => x === 'b'), true)
+  assert.equal(isBare('b', ['c'], () => true), false)
+  assert.equal(isBare('b', [], () => false), true)
+  // Two of a Bot's tabs, one of them still in a group that is dragged past the other: they keep their order.
+  assert.deepEqual(moveGroup(['a', 'c', 'b', 'd'], { tabs: ['a', 'd'] }, null, null, [grp('G', ['a', 'd'])], new Set(['b', 'd'])), ['c', 'a', 'b', 'd'])
+  assert.deepEqual(moveGroup(['c', 'a', 'd', 'b'], { tabs: ['a', 'b'] }, 'c', null, [grp('G', ['a', 'b'])], new Set(['b', 'd'])), ['a', 'c', 'd', 'b'])
   const all = ['a', 'b', 'c', 'd'], splits = [null, ...all.flatMap((x) => all.filter((y) => y !== x).map((y) => [x, y]))], wrong: string[] = []
   let moves = 0
   for (let n = 0; n < 3 ** all.length; n++) {
