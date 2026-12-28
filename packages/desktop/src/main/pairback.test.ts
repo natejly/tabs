@@ -34,6 +34,12 @@ test('pair back: offers a code for this server and says both once that computer 
   assert.ok(r.calls.every((c) => c.auth === (c.url.startsWith(THERE) ? 'Bearer their-token' : 'Bearer my-token'))) // neither server ever sees the other's token
 })
 
+test('pair back: a long computer name is cut to what a server takes', async () => {
+  const r = rig({ joinsAfter: 1000 })
+  await pairBack({ ...r.d, name: 'x'.repeat(80) }, B)
+  assert.equal((r.calls.find((c) => c.m === 'POST' && c.url.startsWith(THERE))!.body as { name: string }).name, 'x'.repeat(60))
+})
+
 test('pair back: every way it stays one way, and no code is made when it cannot work', async () => {
   const back = async (o: Parameters<typeof rig>[0], b: Parameters<typeof pairBack>[1] = B) => { const r = rig(o); return [(await pairBack(r.d, b)).back, r.calls.some((c) => c.url.endsWith('/pair/start'))] }
   assert.deepEqual(await back({ paired: true }), ['both', false])

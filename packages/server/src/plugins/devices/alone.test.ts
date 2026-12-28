@@ -608,6 +608,33 @@ test('a computer that was taken out of Tailscale and added again: Revoke ends it
   } finally { r.cleanup() }
 })
 
+test('a coding link at the old address of an ended computer stays while its own computer has a sign-in of any kind, also one that ran out', async () => {
+  for (const how of ['limited', 'runner', 'ran out', 'none']) {
+    const r = rig()
+    try {
+      await r.enter('m1')
+      r.who.caller = { ...STUDIO, names: ['nC', '100.64.0.9', 'studio.t1.ts.net'] }
+      if (how !== 'none') await r.withCode(how === 'limited' ? {} : how === 'runner' ? { scope: 'runner' } : { grant: 'owner' }, 'm-studio')
+      const link = await r.linked()
+      if (how === 'ran out') rows(r.ctx).put({ ...rows(r.ctx).get('m-studio')!, expiresAt: Date.now() - 1 })
+      await r.revoke('m1')
+      assert.equal(await r.drives(link), how !== 'none', how)
+    } finally { r.cleanup() }
+  }
+})
+
+test('turned off before a renewed sign-in was ever used: the links that came back with it end again', async () => {
+  const r = rig()
+  try {
+    await r.enter('m1')
+    const link = await r.linked()
+    for (const d of rows(r.ctx).list()) rows(r.ctx).put({ ...d, expiresAt: Date.now() - 1 })
+    assert.equal((await r.alone('m1')).status, 200)
+    await r.put({ on: false })
+    assert.deepEqual([r.live(), await r.drives(link)], [[], false])
+  } finally { r.cleanup() }
+})
+
 test('a link that ran out while its computer was away works again with it; not one ended on its own, nor that of a computer before it with the same name', async () => {
   const r = rig(), full = { grant: 'owner' }, away = () => { for (const d of rows(r.ctx).list()) rows(r.ctx).put({ ...d, expiresAt: Date.now() - 1 }) }
   try {

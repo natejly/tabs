@@ -126,8 +126,8 @@ export class AutoPair {
   /** What a paired one whose server may run nothing here can still do. */
   private oneWay(here: string[] | undefined, ended: boolean, whole: boolean): { said: string; inside?: string } {
     if (whole && !ended) return { said: t('Each can use the other\'s server, but it may not run commands directly here, as you chose.') }
-    if (here) return { inside: here[0]!, said: ended ? t('This computer can use it. Its access here was ended and it can run no commands here, but it still has a sign-in for part of this computer, such as coding sessions.')
-      : t('This computer can use it. It may not run commands directly here, as you chose, but it has a sign-in for part of this computer, such as coding sessions.') }
+    if (here && ended) return { inside: here[0]!, said: t('This computer can use it. Its access here was ended and it can run no commands here, but it still has a sign-in for part of this computer, such as coding sessions.') }
+    if (here) return { said: t('This computer can use it. It may not run commands directly here, as you chose, but it has a sign-in for part of this computer, such as coding sessions.') }
     return { said: ended ? t('This computer can use it. Its access here was ended, so it can neither use this computer nor run anything here.') : t('This computer can use it. It may not run anything here, as you chose.') }
   }
   private asking(c: TailnetComputer): TailnetComputer {

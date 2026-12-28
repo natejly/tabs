@@ -22,8 +22,8 @@ after(async () => {
   for (const r of roots) { await createSupervisorHost(r, createSpawnRegistry(r, { bootId: 'end' })).sweep(() => false); rmSync(r, { recursive: true, force: true }) } // a supervisor left behind would wait two days for a daemon
 })
 
-/** `uses`: the data root this server proves it uses, with its command token; `token`: the device token it gave out, `strict`: the only one it takes, `proves: false`: a server from before /device-proof; `port`: listen there; `machine`: the computer it says it is on. */
-async function server(o: { uses?: string; cli?: string; token?: string; strict?: boolean; proves?: boolean; port?: number; machine?: string } = {}) {
+/** `uses`: the data root this server proves it uses, with its command token; `token`: the device token it gave out, `strict`: the only one it takes, `proves: false`: a server from before /device-proof; `port`: listen there; `host`: at another address than localhost, which on a Mac is not 127.0.0.1 as well (`::` is both); `machine`: the computer it says it is on. */
+async function server(o: { uses?: string; cli?: string; token?: string; strict?: boolean; proves?: boolean; port?: number; host?: string; machine?: string } = {}) {
   const got: string[] = [], hellos: { auth: string; liveSpawns: string[]; app?: true }[] = [], frames: { type: string; requestId: string; event?: string; pid?: number }[] = [], watchers: ServerResponse[] = []
   /** `queue`: frames for whoever presents `auth`; `takes`: the credential accepted on /uc (unset: any); `revoked`: this computer was removed there; `access`: whose access was ended here, for the owner (plugins/devices/alone.ts). */
   const st: { queue: { auth: string; frame: { requestId: string } }[]; takes?: string; revoked?: boolean; access?: { ended?: { names: string[]; at: number }[]; revoked: string[][]; revokedAt: number[]; inside: string[][] }; /** Its answer from now on. */ machine?: string } = { queue: [] }
@@ -51,7 +51,7 @@ async function server(o: { uses?: string; cli?: string; token?: string; strict?:
     if (u.pathname.startsWith('/uc/')) return json({ requests: [] })
     json({}, 404)
   })
-  await new Promise<void>((r) => s.listen(o.port ?? 0, 'localhost', r))
+  await new Promise<void>((r) => s.listen({ port: o.port ?? 0, host: o.host ?? 'localhost' }, r))
   const close = () => { s.closeAllConnections(); s.close() }
   cleanup.push(close)
   const port = (s.address() as AddressInfo).port
@@ -175,7 +175,7 @@ test('a server the owner refused or removed is left at once, also while an older
 
 test('two pairings with one server (joined in the terminal, then again in the app): the service uses the one that works', async () => {
   for (const proves of [true, false]) { // a server from before /device-proof cannot say which one it knows
-    const one = await server({ token: 'NEW', strict: true, proves }), nobody = await server()
+    const one = await server({ token: 'NEW', strict: true, proves, host: '::' }), nobody = await server()
     const root = dataRoot([{ url: `${one.url.replace('localhost', '127.0.0.1')}`, deviceToken: 'OLD', also: [one.url] }, { url: one.url, deviceToken: 'NEW', source: 'desktop' }])
     const { p } = daemon(root, nobody.port)
     await until(() => one.saw('/uc/hello'), 15_000)

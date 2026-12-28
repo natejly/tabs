@@ -27,7 +27,7 @@ export async function pairBack(d: PairBackDeps, b: Pick<Backend, 'url' | 'token'
     if (await here()) return say('both')
     if ((await servingStatus(d)).state !== 'on') return say('off')
     const c = await mintComputerCode(d, namesOf({ url: b.url, ...(b.routes ? { routes: b.routes } : {}), ...(machineId ? { machineId } : {}) }))
-    const r = await there('POST', { url: c.address, code: c.code, name: d.name, machineId: d.machineId })
+    const r = await there('POST', { url: c.address, code: c.code, name: d.name.slice(0, 60), machineId: d.machineId }) // the most a server takes
     if (!r.ok) return say('failed')
     if (((await smallJson(r)) as { ask?: unknown } | null)?.ask === true) return say('asked') // someone has to answer there: do not hold this app up
     for (let t = 0; t < WAIT_MS; t += STEP_MS) {

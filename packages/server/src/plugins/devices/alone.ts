@@ -50,8 +50,10 @@ export const isLink = (d: Pick<DeviceRow, 'scope'>): boolean => d.scope === 'cod
 /** The Tabs app or server of a computer: a browser or a chat app on it is not the computer. */
 export const isComputer = (d: Pick<DeviceRow, 'platform'>): boolean => ['darwin', 'win32', 'linux'].includes(d.platform)
 const full = (d: DeviceRow): boolean => d.grant === 'owner' && !d.scope
-/** The ones that say no to their computer. Not a link that was ended on its own while that computer has a sign-in, also one that ran out: it may renew that by itself, and the link stays ended. */
-const noes = (ctx: Ctx): DeviceRow[] => { const its = computers(ctx).filter((d) => !d.revokedAt && !isLink(d) && isComputer(d)); return out(ctx).filter((d) => !isLink(d) || !its.some((x) => meet(namesOf(x), namesOf(d)))) }
+/** Is there a sign-in of the computer that this link is of, whatever it may do, also one that ran out? */
+const hasOwn = (ctx: Ctx, link: DeviceRow): boolean => computers(ctx).some((d) => !d.revokedAt && !isLink(d) && isComputer(d) && meet(namesOf(d), namesOf(link)))
+/** The ones that say no to their computer. Not a link that was ended on its own while that computer has a sign-in: it may renew that by itself, and the link stays ended. */
+const noes = (ctx: Ctx): DeviceRow[] => out(ctx).filter((d) => !isLink(d) || !hasOwn(ctx, d))
 const revoked = (ctx: Ctx): string[][] => noes(ctx).map(namesOf)
 /** A computer whose access the owner here ended, so that its own server runs nothing here either. A link that was ended is no word about the computer. */
 export const isOver = (d: DeviceRow): boolean => !!d.revokedAt && !d.left && !d.notHere && !isLink(d) && isComputer(d)
@@ -95,8 +97,8 @@ export function shutOut(ctx: Ctx, names: readonly string[]): boolean {
 }
 /** What the computer with this sign-in also got without a code: it can ask under any machine id, and nobody said yes to those. */
 export const alsoAlone = (ctx: Ctx, d: DeviceRow): string[] => (d.alone || (full(d) && isComputer(d)) ? rows(ctx).list().filter((x) => x.id !== d.id && x.alone && !x.revokedAt && meet(x.names ?? [], d.names ?? [])).map((x) => x.id) : [])
-/** The links for coding sessions of the computer with these names, unless it is in with full control: its app gets one with nobody asked, so they are no yes of the owner and end with its access. A server linked by hand (`mesh`) stays. A computer that was taken out of Tailscale and added again has other names, and its earlier sign-in only the new address: a link at that address goes too, unless its own computer is in. */
-export const linksOf = (ctx: Ctx, names: readonly string[]): string[] => (isIn(ctx, names) ? [] : computers(ctx).filter((d) => !d.revokedAt && d.scope === 'code' && (meet(d.names ?? [], names) || (sameAddress(d.names ?? [], names) && !isIn(ctx, d.names ?? [])))).map((d) => d.id))
+/** The links for coding sessions of the computer with these names, unless it is in with full control: its app gets one with nobody asked, so they are no yes of the owner and end with its access. A server linked by hand (`mesh`) stays. A computer that was taken out of Tailscale and added again has other names, and its earlier sign-in only the new address: a link at that address goes too, unless its own computer has a sign-in. */
+export const linksOf = (ctx: Ctx, names: readonly string[]): string[] => (isIn(ctx, names) ? [] : computers(ctx).filter((d) => !d.revokedAt && d.scope === 'code' && (meet(d.names ?? [], names) || (sameAddress(d.names ?? [], names) && !hasOwn(ctx, d)))).map((d) => d.id))
 const sameAddress = (a: readonly string[], b: readonly string[]): boolean => a.some((n) => isAddress(n) && b.includes(n))
 /** The computer `id` is in with full control again: the links that ended with its access, or ran out while it was away, work again, as the server there still has them and asks for no new one. Under another id an address alone does not say that they are its. */
 export function linksBack(ctx: Ctx, id: string, names: readonly string[]): void {
@@ -159,7 +161,7 @@ export function aloneRoutes(app: Hono, ctx: Ctx, end: (id: string) => void): voi
     if (b.told) autoPairTold(ctx)
     if (b.on !== undefined) { store(ctx).put({ id: 'tailnet-pair', on: b.on }); ctx.audit.log('tailnet_pair_set', undefined, { on: b.on }) }
     // One that was let in and never came was not named to the owner, who just said no more of these. It did nothing wrong, so it may ask again once this is on.
-    if (b.on === false) for (const d of rows(ctx).list()) if (d.alone && d.unused && !d.revokedAt) { cut(ctx, d.id, { left: true }); ctx.audit.log('device_revoked', undefined, { deviceId: d.id, by: 'owner', unused: true }) }
+    if (b.on === false) for (const d of rows(ctx).list()) if (d.alone && d.unused && !d.revokedAt) { cut(ctx, d.id, { left: true }); for (const id of linksOf(ctx, d.names ?? [])) cut(ctx, id, { left: true, along: d.id }); ctx.audit.log('device_revoked', undefined, { deviceId: d.id, by: 'owner', unused: true }) }
     return c.json(view())
   })
 }
