@@ -1,11 +1,23 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { execFile } from 'node:child_process'
+import { createHmac } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { dataRootId } from '../packages/protocol/src/dataroot.js'
 import { parseJoin } from '../packages/protocol/src/joinlink.js'
 import { ask, Fail, grantText, mint, parseArgs, preflight, tailscaleIp, type Deps, type Opts } from './pair.js'
 
 const ENV = { TABS_DATA_ROOT: '/data/x' }
 const TOKEN = 't'.repeat(64)
+const CLI = 'c'.repeat(64)
+/** A data folder with the command token its server would have written there. */
+const folder = () => { const d = mkdtempSync(join(tmpdir(), 'pair-')); writeFileSync(join(d, 'cli.json'), JSON.stringify({ token: CLI })); after(() => rmSync(d, { recursive: true, force: true })); return d }
+const ROOT = folder(), OTHER = folder()
 
 test('parseArgs: defaults are limited, no secrets, port 4000; flags and values parse; junk is refused', () => {
   assert.deepEqual(parseArgs([], ENV), { owner: false, secrets: false, bind: false, codeOnly: false, yes: false, port: 4000, dataRoot: '/data/x' })
@@ -31,7 +43,7 @@ test('tailscaleIp: missing, not up and garbage output each exit with what to do;
 })
 
 /** A fake server: records calls, answers like the real routes. */
-function fake(o: { bound?: string; restart?: boolean; status?: number; health?: 'ours' | 'other' | 'noid' | 'down'; root?: string } = {}) {
+function fake(o: { bound?: string; restart?: boolean; status?: number; health?: 'ours' | 'other' | 'noid' | 'down'; root?: string; /** How it answers the challenge: as the real server, not at all (an id is easy to copy), or with an answer the real server gave on its own port. */ proof?: 'none' | 'junk' | 'relayed' } = {}) {
   const health: { url: string; auth?: string }[] = []
   const calls: { method: string; path: string; auth?: string; body?: any; url: string }[] = []
   let bound = o.bound
@@ -40,7 +52,9 @@ function fake(o: { bound?: string; restart?: boolean; status?: number; health?: 
     if (u.pathname === '/health') {
       health.push({ url, auth: (init.headers as Record<string, string> | undefined)?.authorization })
       if (o.health === 'down') throw new Error('ECONNREFUSED')
-      return new Response(JSON.stringify({ ok: true, ...(o.health === 'noid' ? {} : { dataRootId: o.health === 'other' ? dataRootId('/somewhere/else') : dataRootId(o.root ?? '/data/x') }) }))
+      const nonce = u.searchParams.get('proof')
+      const proof = !nonce || o.proof === 'none' ? undefined : o.proof === 'junk' ? 'f'.repeat(64) : createHmac('sha256', CLI).update(`tabs-health:${o.proof === 'relayed' ? '4001' : u.port}:${nonce}`).digest('hex')
+      return new Response(JSON.stringify({ ok: true, ...(proof ? { proof } : {}), ...(o.health === 'noid' ? {} : { dataRootId: o.health === 'other' ? dataRootId('/somewhere/else') : dataRootId(o.root ?? ROOT) }) }))
     }
     const body = init.body ? JSON.parse(init.body as string) : undefined
     calls.push({ method: init.method!, path: u.pathname, auth: (init.headers as Record<string, string>).authorization, body, url })
@@ -53,7 +67,7 @@ function fake(o: { bound?: string; restart?: boolean; status?: number; health?: 
   const deps = (ts: () => string, answer = true): Deps => ({ fetch: f, tailscaleIp: ts, readToken: () => TOKEN, now: () => 1_000_000, confirm: async (lines) => (asked.push(lines), answer) })
   return { calls, deps, asked, health }
 }
-const opts = (x: Partial<Opts> = {}): Opts => ({ owner: false, secrets: false, bind: false, codeOnly: false, yes: false, port: 4000, dataRoot: '/data/x', ...x })
+const opts = (x: Partial<Opts> = {}): Opts => ({ owner: false, secrets: false, bind: false, codeOnly: false, yes: false, port: 4000, dataRoot: ROOT, ...x })
 
 test('mint: sets the bind when none is set, mints with the chosen grant, prints address, code, grant and expiry', async () => {
   const s = fake()
@@ -100,12 +114,12 @@ test('mint: a saved but not yet live bind, a refused token and an unreachable se
 })
 
 test('guard: the port, data folder, grant and listener are shown and confirmed before anything is sent; declining sends nothing', async () => {
-  const s = fake({ root: '/data/other' })
-  await assert.rejects(mint(opts({ owner: true, port: 4321, dataRoot: '/data/other' }), s.deps(() => '100.64.1.2', false)), /Cancelled\. Nothing was sent/)
+  const s = fake({ root: OTHER })
+  await assert.rejects(mint(opts({ owner: true, port: 4321, dataRoot: OTHER }), s.deps(() => '100.64.1.2', false)), /Cancelled\. Nothing was sent/)
   assert.deepEqual(s.calls, [])
   const shown = s.asked[0]!.join('\n')
   assert.match(shown, /127\.0\.0\.1:4321/)
-  assert.match(shown, /\/data\/other/)
+  assert.ok(shown.includes(OTHER))
   assert.match(shown, /Full control of this server/)
   assert.match(shown, /no change/)
   assert.match(preflight(opts({ bind: true })).join('\n'), /will set this server's Tailscale listener/)
@@ -138,13 +152,14 @@ test('guard: the server on the port must own the data root the token came from; 
     assert.deepEqual(s.calls, [], `${health}: nothing was sent`)
     assert.deepEqual(s.asked, [], `${health}: and nobody was asked to confirm a wrong server`)
     for (const h of s.health) assert.equal(h.auth, undefined, 'the health probe carries no token')
-    if (health === 'other') assert.ok(e.message.includes(dataRootId('/somewhere/else')) && e.message.includes(dataRootId('/data/x')) && e.message.includes('/data/x'), e.message) // names both
+    if (health === 'other') assert.ok(e.message.includes(dataRootId('/somewhere/else')) && e.message.includes(dataRootId(ROOT)) && e.message.includes(ROOT), e.message) // names both
     assert.ok(!e.message.includes(TOKEN))
   }
-  // the matching server proceeds, and the probe went to loopback on the chosen port
+  // the matching server proceeds, and both probes went to loopback on the chosen port
   const ok = fake({ bound: '100.100.0.7' })
   await mint(opts({ port: 4100 }), ok.deps(() => ''))
-  assert.deepEqual(ok.health.map((h) => h.url), ['http://127.0.0.1:4100/health'])
+  assert.deepEqual(ok.health.map((h) => h.url.replace(/=[0-9a-f]{32}$/, '=<nonce>')), ['http://127.0.0.1:4100/health', 'http://127.0.0.1:4100/health?proof=<nonce>'])
+  for (const h of ok.health) assert.equal(h.auth, undefined)
   assert.equal(ok.calls.length, 2)
 })
 
@@ -159,4 +174,82 @@ test('--link: parses as an owner code and mints with scope mesh; it cannot be mi
   assert.deepEqual(s.calls[1]!.body, { url: 'http://100.100.0.7:4000', grant: 'owner', secrets: false, scope: 'mesh' })
   assert.match(out, /pnpm mesh-link/)
   assert.ok(!out.includes(TOKEN))
+})
+
+test('guard: a program that copies the data folder id, or passes on what the real server answered, gets no token and shows no code', async () => {
+  for (const proof of ['none', 'junk', 'relayed'] as const) {
+    for (const runner of [true, undefined]) {
+      const s = fake({ bound: '100.100.0.7', proof })
+      const e = await mint(opts({ runner }), s.deps(() => '')).catch((x) => x)
+      assert.ok(e instanceof Fail && /did not prove/.test(e.message) && e.message.includes(ROOT), proof)
+      assert.deepEqual(s.calls, [], `${proof}: nothing was sent`)
+      assert.deepEqual(s.asked, [], `${proof}: and nobody was asked to confirm it`)
+      for (const h of s.health) assert.equal(h.auth, undefined)
+      assert.ok(!e.message.includes(TOKEN) && !e.message.includes(CLI))
+    }
+  }
+  // A token in the environment is for the `tabs` command: here it must not stand in for the proof.
+  const had = process.env.TABS_TOKEN
+  process.env.TABS_TOKEN = 'x'.repeat(64)
+  try { await assert.rejects(mint(opts(), fake({ bound: '100.100.0.7', proof: 'none' }).deps(() => '')), /did not prove/) } finally { if (had === undefined) delete process.env.TABS_TOKEN; else process.env.TABS_TOKEN = had }
+  // No command token in the folder: nothing can be checked, so nothing is sent.
+  const bare = mkdtempSync(join(tmpdir(), 'pair-'))
+  try {
+    const s = fake({ bound: '100.100.0.7', root: bare })
+    await assert.rejects(mint(opts({ dataRoot: bare }), s.deps(() => '')), /did not prove/)
+    assert.deepEqual(s.calls, [])
+  } finally { rmSync(bare, { recursive: true, force: true }) }
+})
+
+test('--runner: mints a limited code with scope runner, and cannot be mixed with anything that widens it', async () => {
+  assert.equal((parseArgs(['--runner'], ENV) as Opts).runner, true)
+  for (const more of ['--owner', '--link', '--code-only', '--phone', '--secrets']) for (const args of [['--runner', more], [more, '--runner']]) assert.match((parseArgs(args, ENV) as { error: string }).error ?? '', /--runner cannot be combined/, args.join(' '))
+  assert.match(grantText({ owner: false, secrets: false, runner: true }), /^Runs coding sessions for this server, and nothing else/)
+  assert.match(preflight(opts({ runner: true })).join('\n'), /Runs coding sessions for this server, and nothing else/)
+  assert.doesNotMatch(preflight(opts({ runner: true })).join('\n'), /must already be set/) // this computer needs no Tailscale address
+  const s = fake({ bound: '100.100.0.7' })
+  const out = (await mint(opts({ runner: true }), s.deps(() => ''))).join('\n')
+  assert.deepEqual(s.calls[1]!.body, { url: 'http://100.100.0.7:4000', grant: 'device', secrets: false, scope: 'runner' })
+  assert.match(out, /Runs coding sessions for this server, and nothing else/)
+  assert.match(out, /join http:\/\/127\.0\.0\.1:4000 123456/)
+  assert.match(out, /join http:\/\/100\.100\.0\.7:4000 123456/)
+  assert.doesNotMatch(out, /boathouse:\/\/join/) // the app would read that link as "add my computer"
+  assert.ok(!out.includes(TOKEN))
+})
+
+test('--runner: needs no Tailscale address for an account on this computer, and changes no listener without --bind', async () => {
+  const s = fake()
+  const out = (await mint(opts({ runner: true, port: 4100 }), s.deps(() => { throw new Error('tailscale must not be called') }))).join('\n')
+  assert.deepEqual(s.calls.map((c) => c.method + c.path), ['GET/api/bind', 'POST/api/devices/pair/start'])
+  assert.equal(s.calls[1]!.body.url, 'http://127.0.0.1:4100')
+  assert.match(out, /join http:\/\/127\.0\.0\.1:4100 123456/)
+  assert.doesNotMatch(out, /another computer/)
+  const b = fake()
+  await mint(opts({ runner: true, bind: true }), b.deps(() => '100.64.1.2'))
+  assert.deepEqual(b.calls.map((c) => c.method + c.path), ['GET/api/bind', 'PUT/api/bind', 'POST/api/devices/pair/start'])
+})
+
+test('--runner: the hosted setup script passes flags this command takes, and finds the code in what it prints', async () => {
+  const setup = readFileSync(new URL('../packaging/hosted/setup.sh', import.meta.url), 'utf8')
+  const args = /out=\$\(tabs-server pair (--runner[^)]*?) 2>"\$TMP\/pair"\)/.exec(setup)![1]!.match(/'[^']*'|\S+/g)!.map((a) => a.replace(/^'|'$/g, ''))
+  const o = parseArgs(args, { TABS_DATA_ROOT: ROOT }) as Opts & { error?: string }
+  assert.equal(o.error, undefined)
+  assert.deepEqual([o.runner, o.owner, o.secrets, o.yes, o.label], [true, false, false, true, 'Coding account'])
+  const out = await mint(o, fake().deps(() => '100.64.1.2'))
+  const sed = /code=\$\(sed -n 's\/(.*?)\/\\1\/p'/.exec(setup)![1]!.replace(/\\([()])/g, '$1')
+  assert.deepEqual(out.join('\n').split('\n').map((l) => new RegExp(sed).exec(l)?.[1]).filter(Boolean), ['123456'])
+})
+
+test('the command: why it stopped is the first line on stderr, apart from what it shows first on stdout (the hosted setup script reads it there)', async () => {
+  const root = folder(), s = fake({ root, status: 500 }), f = s.deps(() => '').fetch
+  writeFileSync(join(root, 'server.json'), JSON.stringify({ token: TOKEN }))
+  const srv = createServer((req, res) => { void f(`http://${req.headers.host}${req.url}`, { method: req.method, headers: { authorization: req.headers.authorization ?? '' } }).then(async (r) => res.writeHead(r.status).end(await r.text())) })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  try {
+    const args = ['--import', 'tsx', fileURLToPath(new URL('./pair.ts', import.meta.url)), '--runner', '--bind', '--yes', '--port', String((srv.address() as AddressInfo).port)]
+    const env = { PATH: process.env.PATH, HOME: root, TABS_DATA_ROOT: root }
+    const r = await new Promise<{ code: unknown; out: string; err: string }>((done) => execFile(process.execPath, args, { env, cwd: fileURLToPath(new URL('../packages/server', import.meta.url)), encoding: 'utf8' }, (e, out, err) => done({ code: e?.code, out, err })))
+    assert.deepEqual([r.code, r.err], [1, 'The server said no (500).\n'])
+    assert.match(r.out, /^\n  Server: +127\.0\.0\.1:/)
+  } finally { srv.closeAllConnections(); srv.close() }
 })

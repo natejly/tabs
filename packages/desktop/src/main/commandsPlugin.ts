@@ -10,7 +10,7 @@ import { createCommandsHost, type CommandsHost, type HoldRoute } from './command
 import { isOpenableExternally } from './external'
 import type { IpcHandle } from './ipc'
 import { getCommands, setCommands } from './local-settings'
-import { serverToken, serverUrl } from './server'
+import { checkedToken, serverUrl } from './server'
 import { onStateChange, state } from './state'
 
 const CHANNELS = ['commands:getSettings', 'commands:setSettings', 'commands:status', 'commands:openAccessibility', 'commands:callActive']
@@ -59,11 +59,11 @@ export function commandsMainPlugin(d: { handle: IpcHandle; getWindow: () => Brow
       openAccessibility: async () => { if (process.platform === 'darwin') await shell.openExternal(ACCESSIBILITY_PANE) },
       audit: (body) => {
         // Best effort and not awaited. The row holds the kind and a fixed target only.
-        void fetch(`${serverUrl()}/api/voice/command-audit`, {
+        void checkedToken().then((token) => fetch(`${serverUrl()}/api/voice/command-audit`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', authorization: `Bearer ${serverToken()}` },
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
           body: JSON.stringify(body),
-        }).catch(() => console.error('[desktop] commands: audit failed'))
+        })).catch(() => console.error('[desktop] commands: audit failed'))
       },
       show: (text, ms) => {
         // A silent notification, for result lines only (a held-key "Listening" has ms set and shows nothing).

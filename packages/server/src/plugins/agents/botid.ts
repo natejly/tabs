@@ -62,7 +62,7 @@ export function ensureIdentity(ctx: Ctx, agentId: string): void {
 }
 
 /** False while the model backend can't run background work yet (boot: the Claude plan registers its client in start(), after migrate; or the plan is off). The `booted` backfill retries; a silent skip beats a "Turn on Claude plan" error at every boot. */
-const modelReady = (ctx: Ctx, a: Agent): boolean => ctx.claude.runsUnattended?.(ctx.settings.lowModel(a), SOURCE) !== false
+const modelReady = (ctx: Ctx, a: Agent): boolean => !ctx.boot.quiet && ctx.claude.runsUnattended?.(ctx.settings.lowModel(a), SOURCE) !== false
 
 /** Background cheap-model role for an auto role: once per fingerprint, failure waits 10 min, 4 in flight. Never throws. */
 function refine(ctx: Ctx, a: Agent): void {

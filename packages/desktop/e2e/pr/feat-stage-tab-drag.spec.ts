@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures'
-import { dragChip, gotoUrl } from '../stage'
+import { dragChip, gotoUrl, openNewTab } from '../stage'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
@@ -23,8 +23,7 @@ test('drag to reorder tabs, keyboard nudge, drag out of a split group', async ({
   await page.locator('.rail .rail-bot[aria-label="Bot 01"]').click()
   const names = ['one', 'two', 'three']
   for (const n of names) {
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-    await page.keyboard.press(`${MOD}+t`); await expect(page.getByTestId('newtab')).toBeVisible()
+    await openNewTab(page) // a page that has just loaded can take the shortcut
     await gotoUrl(page, `http://127.0.0.1:${port}/${n}`)
     await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(names.indexOf(n) + 1)
   }
@@ -45,7 +44,7 @@ test('drag to reorder tabs, keyboard nudge, drag out of a split group', async ({
 
   // Split two tabs, then drag one out of the group onto a tab outside it: the split collapses.
   await chips.nth(1).click({ button: 'right' })
-  await page.getByRole('menuitem', { name: /Split with/ }).click()
+  await page.getByRole('menuitem', { name: /Split with (current|previous) tab/ }).click()
   const group = page.getByTestId('split-group')
   await expect(group.locator('.bs-tab')).toHaveCount(2)
   await expect(page.locator('.stage-item.split')).toHaveCount(2)

@@ -1,7 +1,7 @@
 import { webContents, type WebContents } from 'electron'
 import { dataFile } from './paths'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
-import { serverToken, serverUrl } from './server'
+import { checkedToken, serverUrl } from './server'
 import { levelPercent, percentLevel, stepPercent, zoomedLevel } from '../shared/webZoom'
 
 /** Page zoom of an owner's Browser tab: Chrome's steps, one level per site (kept in web-zoom.json, across restarts), the Settings default for the rest, Ctrl/⌘ + wheel, and the percent the address bar shows. A Bot's tab zooms but is never saved. */
@@ -17,7 +17,7 @@ async function defaultLevel(): Promise<number> {
   if (Date.now() - def.at < 5000) return def.level
   def.at = Date.now()
   try {
-    const p = ((await (await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${serverToken()}` }, signal: AbortSignal.timeout(3000) })).json()) as { browserZoom?: number }).browserZoom
+    const p = ((await (await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${await checkedToken()}` }, signal: AbortSignal.timeout(3000) })).json()) as { browserZoom?: number }).browserZoom
     def.level = typeof p === 'number' ? percentLevel(p) : 0
   } catch { /* keep the last */ }
   return def.level

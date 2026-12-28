@@ -349,6 +349,8 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
 export interface Guards {
   usage: Usage
   settings(): Settings
+  /** The server has its data ready and waits to be let go (bootstate.ts): a call now is work that must not start. */
+  onHold?(): boolean
   trace?(row: Record<string, unknown>): void
   /** A turn call was answered by the owner's fallback model after the chosen one failed transiently. The caller posts the chat notice (once per turn). */
   onFallback?(info: { agentId: string | undefined; sessionId: string | undefined; signal: AbortSignal | undefined; from: string; to: string }): void
@@ -385,6 +387,7 @@ function fallbackFor(fb: string | undefined, req: TurnRequest): string | undefin
 export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
   const before = (): void => {
     if (g.settings().halted) throw new HaltedError('Tabs is stopped. Resume in Settings.')
+    if (g.onHold?.()) throw new HaltedError('Tabs is being updated. Nothing starts until that is done.')
   }
   const billingOf = (model: string, paid?: { billing: BillingSource }): BillingSource => paid?.billing ?? (model.startsWith('local:') ? 'local' : 'api_key')
   const why = (paid?: { reason?: PayReason }) => ({ reason: paid?.reason })

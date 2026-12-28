@@ -177,10 +177,19 @@ step_time() {
 }
 
 apt_get() {
-  local cmd=(env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=600 "$@")
+  local tries from cmd=(env LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -y -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=600 "$@")
   if [ -n "$DRY" ]; then run "${cmd[@]}"; return; fi
   say "  apt-get $1..."
-  "${cmd[@]}" >>"$LOG" 2>&1 </dev/null || { tail -n 25 "$LOG" >&2; die "apt-get $1 failed. All of it is in $LOG"; }
+  for ((tries = 0; ; tries++)); do
+    from=$(stat -c %s "$LOG" 2>/dev/null || echo 0)
+    if "${cmd[@]}" >>"$LOG" 2>&1 </dev/null; then return; fi
+    # The package list has a lock of its own, which that timeout does not wait for. A new server holds it while its first start refreshes the list. So 10 minutes here too.
+    if [ "$tries" -ge 60 ] || ! grep -q 'Could not get lock .*/lists/lock' <(tail -c "+$((from + 1))" "$LOG"); then break; fi
+    [ "$tries" != 0 ] || say '  Another program is refreshing the package list. Waiting for it, up to 10 minutes.'
+    sleep 10
+  done
+  tail -n 25 "$LOG" >&2
+  die "apt-get $1 failed. All of it is in $LOG"
 }
 
 # apt_source <name> <key address> <fingerprint> <repository line after the options>
@@ -686,14 +695,14 @@ step_pair() {
       say '  The coding account is paired.'
     elif ! has_command pair || [ ! -f "$join" ]; then
       later 'this release cannot pair the coding account, so coding sessions do not run yet'
-    elif out=$(tabs-server pair --runner --bind --yes --label 'Coding account' 2>&1); then
+    elif out=$(tabs-server pair --runner --bind --yes --label 'Coding account' 2>"$TMP/pair"); then
       code=$(sed -n 's/^ *Code: *\([0-9][0-9]*\) *$/\1/p' <<<"$out")
       # It ends with 3 when it saved the server and started nothing, which is what is wanted: systemd starts it.
       tabs-server work "$release/node/bin/node" "$join" join http://127.0.0.1:4000 "$code" --no-start </dev/null >"$TMP/join" 2>&1 || true
       tabs-server as tabs-work test -s /home/tabs-work/.boathouse/daemon-servers.json || { cat "$TMP/join" >&2; die 'the coding account could not pair.'; }
       say '  The coding account is paired.'
     else
-      later "the coding account is not paired: $(head -n 1 <<<"$out")"
+      later "the coding account is not paired: $(head -n 1 "$TMP/pair")" # what it prints before it asks the server is on stdout
     fi
     # Sessions run on while it restarts.
     if outdated tabs-worker.service "$UNITS/tabs-worker.service"; then systemctl restart tabs-worker.service; fi

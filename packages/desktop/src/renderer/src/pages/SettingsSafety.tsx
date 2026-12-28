@@ -1,4 +1,3 @@
-import { SecretProviders } from '../plugins/secrets/SecretProviders'
 import {
   ACT_ON_OWN_CONFIRMATION_COPY, AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, needsActConfirmation, PERMISSION_STEPS, SURFACES, SURFACE_TITLES,
   autonomyOfStep, autonomyPatch, stepOfAutonomy, type DangerId, type Mode, type PermissionLevel, type PermissionStep, type Surface,
@@ -9,19 +8,16 @@ import { useApp } from '../context'
 import { validateNewRule } from '../lib/rules'
 import { askConfirm, Banner, Segmented, Switch, Button, Checkbox } from '../ui'
 import { AUTONOMY, botsWithOwnLevel, displayedAutonomy } from '../lib/nav'
-import { AppViewBlock } from '../components/apps/AppViewBlock'
 import { pending, setAutoResume, useRecovery, type AutoResume } from '../lib/recovery'
 import { Activity } from './Activity'
-import { MoreBlocks, Sec, type Save } from './common'
+import { GroupRows, PageSections } from './blocks'
+import { Sec, type PageProps, type Save } from './common'
 import { SettingRow } from './settingRow'
 import { t } from '../../../shared/i18n'
 
 // One vocabulary with the autonomy picker (lib/nav.ts AUTONOMY).
 const MODE_LABEL = Object.fromEntries(AUTONOMY.map((m) => [m.id, m.label])) as Record<Mode, string>
 const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', always: 'Always allow', never: 'Never' }
-
-/** Room kept for Secrets (none saved yet) and Backups (off) while they load, so what is below does not jump. */
-const VAULT_H = 177, BACKUP_H = 105
 
 function LocalExecution() {
   const [local, setLocal] = useState<PermissionLevel | null>(null)
@@ -100,9 +96,10 @@ function StopAll() {
   return <Sec title={t('Stop everything')}><KillSwitch /></Sec>
 }
 
-/** Safety: the permission level, what always asks, trusted sites, your data, activity and Stop all. Per-area modes and the free-text rules follow. */
-export function SafetyPage({ save }: { save: Save }) {
-  const { settings, devMode, agents, setEditor } = useApp()
+/** Settings > Safety: what Bots may do, then your secrets (a plugin's). Per-area modes and the free-text rules are under More, which opens by itself while an area is custom. */
+export function SafetyPage(props: PageProps) {
+  const { save, devMode } = props
+  const { settings, agents, setEditor } = useApp()
   const shown = displayedAutonomy(settings)
   const own = botsWithOwnLevel(agents, settings.autonomy)
   const a = settings.assistant ?? DEFAULT_ASSISTANT
@@ -115,34 +112,33 @@ export function SafetyPage({ save }: { save: Save }) {
   }
   const customLocal = local !== null && local !== 'ask'
   const custom = shown === 'custom' || customLocal
+  const what = (
+    <Sec title={t('What Bots can do')}>
+      {custom && (
+        <Banner kind="warn" retryLabel="Reset to this level" onRetry={async () => { await setAutonomy(stepOfAutonomy(settings.autonomy)); if (customLocal) await window.desktop.setLocalToolPermission('ask').then(() => setLocal('ask')).catch(() => {}) }}>
+          {t('Some areas have custom permissions{v0}. They are set under More, Approvals by area.', { v0: customLocal ? ` (commands on this computer: ${LOCAL_LABEL[local!]})` : '' })}</Banner>
+      )}
+      <SettingRow setting="autonomy.level" label={t('How much Bots do on their own')} desc={shown === 'custom' ? t('Pick a step to reset the custom areas.') : PERMISSION_STEPS.find((p) => p.autonomy === shown)!.desc}>
+        <Segmented<string> label={t('Autonomy level')} value={shown === 'custom' ? '' : stepOfAutonomy(shown)} options={PERMISSION_STEPS.map((p) => ({ value: p.id, label: p.label }))} onChange={(v) => void setAutonomy(v as PermissionStep)} />
+      </SettingRow>
+      {own.length > 0 && (
+        <p className="hint">
+          {own.length === 1 ? t('1 Bot has its own level: ') : `${own.length} Bots have their own level: `}
+          {own.map((b, i) => <span key={b.id}>{i > 0 && ', '}<Button variant="ghost" size="sm" onClick={() => setEditor({ agent: b, tab: 'general', more: true })}>{b.name}</Button></span>)}
+        </p>
+      )}
+      <div className="stack gap"><span className="item-title">{t('Always ask me before')}</span><DangerList save={save} /></div>
+      <TrustedDomains save={save} />
+      <GroupRows page="safety" group="bots" {...props} />
+    </Sec>
+  )
   return (
     <>
-      <StopAll />
-      <Sec title={t('What Bots can do')}>
-        {custom && (
-          <Banner kind="warn" retryLabel="Reset to this level" onRetry={async () => { await setAutonomy(stepOfAutonomy(settings.autonomy)); if (customLocal) await window.desktop.setLocalToolPermission('ask').then(() => setLocal('ask')).catch(() => {}) }}>
-            {t('Some areas have custom permissions{v0}. They are set under More, Approvals by area.', { v0: customLocal ? ` (commands on this computer: ${LOCAL_LABEL[local!]})` : '' })}</Banner>
-        )}
-        <SettingRow setting="autonomy.level" label={t('How much Bots do on their own')} desc={shown === 'custom' ? t('Pick a step to reset the custom areas.') : PERMISSION_STEPS.find((p) => p.autonomy === shown)!.desc}>
-          <Segmented<string> label={t('Autonomy level')} value={shown === 'custom' ? '' : stepOfAutonomy(shown)} options={PERMISSION_STEPS.map((p) => ({ value: p.id, label: p.label }))} onChange={(v) => void setAutonomy(v as PermissionStep)} />
-        </SettingRow>
-        {own.length > 0 && (
-          <p className="hint">
-            {own.length === 1 ? t('1 Bot has its own level: ') : `${own.length} Bots have their own level: `}
-            {own.map((b, i) => <span key={b.id}>{i > 0 && ', '}<Button variant="ghost" size="sm" onClick={() => setEditor({ agent: b, tab: 'general', more: true })}>{b.name}</Button></span>)}
-          </p>
-        )}
-        <div className="stack gap"><span className="item-title">{t('Always ask me before')}</span><DangerList save={save} /></div>
-        <TrustedDomains save={save} />
-      </Sec>
-      <Sec title={t('Your data')}>
-        <AppViewBlock id="vault" height={VAULT_H} />
-        <AppViewBlock id="backup" height={BACKUP_H} />
-      </Sec>
-      <MoreBlocks key={custom ? 'custom' : 'level'} defaultOpen={custom}>
-        <SecretProviders />
-        <ApprovalTuning save={save} />
-      </MoreBlocks>
+      <PageSections page="safety" {...props} moreOpen={custom} own={[
+        { order: 10, node: <StopAll /> },
+        { order: 20, node: what },
+        { order: 50, more: true, node: <ApprovalTuning save={save} /> },
+      ]} />
       {devMode && <Activity />}
     </>
   )

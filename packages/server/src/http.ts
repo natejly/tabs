@@ -15,6 +15,7 @@ import { ensureCliToken } from './config.js'
 import { ownerSeen } from './ownerseen.js'
 import { appOwner, relayedAsPhone, browserGuard, cliMayCall, isCli, denyCli, denyNonApp, denyNonOwner, isLoopback, localPort, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@tabs/protocol/dataroot'
+import { healthProof } from '@tabs/protocol/serverproof'
 import { buildInfo } from './buildInfo.js'
 import { pluginHealth } from './plugins/pluginhealth.js'
 import type { PluginManifest } from './plugins/types.js'
@@ -124,9 +125,31 @@ function checkAllowTools(ctx: Ctx, agent: Agent | undefined, names: string[] | u
   if (bad.length) throw new HttpError(400, `Unknown tool(s): ${bad.join(', ')}. allowTools takes exact tool names, not wildcards.`)
 }
 
+const appCors = () => cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] })
+const guardBrowsers = async (c: Context, next: () => Promise<void>) => { const no = browserGuard(c, ALLOWED_ORIGINS); if (no) return c.json(no, 403); await next() }
+const cliTokenOf = (ctx: Ctx): string | undefined => { try { return ensureCliToken(ctx.cfg.dataRoot) } catch { return undefined } } // no file, no CLI access: fail closed
+
+/** `?proof=<nonce>`: loopback callers get HMAC(cli token, nonce), which only the server that owns this data root can compute. The desktop app and the `tabs` command check it before they send any token. */
+const health = (ctx: Ctx, cliToken: string | undefined) => (c: Context) => {
+  const nonce = c.req.query('proof')
+  const proof = nonce && cliToken && isLoopback(c) && nonce.length <= 200 ? healthProof(cliToken, localPort(c) ?? '', nonce) : undefined
+  return c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...buildInfo(), ...pluginHealth(ctx), ...(proof ? { proof } : {}) } : {}) })
+}
+
+/** What a server on hold serves (TABS_HOLD_FILE): whether it is there and how far it got. Everything else, before any sign-in, is "not now". */
+export function createHoldApp(ctx: Ctx): Hono {
+  const app = new Hono()
+  app.use('*', guardBrowsers)
+  app.use('*', appCors())
+  app.get('/health', health(ctx, cliTokenOf(ctx)))
+  app.get('/ready', (c) => c.json({ state: ctx.boot.phase, reasons: [] }, 503))
+  app.all('*', (c) => c.json({ error: 'Tabs is being updated and will be back in a moment.' }, 503, { 'Retry-After': '5' }))
+  return app
+}
+
 export function createApp(ctx: Ctx, token: string): Hono {
   const app = new Hono()
-  const cliToken = (() => { try { return ensureCliToken(ctx.cfg.dataRoot) } catch { return undefined } })() // no file, no CLI access: fail closed
+  const cliToken = cliTokenOf(ctx)
   const authenticate = makeAuthenticate(ctx, token, { scoped: true, ...(cliToken ? { cliToken } : {}) })
 
   app.onError((err, c) => {
@@ -138,7 +161,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ error: 'Internal error' }, 500)
   })
 
-  app.use('*', async (c, next) => { const no = browserGuard(c, ALLOWED_ORIGINS); if (no) return c.json(no, 403); await next() })
+  app.use('*', guardBrowsers)
   // Every body, whatever its Content-Type (c.req.json() ignores it); the routes that stream a file to disk check the free space instead.
   // A streaming cap, not Hono's bodyLimit: that buffers a body with no Content-Length whole, which would undo a route's own earlier cap (meetings chunks stop at 5 MB).
   app.use('/api/*', async (c, next) => {
@@ -163,14 +186,9 @@ export function createApp(ctx: Ctx, token: string): Hono {
     c.req.raw = new Request(c.req.raw, { body, duplex: 'half' } as RequestInit)
     return next()
   })
-  app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
+  app.use('*', appCors())
 
-  // `?proof=<nonce>`: loopback callers get HMAC(cli token, nonce), which only the server that owns this data root can compute. The `tabs` command checks it before it sends any token.
-  app.get('/health', (c) => {
-    const nonce = c.req.query('proof')
-    const proof = nonce && cliToken && isLoopback(c) && nonce.length <= 200 ? crypto.createHmac('sha256', cliToken).update(`tabs-health:${localPort(c) ?? ''}:${nonce}`).digest('hex') : undefined
-    return c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...buildInfo(), ...pluginHealth(ctx), ...(proof ? { proof } : {}) } : {}) })
-  })
+  app.get('/health', health(ctx, cliToken))
   for (const p of ctx.plugins.list()) p.publicRoutes?.(app, ctx) // unauthenticated besides /health; each authenticates itself (pairing code, the /hooks/:id secret)
   app.route('/uc', bridgeRoutes(ctx.bridge, (kind, data) => ctx.audit.log(kind, undefined, data))) // machine-credential auth, not the owner token
 
@@ -181,10 +199,17 @@ export function createApp(ctx: Ctx, token: string): Hono {
   }
   const bearer = (c: Context) => c.req.header('authorization')?.replace(/^Bearer /, '')
   const cliRefused = (c: Context) => { ctx.audit.log('scope_denied', undefined, { path: new URL(c.req.url).pathname, scope: 'cli' }); return c.json({ error: 'forbidden', message: 'The tabs command cannot do that. Do it in the app.' }, 403) }
+  /** The refusal of a limited token (pairing `scope`) for a route its scope does not open; undefined = go on. */
+  const outOfScope = (c: Context, p: Principal) => {
+    const path = new URL(c.req.url).pathname
+    if (scopeAllows(ctx, p, path, c.req.method)) return undefined
+    ctx.audit.log('scope_denied', undefined, { path, scope: p.scope })
+    return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403)
+  }
   app.use('/api/*', async (c, next) => {
     const p = relayedAsPhone(authenticate(bearer(c)), c)
     if (!p) return deny(c)
-    if (!scopeAllows(ctx, p, new URL(c.req.url).pathname)) { ctx.audit.log('scope_denied', undefined, { path: new URL(c.req.url).pathname, scope: p.scope }); return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403) }
+    const no = outOfScope(c, p); if (no) return no
     // an unnormalized path (dot segments, encoded slashes) is refused for the command token: the list judges exactly what the router will route
     if (isCli(p) && (c.req.path !== new URL(c.req.url).pathname || !cliMayCall(c.req.method, new URL(c.req.url).pathname))) { ctx.audit.log('scope_denied', undefined, { path: new URL(c.req.url).pathname, scope: 'cli' }); return c.json({ error: 'forbidden', message: 'The tabs command cannot do that. Do it in the app.' }, 403) }
     pc(c).set('principal', p)
@@ -213,7 +238,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     pc(c).set('eventsToken', presented)
     const p = relayedAsPhone(authenticate(presented), c)
     if (!p) return deny(c)
-    if (!scopeAllows(ctx, p, '/events')) return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403)
+    const no = outOfScope(c, p); if (no) return no
     if (isCli(p)) return cliRefused(c) // the stream carries every Bot's chat; the command never reads it
     pc(c).set('principal', p)
     await actAs(p, next)
@@ -527,6 +552,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     app.use(path, async (c, next) => {
       const p = relayedAsPhone(authenticate(bearer(c)), c)
       if (!p) return deny(c)
+      const no = outOfScope(c, p); if (no) return no // for the ones outside /api
       if (isCli(p) && !path.startsWith('/api/')) return cliRefused(c) // plugin routes outside /api are not on the command's list: fail closed
       pc(c).set('principal', p)
       await actAs(p, next)

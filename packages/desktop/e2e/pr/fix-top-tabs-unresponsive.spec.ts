@@ -106,20 +106,31 @@ test('every visible tab and group name answers a press, wherever the strip goes'
 
 test('macOS full screen: a press at the very top of the screen is the tab under it', async ({ page, env }) => {
   await width(env, page, 1600)
+  // The two real dividers: the first Bot's own browser is a tab, and one of your pages is handed to the second Bot, so one sits before their tabs (.bs-bot) and one between them (.bs-bot-list).
+  await page.locator('.rail .rail-bot').nth(1).waitFor()
+  const other = await page.evaluate(() => {
+    const [a, b] = [...document.querySelectorAll<HTMLElement>('.rail .rail-bot')].map((e) => e.dataset.id!)
+    localStorage.setItem('boathouse.stage', JSON.stringify({ v: 3, items: [{ kind: 'browser', ref: a, botId: a, title: 'Browser' }], current: null, split: null, half: 0.5, shown: true, ratio: 0.58, mru: [] }))
+    return b!
+  })
+  await page.reload(); await page.locator('.rail').waitFor(); await page.locator('.rail .rail-bot').first().click()
   await open(page, nums(3))
-  // the divider before a Bot's tabs, which shares the row's box (a real one needs a Bot with a page open)
-  await page.locator('.top-rail .bs-scroll').evaluate((s) => { const d = document.createElement('span'); d.className = 'bs-sep'; d.dataset.testid = 'probe-sep'; s.append(d) })
+  const guest = () => env.app.evaluate(({ webContents }) => webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL().endsWith('/Page-3'))?.id ?? null)
+  await expect.poll(guest).not.toBeNull()
+  await page.evaluate(([b, g]) => window.desktop.botweb!.handTab(b as string, g as number), [other, await guest()] as const)
+  await expect(page.locator('.top-rail .bs-bot-list > .bs-sep')).toHaveCount(1)
+  await expect(page.locator('.top-rail .bs-bot > .bs-sep')).toHaveCount(1)
   await settled(page)
-  // One frame for all of them: the row, the strip, a tab and the divider.
-  const tops = () => page.evaluate(() => Object.fromEntries(Object.entries({ row: '.top-rail', strip: '.top-rail .bs-scroll', tab: '.top-rail .bs-tab[data-tab-id]', divider: '.top-rail .bs-sep' }).map(([k, q]) => [k, document.querySelector(q)!.getBoundingClientRect().y])))
+  // One frame for all of them: the row, the strip, a tab, a Bot's tab and the dividers.
+  const tops = () => page.evaluate(() => Object.fromEntries(Object.entries({ row: '.top-rail', strip: '.top-rail .bs-scroll', tab: '.top-rail .bs-list .bs-tab', theirs: '.top-rail .bs-bot-list .bs-tab', before: '.top-rail .bs-bot > .bs-sep', between: '.top-rail .bs-bot-list > .bs-sep' }).map(([k, q]) => [k, document.querySelector(q)!.getBoundingClientRect().y])))
   const before = await tops()
   await page.evaluate(() => document.documentElement.classList.add('native-fs')) // what main's full screen message sets; a real Space would take the screen
   await settled(page)
   expect((await mask(page)).dead).toEqual([])
   const b = (await named(page, 'Page-1').boundingBox())!, after = await tops()
   expect(b.y, 'the tab starts below the top of the screen').toBeGreaterThan(3)
-  expect([after.tab, after.divider], `the tab and the divider did not move (before ${JSON.stringify(before)}, after ${JSON.stringify(after)})`).toEqual([before.tab, before.divider])
-  await page.getByTestId('probe-sep').evaluate((d) => d.remove())
+  const still = (t: Record<string, number>) => ({ tab: t.tab, theirs: t.theirs, before: t.before, between: t.between })
+  expect(still(after), `no tab and no divider moved (before ${JSON.stringify(before)}, after ${JSON.stringify(after)})`).toEqual(still(before))
   await page.mouse.click(b.x + 20, 1)
   await expect(named(page, 'Page-1')).toHaveClass(/\bon\b/)
   await page.evaluate(() => document.documentElement.classList.remove('native-fs'))
