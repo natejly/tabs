@@ -24,7 +24,7 @@ import { scrubByPlugins } from './plugins/scrubhooks.js'
 import { unattendedAgent } from './providers/background.js'
 import { providerOf, warmable } from './providers/models.js'
 import { capsOf } from './providers/caps.js'
-import { afterFresh, pruneImages, stubImages, stubSuperseded } from './transcript.js'
+import { afterFresh, EMPTY_REPLY, PARTIAL_FAILED, pruneImages, STEP_CUT, stubImages, stubSuperseded } from './transcript.js'
 import { forgetCleared, guardContext, isContextOverflow, trimOldTurns } from './contextguard.js'
 import { contextWindow } from './context.js'
 import { buildSnapshot, buildSystem, taintFromResult, type Snapshot } from './snapshot.js'
@@ -165,7 +165,6 @@ type LiveTurn = { messageId: string; text: string }
 /** Claude Code's framing for a message typed while the Bot works: it reads each one as the owner speaking mid-task, not as a new conversation. */
 const STEER_HEAD = 'The user sent a new message while you were working:'
 const STEER_NOTE = 'Address the message above as you continue this turn. If it asks a question, answer it directly in your next message.'
-const STEP_CUT = '[The owner sent a message and cut this reply here; they saw the text above.]'
 /** A parallel owner turn: its own model session, same chat. Only the owner's explicit "send as new request" starts one. */
 interface Side { messageId: string; text: string; sid: string; ac: AbortController; startedAt: number; done: Promise<void> }
 class Run {
@@ -183,7 +182,7 @@ class Run {
   current?: Initiator
   /** When the executing turn started: steering only closes cards from this turn on. */
   turnAt = 0
-  resume?: { source: Initiator; plain?: boolean }
+  resume?: { source: Initiator; plain?: boolean; inheritSources?: string[]; scripted?: boolean }
   /** The queued message whose turn is executing now (a preempted routine/task is re-queued). */
   turnQ?: Queued
   /** The running turn's own signal: unwind marks it when this run is detached. */
@@ -207,7 +206,6 @@ const CUTOFF_TOOL = 'Not run: this call was cut off at the output length limit, 
 const INTERRUPTED_RAN = 'Interrupted: the owner stopped this turn while the call was running. It may have partially run; check the current state before retrying.'
 const INTERRUPTED_NOT_RUN = 'Not run: the owner interrupted this turn before the call started.'
 const PARTIAL_INTERRUPTED = '[The owner interrupted this reply here; they saw the text above.]'
-const PARTIAL_FAILED = '[This reply was cut off here by a model connection error; the owner saw the text above.]'
 
 type TurnEndReason = 'text' | 'round_limit' | 'loop_detected' | 'denials_stop' | 'max_tokens' | 'refusal' | 'aborted' | 'ends_turn' | 'error'
 /** What converse() leaves behind for runConversation: the turn, and how the run ended (traced once). */
@@ -800,7 +798,7 @@ export class Loop {
         set.delete(side)
         this.answering(agent.id, q.messageId, false)
         if (!set.size) this.sides.delete(agent.id)
-        if (user) this.fold({ sid: agent.currentSessionId, msgs: [user, { role: 'assistant', content: [{ type: 'text', text: final.trim() ? final : '(no reply)' }] as never }] })
+        if (user) this.fold({ sid: agent.currentSessionId, msgs: [user, { role: 'assistant', content: [{ type: 'text', text: final.trim() ? final : EMPTY_REPLY }] as never }] })
         this.steerRead(side.sid)
         if (!this.hasActiveRun(agent.id) && !this.sides.has(agent.id)) ctx.agents.setStatus(agent.id, 'idle')
       }
@@ -1223,7 +1221,7 @@ export class Loop {
         const run = new Run(agent.id, sid)
         run.queue = qs
         run.waited = true // restored messages are all pending
-        if (left && !held && sid === agent.currentSessionId) run.resume = { source: resumeSource(left.source, replay), ...(left.source === 'user' ? { plain: true } : {}) }
+        if (left && !held && sid === agent.currentSessionId) run.resume = { source: resumeSource(left.source, replay), ...(left.source === 'user' ? { plain: true } : {}), ...(left.scripted ? { scripted: true } : {}) }
         this.runs.set(sid, run)
       }
       if (left) { if (held) ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: 'The app restarted while the Bot was working. That turn was interrupted and is waiting for you.', msg: msgOf('The app restarted while the Bot was working. That turn was interrupted and is waiting for you.') }); else emitNotice(ctx, agent.id, agent.currentSessionId, msgOf('The app restarted while the Bot was working. That turn was interrupted; the Bot is picking it up again.')) } // waiting on the owner stays in the chat; the rest is a toast
@@ -1252,15 +1250,16 @@ export class Loop {
   }
 
   /** What a restart left unfinished for a Bot: an unanswered turn, or a checkpoint plan with a next step. */
-  private interruptedOf(agent: Agent): { source: Initiator; kind: 'turn' | 'plan' } | undefined {
+  private interruptedOf(agent: Agent): { source: Initiator; kind: 'turn' | 'plan'; scripted?: true } | undefined {
     const { ctx } = this
-    const f = JSON.parse(kvGet(ctx.db, `inflight:${agent.id}`) || 'null') as { session: string; source: Initiator; step?: string } | null
+    const f = JSON.parse(kvGet(ctx.db, `inflight:${agent.id}`) || 'null') as { session: string; source: Initiator; scripted?: true; step?: string } | null
     const last = agent.kind === 'bot' && f?.session === agent.currentSessionId ? ctx.msgs.last(agent.currentSessionId) : undefined
     const unanswered = !!last && (last.role === 'user' || (Array.isArray(last.content) && last.content.some((b) => b.type === 'tool_use')))
-    if (unanswered && f) return { source: f.source, kind: 'turn' }
+    const scripted = f?.scripted ? { scripted: true as const } : {}
+    if (unanswered && f) return { source: f.source, kind: 'turn', ...scripted }
     const cp = loadCheckpoint(ctx.db, agent.id)
     // A4: only a turn that died with the plan open (its inflight marker is still there) is resumed; one that ended on its own is not.
-    return f && f.session === agent.currentSessionId && cp && cp.sessionId === agent.currentSessionId && nextStep(cp.todos) ? { source: cp.source, kind: 'plan' } : undefined
+    return f && f.session === agent.currentSessionId && cp && cp.sessionId === agent.currentSessionId && nextStep(cp.todos) ? { source: cp.source, kind: 'plan', ...scripted } : undefined
   }
 
   /** Runs the turn a `holdResume` plugin held at boot. False when the Bot is busy or has nothing left to resume. */
@@ -1269,7 +1268,7 @@ export class Loop {
     const left = agent && !this.runs.has(agent.currentSessionId) ? this.interruptedOf(agent) : undefined
     if (!left) return false
     const run = new Run(agentId, agent!.currentSessionId)
-    run.resume = { source: resumeSource(left.source, resumedBy === 'owner'), ...(left.source === 'user' ? { plain: true } : {}) }
+    run.resume = { source: resumeSource(left.source, resumedBy === 'owner'), ...(left.source === 'user' ? { plain: true } : {}), ...(left.scripted ? { scripted: true } : {}) }
     this.runs.set(run.sid, run)
     this.ctx.audit.log('resume', agentId, { queued: 0, inflight: left.kind === 'turn', held: 'released' })
     run.done = this.ctx.boot.quiet ? this.parked(run).then(() => this.drain(agentId, run)) : this.drain(agentId, run)
@@ -1288,7 +1287,7 @@ export class Loop {
           run.current = run.resume.source
           const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
           const read: string[] = []
-          await this.runTurn(t, undefined, run.abort.signal, run.resume.source, { ...(run.resume.plain ? { plain: true } : {}), ...(run.resume.source === 'user' ? { read, steer: (when) => this.takeSteers(t, run, read, when) } : {}) })
+          await this.runTurn(t, undefined, run.abort.signal, run.resume.source, { ...(run.resume.plain ? { plain: true } : {}), ...(run.resume.inheritSources?.length ? { inheritSources: run.resume.inheritSources } : {}), ...(run.resume.scripted ? { scripted: true } : {}), ...(run.resume.source === 'user' ? { read, steer: (when) => this.takeSteers(t, run, read, when) } : {}) })
           run.current = undefined
         }
         if (ctx.boot.quiet && run.queue.length) await this.parked(run)
@@ -1320,7 +1319,7 @@ export class Loop {
             const t = { agent, tAgentId: agent.id, tSessionId: sid, mSessionId: sid }
             const read = [m.messageId, ...(m.merged ?? [])]
             const text = await this.runTurn(t, m, ac.signal, m.initiator, { why: m.why, ...(m.plain ? { plain: true } : {}), ...(m.initiator === 'user' ? { read, steer: (when) => this.takeSteers(t, run, read, when) } : {}) })
-            if (!ac.signal.aborted) this.afterTurn(agent, m, text, this.takeSources(t.mSessionId), t.mSessionId)
+            if (!ac.signal.aborted) this.afterTurn(agent, m, text, this.takeSources(t.mSessionId), t.mSessionId, read)
           }
         } finally {
           run.abort.signal.removeEventListener('abort', link)
@@ -1352,11 +1351,11 @@ export class Loop {
   }
 
   /** Plugins hear that a Bot finished a turn in its own chat (replies to Bot-to-Bot messages, @mention invites). */
-  private afterTurn(agent: Agent, m: Queued, text: string, sources: string[], mSessionId: string): void {
+  private afterTurn(agent: Agent, m: Queued, text: string, sources: string[], mSessionId: string, read: string[] = []): void {
     const oc = this.outcomes.get(mSessionId)
     this.outcomes.delete(mSessionId)
     for (const p of this.ctx.plugins.list()) {
-      try { p.turnDone?.(this.ctx, { agentId: agent.id, source: m.initiator, text, messageId: m.messageId, messageText: m.text, mentions: m.mentions, from: m.from, ...(sources.length ? { sources } : {}), ...(this.chatTaint.get(mSessionId)?.size ? { chatSources: [...this.chatTaint.get(mSessionId)!] } : {}), ...(oc ? { outcome: oc.outcome, outcomeReasons: oc.reasons, tools: oc.tools } : {}) }) } catch (e) { log.error('plugin', `[plugin ${p.id}] turnDone failed: ${errMsg(e)}`) }
+      try { p.turnDone?.(this.ctx, { agentId: agent.id, sessionId: mSessionId, source: m.initiator, text, messageId: m.messageId, messageText: m.text, ...(read.length > 1 ? { read: [...read] } : {}), mentions: m.mentions, from: m.from, ...(sources.length ? { sources } : {}), ...(this.chatTaint.get(mSessionId)?.size ? { chatSources: [...this.chatTaint.get(mSessionId)!] } : {}), ...(oc ? { outcome: oc.outcome, outcomeReasons: oc.reasons, tools: oc.tools } : {}) }) } catch (e) { log.error('plugin', `[plugin ${p.id}] turnDone failed: ${errMsg(e)}`) }
     }
   }
 
@@ -1374,7 +1373,7 @@ export class Loop {
    */
   async runTurn(
     t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; note?: string; preface?: string; from?: BotFrom; chain?: number; inheritSources?: string[]; scripted?: boolean; mentions?: MentionChip[]; keepPlan?: boolean; rerun?: boolean; reportsWork?: boolean } | undefined,
-    signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'model' | 'why' | 'plain' | 'hold' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'read' | 'chain'> = {},
+    signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'model' | 'why' | 'plain' | 'hold' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'read' | 'chain' | 'inheritSources' | 'scripted'> = {},
   ): Promise<string> {
     const { ctx } = this
     const inflight = `inflight:${t.tAgentId}`
@@ -1398,7 +1397,7 @@ export class Loop {
         if (block) ctx.msgs.appendNote(t.mSessionId, block)
       }
       const step = nextStep(loadCheckpoint(ctx.db, t.agent.id)?.todos ?? [])
-      if (!side) kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source, ...(step ? { step: step.id } : {}) }))
+      if (!side) kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source, ...(m?.scripted || o.scripted ? { scripted: true } : {}), ...(step ? { step: step.id } : {}) }))
       if (m) {
         const again = m.rerun && ctx.msgs.load(t.mSessionId).some((x) => Array.isArray(x.content) && x.content.some((b) => b.type === 'text' && b.text === `<msg id="${m.messageId}"/>`))
         const body = again ? RERUN_NOTE : m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : bodyOf(m) // H10
@@ -1465,6 +1464,7 @@ export class Loop {
       const err = describeApiError(e)
       recordError(e, { source: 'loop', scope: 'turn', botId: t.tAgentId, fields: { code: err.code } }) // redacted; also logs and reaches errors.jsonl
       ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message: err.message, ...(err.code ? { code: err.code } : {}) }, t.author)
+      this.turnFailed(t, source, err.message, err.code, { messageId: m?.messageId, plain: o.plain, scripted: m?.scripted || o.scripted })
       return ''
     } finally {
       if (!side && !this.detachedTurns.has(signal) && !this.otherThreadMarker(t)) kvSet(ctx.db, inflight, '') // a detached turn leaves the newer run's marker alone
@@ -1548,8 +1548,43 @@ export class Loop {
     this.ctx.audit.log(auditKind, t.agent.id, { ...data, source: o.source ?? 'user' })
     if (o.quiet) throw Object.assign(new Error(message), { code: auditKind })
     this.ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message, code: auditKind }, t.author)
+    if (!o.child) this.turnFailed(t, o.source ?? 'user', message, auditKind, o)
     return finalText
   }
+
+  /** Plugin `turnFailed` hooks, after the error card is in the chat. */
+  private turnFailed(t: Target, ran: Initiator, message: string, code: string | undefined, { messageId, plain, scripted }: Pick<ConversationOpts, 'messageId' | 'plain' | 'scripted'>): void {
+    const source = ran === 'task' && plain && !messageId ? 'user' : ran // an owner message picked up again runs as a task turn (resumeSource), but it is still the owner's
+    const own = t.tAgentId === t.agent.id && t.tSessionId === t.agent.currentSessionId && t.mSessionId === t.tSessionId
+    let history = 0
+    try { history = this.ctx.msgs.load(t.mSessionId).length } catch { /* a closing database */ }
+    for (const p of this.ctx.plugins.list()) {
+      try { p.turnFailed?.(this.ctx, { agentId: t.tAgentId, sessionId: t.tSessionId, own, ...(t.agent.id !== t.tAgentId ? { author: t.agent.id } : {}), source, message, ...(code ? { code } : {}), ...(messageId ? { messageId } : {}), ...(scripted ? { scripted: true as const } : {}), history }) } catch (e) { log.error('plugin', `[plugin ${p.id}] turnFailed failed: ${errMsg(e)}`) }
+    }
+  }
+
+  /**
+   * Runs again the turn of a Bot's own chat that ended on an error with its message still unanswered: the same chat is still open, its history ends with a user
+   * message and is exactly as long as when it failed (`history`), so nothing has happened in it since. Only the model call is made again: finished tools are never
+   * re-run, and every gate, approval and Stop check applies as on any turn. An owner turn runs as a task turn unless the owner asked (`by`): nobody is at the keyboard.
+   * What the failed turn had read is still in front of the model, so the run starts with everything this chat has read from outside. `scripted`: as it was on the failed turn.
+   * Returns the run's end, or undefined when nothing was started (busy, Stop all, answered, the chat moved on, or the server is stopping: a retry is not stored, so it could not wait for the next start).
+   */
+  retryUnanswered(o: { agentId: string; sessionId: string; source: Initiator; history: number; scripted?: boolean; by?: 'owner' }): Promise<void> | undefined {
+    const { ctx } = this
+    const { agentId, sessionId, source, by } = o
+    const agent = ctx.agents.get(agentId)
+    if (!agent || agent.kind !== 'bot' || agent.currentSessionId !== sessionId || ctx.settings.get().halted || ctx.boot.quiet || this.isBusy(agentId) || this.runs.has(sessionId)) return undefined
+    const msgs = ctx.msgs.load(sessionId)
+    if (msgs.length !== o.history || msgs[msgs.length - 1]?.role !== 'user') return undefined
+    const run = new Run(agentId, sessionId)
+    const inheritSources = [...this.chatLatch(sessionId)]
+    run.resume = { source: resumeSource(source, by === 'owner'), ...(source === 'user' ? { plain: true } : {}), ...(o.scripted ? { scripted: true } : {}), ...(inheritSources.length ? { inheritSources } : {}) }
+    this.runs.set(run.sid, run)
+    ctx.audit.log('retry_unanswered', agentId, { source, by: by ?? 'auto' })
+    return (run.done = this.drain(agentId, run))
+  }
+
   /**
    * The manual tool loop over an existing session whose last message is a user message.
    * Returns the final assistant text. Throws on API errors (callers turn that into an error entry).
@@ -1826,13 +1861,14 @@ export class Loop {
         end.reason = code as TurnEndReason
         if (quiet) throw new Error(message)
         ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message, code }, t.author)
+        if (!o.child) this.turnFailed(t, source, message, code, o)
         return carry + finalText
       }
 
       // L2: an owner/task turn that ends on nothing after tool calls; an owner turn with no tools too if the owner's message is in the chat (a hidden reaction turn may end empty), unless the model said NO_REPLY on purpose. NO_REPLY is silent only for proactive turns, which `pro` marks.
       const empty = !uses.length && (guard.toolCalls > 0 || (source === 'user' && !isNoReply(finalText) && !!answers && !!ctx.tx.get(answers))) && !pro && !o.hold && !quiet && !o.child && (source === 'user' || source === 'task') && !stripNoReply(finalText).trim() && !signal.aborted && msg.stop_reason !== 'pause_turn'
       if (!replayed) { // a replayed message is already in the history, and its cards are already shown
-        this.put(signal, t.mSessionId, { role: 'assistant', content: empty ? [{ type: 'text', text: '(no reply)' }] : msg.content }) // an empty assistant message is invalid history
+        this.put(signal, t.mSessionId, { role: 'assistant', content: empty ? [{ type: 'text', text: EMPTY_REPLY }] : msg.content }) // an empty assistant message is invalid history
         this.serverToolEntries(t, msg.content, snap, turn)
       }
       if (msg.stop_reason === 'pause_turn') continue
