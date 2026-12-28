@@ -17,7 +17,7 @@ test('phone pairing works without Dev mode; Chrome import needs it; memory is li
   const settings = page.locator('.settings-page')
   await expect(settings.getByRole('button', { name: 'Add a phone' })).toBeVisible()
   await expect(settings).not.toContainText(/tailscale/i)
-  await expect(settings).not.toContainText(/terminal/i)
+  await expect(settings.locator('.sec').filter({ hasText: /terminal/i })).toHaveCount(0) // the sections, not the page list above them (it names Diffs & terminal)
 
   await enableDevMode(page)
   await page.keyboard.press('Escape') // leave Settings for the rail

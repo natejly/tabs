@@ -7,6 +7,7 @@ import type { ToolDef } from '../../tools/types.js'
 import { createCrew } from '../crew/store.js'
 import { Cast, type Step } from '../crew/testcast.js'
 import type { PluginManifest } from '../types.js'
+import { kvGet } from '../../db.js'
 import { createMission, doneDecision, forkMission, patchMission, pauseMission, recordStepDone, recoverMissions, replanDecision, resumeMission, reviewStep, startMission, stopMission, tick, tuning } from './runner.js'
 import { hasWork, missions, viewOf } from './store.js'
 
@@ -300,6 +301,20 @@ test('what a mission spent counts the workers a step spawns (a `task` worker)', 
   await waitFor(() => viewOf(s.ctx, s.get(id)).spentUsd > 1)
   const rows = s.ctx.db.prepare("SELECT session_id FROM usage_calls WHERE agent_id=? AND session_id LIKE 'sub:%'").all(s.a.id)
   assert.ok(rows.length >= 1, 'the worker recorded usage under its own sub: session')
+}))
+
+test('a step or a lead asked while the server is stopping is not kept for the next start: the mission asks again itself', run(async (s) => {
+  const id = await launch(s, [planStep('One', 'Ann')], { review: false, start: false })
+  await s.ctx.loop.idle(s.lead.id)
+  s.ctx.boot.quiet = true
+  s.ctx.loop.holdResumes()
+  const row = (bot: string) => (JSON.parse(kvGet(s.ctx.db, `queue:${bot}`) ?? '[]') as { messageId: string; kept?: boolean }[]).map((r) => [r.messageId.split('|').slice(2, 4).join('|'), !!r.kept])
+  startMission(s.ctx, id)
+  await waitFor(() => row(s.a.id).length > 0)
+  assert.deepEqual(row(s.a.id), [['s1|1', false]])
+  recordStepDone(s.ctx, s.step(id, 's1').sessionId!, { summary: 'one done', files: [] })
+  await waitFor(() => row(s.lead.id).length > 0)
+  assert.deepEqual(row(s.lead.id), [['lead|check', false]])
 }))
 
 test('restart: a running step with no unfinished irreversible call goes back to pending; one with a call that never recorded a result goes to Needs you (interrupted)', run(async (s) => {

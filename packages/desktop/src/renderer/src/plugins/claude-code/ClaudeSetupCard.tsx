@@ -500,7 +500,7 @@ function AuthSection() {
 /** Claude Code's own setup, managed from Tabs with the claude CLI on the computer that runs Tabs. Each part loads when opened. */
 export function ClaudeSetupCard() {
   return (
-    <Sec title={t('Claude Code setup')}>
+    <Sec title={t('Claude Code setup')} setting="coding.claude-setup">
       <p className="hint">{t('Claude Code\'s own servers, plugins and sign-in on the computer running Tabs.')}</p>
       <Part heading={t('MCP servers')} desc={t('Servers Claude Code loads, with the status it reports. Sign in opens the server\'s login in your browser.')}>{() => <McpSection />}</Part>
       <Part heading={t('Plugins')} desc={t('Plugins and the marketplaces they come from. Changes apply to new sessions.')}>{() => <PluginsSection />}</Part>

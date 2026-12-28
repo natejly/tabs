@@ -75,10 +75,10 @@ test('general rows; the voice controls are gone', async ({ page }) => {
 test('t313: defaults on, dev-only Autonomy and Prompt size, no Model, Session view or Hands-free rows (Autonomy is on Approvals & privacy)', async ({ page }) => {
   await setDev(page, false)
   await openSettings(page)
-  await openSettingsPage(page, 'General') // Phone alerts
+  await openSettingsPage(page, 'Notifications') // Phone alerts
   await expect(page.getByRole('switch', { name: 'Send alerts' })).toBeChecked()
   for (const n of ['Prompt size', 'Model', 'Coding session view']) await expect(page.getByRole('combobox', { name: n, exact: true })).toHaveCount(0)
-  await openSettingsPage(page, 'Advanced') // webhooks: 'Let other apps start routines' is on Advanced
+  await openSettingsPage(page, 'General') // webhooks: 'Let other apps start routines'
   await expect(page.getByRole('switch', { name: 'Let other apps start routines' })).toBeChecked()
   await openSettingsPage(page, 'Shortcuts')
   await expect(page.locator('.set-row-label', { hasText: 'Quick entry shortcut' })).toBeVisible()

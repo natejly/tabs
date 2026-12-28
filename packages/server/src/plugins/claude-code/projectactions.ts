@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import fs from 'node:fs'
 import type { Ctx } from '../../ctx.js'
 import { note } from './runner.js'
@@ -81,5 +82,5 @@ export async function runAutomatic(ctx: Ctx, s: Rec, trigger: 'worktree-create' 
     if (!ok) { changed.push(a.name); continue }
     await runProjectAction(ctx, s, a, trigger, o.signal)
   }
-  if (changed.length) note(ctx, s, `The project's automatic command changed (${changed.join(', ')}); approve it in Settings > Projects.`)
+  if (changed.length) note(ctx, s, `The project's automatic command changed (${changed.join(', ')}); approve it in ${SETTINGS_PATHS.projects}.`)
 }

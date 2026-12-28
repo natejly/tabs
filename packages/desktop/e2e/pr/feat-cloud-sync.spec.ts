@@ -49,7 +49,7 @@ async function cloud(page: Page, start: any, opts: { connect?: string; needsFold
 
 async function openPage(page: Page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Connections')
+  await openSettingsPage(page, 'data')
   const sec = page.getByRole('region', { name: 'Tabs Cloud', exact: true })
   await expect(sec.locator('.set-row, .tc-step').first()).toBeVisible() // the loading card is a different element
   await sec.scrollIntoViewIfNeeded()

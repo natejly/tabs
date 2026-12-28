@@ -3,7 +3,9 @@ import { resolvePage, type SettingsPage } from '../src/renderer/src/lib/nav'
 
 /** Tab labels, mirroring CORE_PAGES in pages/Settings.tsx (src/test/settingsNavHelper.test.ts keeps the two equal). */
 export const PAGE_LABELS: Record<SettingsPage, string> = {
-  general: 'General', appearance: 'Appearance', chat: 'Chat', browser: 'Browser', backends: 'Serving', models: 'Models', coding: 'Coding', usage: 'Usage', safety: 'Safety', connections: 'Connections', shortcuts: 'Keybindings', voice: 'Voice', snapshots: 'SnapShots', archive: 'Archive', advanced: 'Advanced', labs: 'Labs', about: 'About',
+  general: 'General', notifications: 'Notifications', appearance: 'Appearance', chat: 'Chat', browser: 'Browser', backends: 'Serving', models: 'Models',
+  coding: 'Coding agents', 'coding/sessions': 'Sessions', 'coding/git': 'Projects & Git', 'coding/view': 'Diffs & terminal',
+  usage: 'Usage', safety: 'Safety', connections: 'Connections', shortcuts: 'Keybindings', voice: 'Voice', snapshots: 'SnapShots', archive: 'Archive', data: 'Backup & storage', advanced: 'Advanced', labs: 'Labs', about: 'About',
   'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & plugins', 'advanced/server': 'Server & logs',
 }
 /** Page ids removed from lib/nav.ts ALIASES (nothing in the app sends them now); specs still say them. Ids that moved onto the Bot are in BOT_IDS. */
@@ -11,7 +13,7 @@ const LEGACY_IDS: Record<string, SettingsPage> = {
   autonomy: 'safety', approvals: 'safety', 'approvals&privacy': 'safety', approvalsprivacy: 'safety', privacyapprovals: 'safety', apps: 'connections', plugins: 'connections', devices: 'backends', providers: 'models', modelsaccounts: 'models',
   system: 'advanced/server', server: 'advanced/server', computer: 'advanced/engines', computers: 'advanced/engines', enginesplugins: 'advanced/engines', 'engines&plugins': 'advanced/engines',
   context: 'advanced/tuning', limits: 'advanced/tuning', crew: 'advanced/tuning', 'advanced/context': 'advanced/tuning', 'advanced/loop': 'advanced/tuning',
-  notifications: 'general', 'advanced/voice': 'advanced/engines', loop: 'advanced/server', rawhealth: 'advanced/server', looplog: 'advanced/server', logs: 'advanced/server',
+  'advanced/voice': 'advanced/engines', loop: 'advanced/server', rawhealth: 'advanced/server', looplog: 'advanced/server', logs: 'advanced/server',
 }
 /** Settings that live on the Bot now: the Bot editor tab to open instead. */
 export const BOT_IDS: Record<string, string> = { bots: 'routines', routines: 'routines', tasks: 'routines', checkins: 'routines', briefings: 'routines', memory: 'memory', memoryfiles: 'memory' }
@@ -84,7 +86,7 @@ export async function openBotEditor(page: Page, botId: string, tab: 'General' | 
   await page.getByRole('tab', { name: tab, exact: true }).click()
 }
 
-/** The coding engine rows are on Settings > Coding, with the rarely used ones in its More group. */
+/** The coding engine rows are on Settings > Coding agents, with the rarely used ones in its More group. */
 export async function openCodingAgents(page: Page): Promise<void> {
-  await openSettingsPage(page, 'Coding')
+  await openSettingsPage(page, 'coding')
 }

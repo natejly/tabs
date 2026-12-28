@@ -4,6 +4,7 @@ import { api, req } from '../../api'
 import { notifyError, useApp } from '../../context'
 import { openItem } from '../../lib/stage'
 import { ErrorBanner, Sec } from '../../pages/common'
+import { ServiceRow } from '../../pages/SettingsPlugins'
 import { SchemaForm, SchemaSettings } from '../SchemaSettings'
 import { BotTabsOn } from './BotTabsOn'
 import { useViewActive } from '../../components/KeepAlive'
@@ -49,11 +50,12 @@ function OpenNow({ hideEmpty }: { /** Settings > Browser shows the list only whe
   )
 }
 
-/** Settings > Browser > Bots' browser: window, where it runs, and which computer. */
+/** Settings > Browser > Bots' browser: which engine, its window, where it runs, and which computer. */
 export function BotsBrowser() {
   return (
     <>
       <Sec title={t("Bots' browser")} setting="general.bot-browser">
+        <ServiceRow slot="browser" setting="services.browser" label={t('Browser engine')} />
         <BrowserFields main />
         <BotTabsOn />
       </Sec>

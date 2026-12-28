@@ -8,8 +8,8 @@ import { PLAIN_ERROR, presenceLine, retryText, shownError } from '../renderer/sr
 const JARGON = /\b(plugin|container|token|MCP|subagent)\b/i
 
 test('everyday settings are the task pages, and the core five keep one plain line each', () => {
-  // DECISIONS.md "Settings (package S1)" items 1-4 and 7: the everyday pages are the 15 of the current structure (nav.ts SETTINGS_PAGES minus the Dev pages); tests that pin pages are updated on purpose.
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'chat', 'browser', 'backends', 'models', 'coding', 'usage', 'safety', 'connections', 'shortcuts', 'voice', ...(process.platform === 'darwin' ? ['snapshots'] : []), 'archive', 'advanced', 'labs', 'about'])
+  // DECISIONS.md "Settings (package S1)" items 1-4 and 7: the everyday pages are nav.ts SETTINGS_PAGES minus the Dev pages (docs/audits/2026-12-27-settings.md says what each is for); tests that pin pages are updated on purpose.
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'notifications', 'appearance', 'chat', 'browser', 'backends', 'models', 'coding', 'coding/sessions', 'coding/git', 'coding/view', 'usage', 'safety', 'connections', 'shortcuts', 'voice', ...(process.platform === 'darwin' ? ['snapshots'] : []), 'archive', 'data', 'advanced', 'labs', 'about'])
   assert.equal(PLAIN.devSection, 'Advanced')
   assert.equal(PLAIN.devLabel, 'Dev mode')
   const hints = PLAIN.sectionHint

@@ -164,7 +164,7 @@ export function signatureOk(secret: string, raw: string, got: string | undefined
   return have.length === want.length && crypto.timingSafeEqual(have, want)
 }
 
-/** Coalescing buffers, per routine and key. In memory: a restart drops a pending batch (the window is at most an hour). */
+/** Coalescing buffers, per routine and key. In memory: a restart drops a pending batch (the window is at most an hour), unless the stop waits for running work (`Triggers.windows`). */
 const batches = new Map<string, { text: string; timer: NodeJS.Timeout }>()
 
 export interface Verdict { outcome: Outcome; /** Text for the run; absent unless outcome is accepted. */ text?: string }
@@ -211,12 +211,14 @@ export function handleDelivery(ctx: Ctx, r: { id: string; agentId: string }, req
     }
   }
   const text = doc?.template ? render(doc.template, { ...root }) : cleanPayload(raw)
-  if (doc?.coalesceSec) {
+  if (doc?.coalesceSec && !ctx.boot.quiet) { // while the server stops, a window would close after it is gone: the event is kept at once
     const bk = `${r.id}|${doc.coalescePath ? str(getPath(root, doc.coalescePath)) : ''}`
     const b = batches.get(bk)
     if (b) { b.text = text; return done('coalesced', { seen, prompt: text }) } // the run gets the latest
-    const timer = setTimeout(() => { const t = batches.get(bk); batches.delete(bk); if (t) fire(t.text) }, doc.coalesceSec * 1000)
+    const close = (): void => { clearTimeout(timer); ctx.triggers.windows.delete(close); const t = batches.get(bk); batches.delete(bk); if (t) fire(t.text) }
+    const timer = setTimeout(close, doc.coalesceSec * 1000)
     timer.unref?.()
+    ctx.triggers.windows.add(close)
     batches.set(bk, { text, timer })
     return done('accepted', { seen, prompt: text })
   }

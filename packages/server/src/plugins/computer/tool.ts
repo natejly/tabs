@@ -6,7 +6,7 @@ import { optNum, S, str, type ToolCtx, type ToolDef, type TurnState } from '../.
 import { controlFor } from './control.js'
 import { SCREEN } from './docker-display.js'
 import { boxBrowserFor as browserFor } from './browser.js'
-import { elementCenter, elementName, forgetElements, lastElementNumber, pageMapText, rememberElements } from './pagemap.js'
+import { elementCenter, elementName, FILE_NOTE, forgetElements, lastElementNumber, pageMapText, rememberElements } from './pagemap.js'
 import { a11yArgs, a11yCenter, a11yEntry, forgetA11y, helperCall, nativeLook, staleLabel } from './a11y.js'
 import { checkDone, elementLines, lastShot, observe, sig, stepFeedback, type Observation } from './feedback.js'
 import { blindPress, clickTarget, focusKind, gestureOf, passwordFocused, passwordGuard, type Sensitive } from './password.js'
@@ -284,7 +284,8 @@ async function look(c: ToolCtx, sb: Sandbox, shotSig = ''): Promise<{ map: strin
     rememberElements(id, [])
   }
   // Native windows from the accessibility tree, numbered after the page map; the page map stays the source of truth for the web.
-  const native = await nativeLook(sb, id, { first: lastElementNumber(id) + 1, hasPageMap: !!map, activeTitle: browser ? undefined : title, signal: c.signal }).catch((e) => {
+  const listed = lastElementNumber(id) // not `map`: a page with nothing to number can still carry FILE_NOTE, and then the browser window's own list is the fallback
+  const native = await nativeLook(sb, id, { first: listed + 1, hasPageMap: listed > 0, activeTitle: browser ? undefined : title, signal: c.signal }).catch((e) => {
     log.warn('computer', '[computer] accessibility read failed:', { extra: e instanceof Error ? e.message : String(e) })
     return ''
   })
@@ -321,7 +322,7 @@ export const computerTool: ToolDef = {
   name: 'computer',
   description:
     `See and operate your computer's screen (${SCREEN.width}x${SCREEN.height} pixels, origin top left). Start with action "screenshot". Every action that changes something returns a fresh screenshot. ` +
-    'Every acting action also returns what changed (URL, title, new or gone elements). Put the result you expect in "expect" and check it against the new screenshot; on a mismatch retry or try another way, and never repeat an action that changed nothing. Before you tell the owner a screen task is finished, call action "done" with "evidence": text visible on screen that proves the goal (a confirmation message, the target page title or URL); if it is refused, keep going or name the blocker. A browser (Chromium) opens on the screen with your first screenshot; use ctrl+l to type an address. GUI programs you start from box_shell with DISPLAY=:1 appear here too. To select a range, hold shift or ctrl through "modifiers"; key_down/key_up, hold_key and mouse_down/mouse_up give finer control, and "zoom" shows a region at full detail. clipboard_read and clipboard_write use your computer\'s clipboard, which the browser shares, so what the owner copied there can be read: to enter long text, clipboard_write it and press ctrl+v (type is capped at 2000 characters). Windows and launching apps: use the computer_window tool. Screenshots cost tokens: take one only when you need to see. Coordinates are [x, y] pixels. When a page map or a list of native windows is attached, elements are numbered [n] (the list says which Look it is): prefer element actions to coordinates. press_element, focus_element, select_element, set_text (replaces the text of a field), click_element and type_element take that number; add "label" with the element\'s name as you saw it, and the action stops with a message if the number now means something else. Windows with no accessibility tree (terminals, some Java or SDL apps) are not seen: use the screenshot and the keyboard. The owner may be watching, and may take control: if you are told they did, stop and wait.',
+    'Every acting action also returns what changed (URL, title, new or gone elements). Put the result you expect in "expect" and check it against the new screenshot; on a mismatch retry or try another way, and never repeat an action that changed nothing. Before you tell the owner a screen task is finished, call action "done" with "evidence": text visible on screen that proves the goal (a confirmation message, the target page title or URL); if it is refused, keep going or name the blocker. A browser (Chromium) opens on the screen with your first screenshot; use ctrl+l to type an address. It opens no file dialogs: to attach a file to a page, use boathouse_browser and its upload action; Save as and Save as PDF do not work there, so use the page\'s own download (it goes to /tmp/downloads). A PDF you filled in or drew on there cannot be saved with your changes: change the file from box_shell instead. GUI programs you start from box_shell with DISPLAY=:1 appear here too. To select a range, hold shift or ctrl through "modifiers"; key_down/key_up, hold_key and mouse_down/mouse_up give finer control, and "zoom" shows a region at full detail. clipboard_read and clipboard_write use your computer\'s clipboard, which the browser shares, so what the owner copied there can be read: to enter long text, clipboard_write it and press ctrl+v (type is capped at 2000 characters). Windows and launching apps: use the computer_window tool. Screenshots cost tokens: take one only when you need to see. Coordinates are [x, y] pixels. When a page map or a list of native windows is attached, elements are numbered [n] (the list says which Look it is): prefer element actions to coordinates. press_element, focus_element, select_element, set_text (replaces the text of a field), click_element and type_element take that number; add "label" with the element\'s name as you saw it, and the action stops with a message if the number now means something else. Windows with no accessibility tree (terminals, some Java or SDL apps) are not seen: use the screenshot and the keyboard. The owner may be watching, and may take control: if you are told they did, stop and wait.',
   properties: {
     action: { type: 'string', enum: [...ACTIONS], description: 'What to do' },
     coordinate: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[x, y] for clicks, mouse_move, scroll and the end of a drag' },
@@ -420,7 +421,7 @@ export const computerTool: ToolDef = {
       const s = await shot(c, d)
       if (!s.kept) return OWNER_HAS_IT
       const seen = await look(c, sb, s.sig)
-      return checkDone(c.turn, typeof i.evidence === 'string' ? i.evidence : '', seen.obs, seen.map).message
+      return checkDone(c.turn, typeof i.evidence === 'string' ? i.evidence : '', seen.obs, seen.map.replace(FILE_NOTE, '')).message // our own words are no evidence
     }
     if (action === 'wait') {
       const s = Math.min(Math.max(optNum(i.duration) ?? 1, 0), MAX_WAIT_S)
