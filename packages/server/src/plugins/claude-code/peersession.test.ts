@@ -18,7 +18,7 @@ import { mem } from './memory.js'
 import { forgetPeerList, peerById, peerSessions, retryPeer, type PeerRow } from './peers.js'
 import { ownerSendWith } from './routes.attach.js'
 import { create, liveRec, stop, timing } from './runner.js'
-import { DEFAULT_CONFIG, listRow, repoOf, saveConfig, type Rec } from './store.js'
+import { DEFAULT_CONFIG, listRow, repoOf, saveConfig, sessions, type Rec } from './store.js'
 
 let gitOk = true
 try { execFileSync('git', ['--version']) } catch { gitOk = false }
@@ -120,6 +120,15 @@ test('a computer known to be silent is not asked for its finished helper until i
   await remoteTick(ctx)
   await waitFor(() => handed(sent) === 1)
   assert.deepEqual(left(ctx), [])
+}))
+
+test('a finished helper is read only when its parent can take the result', { skip: !gitOk }, () => world({}, async ({ ctx, here, lost }) => {
+  for (const [name, parent, stays] of [['failed', { state: 'failed' }, true], ['archived', { archivedAt: 1 }, true], ['stopped', { state: 'stopped' }, false], ['missing', undefined, false]] as const) {
+    if (parent) sessions(ctx).put(newRec(here.agentId, '/tmp/x', { id: name, live: false, state: 'idle', ...(parent as Partial<Rec>) }))
+    kvSet(ctx.db, TASKS, JSON.stringify([{ ...task(here), parentId: name }]))
+    await remoteTick(ctx)
+    assert.deepEqual([lost.asked, left(ctx)], [0, stays ? ['far'] : []], name)
+  }
 }))
 
 test('a mentioned session of a linked server rides along with more of its prompt than a list row has', { skip: !gitOk }, () => world({}, async ({ ctx, here, sent }) => {

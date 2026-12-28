@@ -6,7 +6,7 @@ import { isServerMachine, listCodeMachines } from './machines.js'
 import { peerById, peerForMachine, peerSession, peerSessions, startOnPeer, type PeerRow } from './peers.js'
 import { repoMachine } from './repos.js'
 import { liveRec, resume, steer } from './runner.js'
-import { config, sessions } from './store.js'
+import { config, sessions, type Rec } from './store.js'
 
 /**
  * delegate_task `machine`: the helper runs on another computer, in that computer's copy of the project (the same name).
@@ -80,12 +80,19 @@ export async function remoteTick(ctx: Ctx): Promise<void> {
     const { wakeText } = await import('./delegate.js') // delegate.ts imports this file
     const rowOf = (r: Remote): CodeSession | undefined => seen.find((x) => x.id === r.id && x.peer?.id === r.peerId)
     const isOver = (c: CodeSession | undefined): c is CodeSession => !!c && OVER.has(c.phase ?? '') && !c.live
-    const over = list.filter((r) => isOver(rowOf(r)))
+    const parentOf = (r: Remote): Rec | undefined => { const p = liveRec(ctx, r.parentId) ?? sessions(ctx).get(r.parentId); return p && !p.discardedAt && p.state !== 'stopped' ? p : undefined }
+    const over: Remote[] = []
+    for (const r of list) {
+      if (!isOver(rowOf(r))) continue
+      const p = parentOf(r)
+      if (!p) forget(ctx, r)
+      else if (liveRec(ctx, p.id) || (p.state === 'idle' && !p.archivedAt)) over.push(r) // any other parent takes nothing now: not worth reading the helper for
+    }
     // The list row has no last message. All at once, and none from a computer known to be silent: a tick must not wait for one after the other.
     const read = await Promise.all(over.map((r) => { const peer = rowOf(r)!.peer!.online === false ? undefined : peerById(ctx, r.peerId); return peer && peerSession(ctx, peer, r.id) }))
     for (const [i, r] of over.entries()) {
-      const p = liveRec(ctx, r.parentId) ?? sessions(ctx).get(r.parentId), full = read[i]
-      if (!p || p.discardedAt || p.state === 'stopped') { forget(ctx, r); continue }
+      const p = parentOf(r), full = read[i]
+      if (!p) { forget(ctx, r); continue }
       if (!isOver(full)) continue // not reachable now, or at work again: next tick
       try {
         const text = wakeText(full as never).replace(/^Delegated task/, `Delegated task (on ${rowOf(r)!.peer!.label})`)
