@@ -149,6 +149,44 @@ test('a notice that came back 60 times still updates in place, runs its button a
   } finally { s.cleanup() }
 })
 
+/** What an older version left behind: past fifty cards nothing closed the next ones, so they are all still open. */
+const stuck = (s: Cards) => {
+  cycle(s, 54)
+  for (const e of s.cards().slice(50)) s.ctx.tx.update(e.entryId, { state: 'active', note: undefined, data: { ...(e.body as { data: object }).data, closed: undefined } } as never)
+  assert.equal(openOf(s).length, 4)
+}
+
+test('boot closes the cards an older version left open past the fiftieth, except the newest while it still waits', () => {
+  const s = mk()
+  try {
+    stuck(s)
+    want = [s.item({ summary: 'Still waiting' })]
+    s.ctx.inbox.reconcile()
+    assert.equal(s.cards().length, 54, 'no new card')
+    assert.deepEqual(openOf(s).map((b) => b.data.summary), ['Still waiting'])
+    assert.equal(noticesOf(s).at(-1)!.state, 'active', 'the newest is the one that stays')
+    s.ctx.inbox.retract('probe:1')
+    assert.equal(openOf(s).length, 0, 'and it closes like any other')
+  } finally { s.cleanup() }
+})
+
+test('boot closes all of them when the cause is gone, or when the newest was already answered', async () => {
+  const s = mk()
+  try {
+    stuck(s)
+    s.ctx.inbox.reconcile() // the plugin wants none
+    assert.equal(openOf(s).length, 0)
+  } finally { s.cleanup() }
+  const t = mk()
+  try {
+    stuck(t)
+    want = [t.item({ id: 'probe:other' })]
+    await runWidgetAction(t.ctx, t.cards().at(-1)!.entryId, 'act', { action: 'go' })
+    t.ctx.inbox.reconcile()
+    assert.deepEqual(t.ctx.inbox.open().map((i) => i.id), ['probe:other'])
+  } finally { t.cleanup() }
+})
+
 test('holes in the numbers (a deleted Bot took its cards along) hide no card and give no number twice', () => {
   const s = mk()
   try {

@@ -11,7 +11,7 @@ import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
 import { PlanStop, type PlanSource } from '../chatgpt/pay.js'
 import { rig } from '../claude-plan/rig.js'
 import { localBaseFor } from '../local/index.js'
-import { flag, MAY_HAVE_ACTED } from './failures.js'
+import { clearFailures, flag, MAY_HAVE_ACTED } from './failures.js'
 import { doneEvents, holdOf, keepEvent } from './hold.js'
 import { putRun } from './runs.js'
 import { migrateRoutines, type Stored } from './triggers.js'
@@ -565,6 +565,22 @@ test('restart: a routine that errors paused and no card speaks for gets one, onc
     await boot(ctx)
     assert.deepEqual(items(ctx).map((i) => i.summary), ['nope'])
   })
+})
+
+test('update: of the shared cards an older version could not close, the start leaves one while a routine still waits and none after', async () => {
+  for (const waiting of [true, false]) {
+    await setup(async ({ ctx, main, r }) => {
+      const out = () => flag(ctx, ctx.triggers.notifier, r as never, 'plan', 'the Claude plan is out', 'It runs again at the reset.')
+      for (let i = 0; i < 53; i++) { out(); clearFailures(ctx, r.id) }
+      for (const e of ctx.tx.page(main, undefined, 3)) ctx.tx.update(e.entryId, { state: 'active', data: { ...(e.body as { data: object }).data, closed: undefined } } as never)
+      assert.equal(items(ctx).length, 3)
+      if (waiting) out()
+      await boot(ctx)
+      assert.equal(items(ctx).length, waiting ? 1 : 0)
+      clearFailures(ctx, r.id)
+      assert.equal(items(ctx).length, 0)
+    })
+  }
 })
 
 test('update: a spending limit card of a routine that holds nothing goes at the next start, and its count with it', async () => {

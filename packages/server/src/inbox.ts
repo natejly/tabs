@@ -215,6 +215,23 @@ export class Inbox {
   }
 
   /**
+   * Boot: a notice has one open card, the newest. A version that lost track of a notice after fifty cards left every later one open, and nothing could
+   * close them. The newest stays: its plugin (below) or the next retract closes it when the cause is gone.
+   */
+  private closeRepeats(): void {
+    try {
+      const newest = new Map<string, string | undefined>()
+      this.ctx.db.transaction(() => {
+        for (const e of this.unclosed()) {
+          const { id } = e.body.data as NoticeData
+          if (!newest.has(id)) newest.set(id, this.latest(id)?.entryId)
+          if (newest.get(id) !== e.entryId) this.close(e, 'Updated below')
+        }
+      })()
+    } catch (e) { log.error('inbox', `[inbox] closing repeated cards failed, will retry next boot: ${e instanceof Error ? e.message : e}`) }
+  }
+
+  /**
    * Boot: every plugin with an `inbox.reconcile` hook lists what is still waiting on the owner; those are re-published and its other
    * open notices closed. Notices whose plugin no longer exists are closed too. A hook that throws leaves its notices alone.
    * Then the retired `inbox` table is migrated: its unarchived actionable rows are re-posted once, and the table dropped.
@@ -226,6 +243,7 @@ export class Inbox {
 
   private reconcileAll(): void {
     const plugins = this.ctx.plugins
+    this.closeRepeats() // first: a hook may list what is open, and each id must be there once
     for (const m of plugins.list()) {
       if (!m.inbox?.reconcile) continue
       try {
