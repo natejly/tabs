@@ -31,7 +31,7 @@ const lists = (ctx: Ctx): Lists => { const r = store(ctx).get('tailnet-away'); r
 const namesOf = (d: DeviceRow): string[] => [d.id, ...(d.names ?? [])]
 const computers = (ctx: Ctx): DeviceRow[] => rows(ctx).list().filter((d) => d.platform !== 'ios')
 const revoked = (ctx: Ctx): string[][] => computers(ctx).filter((d) => d.revokedAt && !d.left).map(namesOf)
-const inside = (ctx: Ctx): DeviceRow[] => computers(ctx).filter((d) => !d.revokedAt && Date.now() <= expiryOf(d))
+const inside = (ctx: Ctx): DeviceRow[] => computers(ctx).filter((d) => !d.revokedAt && d.scope !== 'runner' && Date.now() <= expiryOf(d)) // a runner cannot use this server
 
 const NEWS = 'tailnet-came', AHEAD_MS = 5 * 60_000
 /** Own computers are few, and each is in the list once: this is for a Tailscale account where machines come and go all day. */
@@ -53,9 +53,11 @@ function saidPaired(ctx: Ctx, names: string[]): void {
 }
 
 /** Why the computer with these names may not come in by itself, if so. */
-export function keptOut(ctx: Ctx, names: readonly string[]): 'removed' | 'refused' | 'unsure' | undefined {
+export function keptOut(ctx: Ctx, names: readonly string[]): 'removed' | 'refused' | 'runner' | 'unsure' | undefined {
+  // An account there was let in to run coding sessions and nothing else. Tailscale names the computer, not the account, so that one could ask in the name of Tabs: also after its access ended or ran out.
+  const runner = computers(ctx).some((d) => d.scope === 'runner' && meet(namesOf(d), names))
   const l = lists(ctx), hit = (g: readonly string[][]) => g.some((x) => meet(x, names))
-  return hit(revoked(ctx)) || hit(l.removed) ? 'removed' : hit(l.refused) ? 'refused' : l.unsure ? 'unsure' : undefined
+  return hit(revoked(ctx)) || hit(l.removed) ? 'removed' : hit(l.refused) ? 'refused' : runner ? 'runner' : l.unsure ? 'unsure' : undefined
 }
 /** The owner paired this computer with a code: one revoked earlier under another machine id no longer keeps its address out. */
 export function letBack(ctx: Ctx, id: string, names: readonly string[]): void {

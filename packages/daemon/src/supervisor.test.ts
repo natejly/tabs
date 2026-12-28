@@ -20,7 +20,7 @@ after(async () => { for (const r of roots) { await createSupervisorHost(r, creat
 
 let runs = 0
 function daemon(root: string, serverUrls: string[], serverId?: string, entryOf?: (bid: string) => string | undefined, busyMs?: number) {
-  const reg = createSpawnRegistry(root, { bootId: `b${++runs}` }), host = createSupervisorHost(root, reg, undefined, entryOf, busyMs), frames: ResponseFrame[] = []
+  const reg = createSpawnRegistry(root, { bootId: `b${++runs}` }), host = createSupervisorHost(root, reg, undefined, entryOf, { busyMs }), frames: ResponseFrame[] = []
   const ex = createExecutor({ getSettings: () => ({ localToolPermission: 'always', localRoot: root }), send: (f) => frames.push(f), journal: null, supervisor: host, spawnGuard: createGuard(reg, wd), serverUrls, serverId })
   return { reg, host, ex, frames, exited: (id: string) => frames.some((f) => f.type === 'control' && f.requestId === id && f.event === 'exit') }
 }
@@ -187,12 +187,12 @@ test('sweep also ends a session whose supervisor does not answer; one it is abou
 
 test('a supervisor that starts too late is stopped when the start is given up, and never runs the command', { skip }, async () => {
   const root = fresh(), slow = join(root, 'slow.cjs'), ran = join(root, 'ran')
-  writeFileSync(slow, `if (process.execArgv.join(' ').includes('cfg.sock') || process.argv.join(' ').includes('.cfg')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 4500)`)
+  writeFileSync(slow, `if (process.execArgv.join(' ').includes('cfg.sock') || process.argv.join(' ').includes('.cfg')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2500)`)
   const d = daemon(root, [A]), had = process.env.NODE_OPTIONS
   d.reg.intent('late')
   process.env.NODE_OPTIONS = `--require ${slow}`
   try {
-    await assert.rejects(d.host.launch('late', A, { command: '/bin/sh', args: ['-c', `echo x > '${ran}'; exec cat`], cwd: root, env: { PATH: '/bin:/usr/bin' } }), /did not start/)
+    await assert.rejects(createSupervisorHost(root, d.reg, undefined, undefined, { upMs: 1000 }).launch('late', A, { command: '/bin/sh', args: ['-c', `echo x > '${ran}'; exec cat`], cwd: root, env: { PATH: '/bin:/usr/bin' } }), /did not start/)
   } finally { if (had === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = had }
   await new Promise((r) => setTimeout(r, 2500))
   assert.ok(!existsSync(ran))

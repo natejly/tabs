@@ -11,6 +11,8 @@ One computer runs the Tabs **server** and holds your chats. Others can lend it t
 
 `tabs-daemon list`, `status` and `remove` manage it there.
 
+**An account that only runs coding sessions.** On the computer that runs the server, `pnpm pair --runner` shows a code for another user account there, or for another computer. That account runs coding sessions for this server and can do nothing else with it: it cannot read chats or settings, answer an approval or use saved secrets, and none of that can be turned on later. To give it more, revoke it under **Settings > Serving > Paired devices** and pair it again with another code. On a server set up with `TABS_EXEC=strict`, this is the only way to pair an account on the server itself. A computer with such an account never pairs by itself, as Tailscale does not say which account on it asks: pair it with a code.
+
 ## Use this server from another computer
 
 Open the join link from the same dialog there, or paste it in **Settings > Serving > Pair another computer** on that computer (the box also takes the address, or the whole terminal command), then choose **Switch**. The question it asks has a box, **Let these servers run commands and access files on this computer**: leave it empty and that server can do neither. To change your answer, join again with a new link: the box is ticked then if that server may do this now, and clearing it ends what it is running here. A join link does not open this computer's own server to the other one: for that, press **Pair both ways** next to it under **Your other computers**. **Your other computers** on that page lists your computers on Tailscale: choose **Enter a code** next to one and type the code from its **Add a computer** screen.

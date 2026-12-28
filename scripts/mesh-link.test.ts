@@ -30,7 +30,7 @@ test('link: loopback only, owner token sent, name printed; another server on the
   assert.equal(await link(o, { fetch: f(CLI), readToken: () => TOKEN }), 'sliger')
   assert.deepEqual(calls, [{ url: 'http://127.0.0.1:4000/api/mesh/peers', auth: `Bearer ${TOKEN}`, body: { url: 'http://100.64.1.2:4000', code: '12345678', reverseUrl: 'http://100.64.1.9:4000' } }])
   calls.length = 0
-  await assert.rejects(link(o, { fetch: f('x'.repeat(40)), readToken: () => TOKEN }), /is not the one that uses the data folder/) // a computer with the same user name, through a tunnel
+  await assert.rejects(link(o, { fetch: f('x'.repeat(40)), readToken: () => TOKEN }), /did not prove that it uses the data folder/) // a computer with the same user name, through a tunnel
   assert.deepEqual(calls, [])
   await assert.rejects(link(o, { fetch: f(CLI, 400), readToken: () => TOKEN }), (e: Error) => /not a server-link code/.test(e.message) && !e.message.includes(TOKEN))
 })

@@ -20,6 +20,7 @@ import { createSpawnRegistry, type SpawnRec, type SpawnRegistry } from './spawnr
  */
 export const SUPERVISOR_SOURCE = String.raw`
 const fs = require('fs'), net = require('net'), cp = require('child_process')
+process.on('SIGUSR2', () => giveUp()) // the daemon gave up on this start. Before the config is read: from then on there is a process to end
 const cfg = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'))
 try { fs.unlinkSync(process.argv[1]) } catch (e) {}
 for (const s of ['SIGHUP', 'SIGINT', 'SIGTERM', 'SIGPIPE']) process.on(s, () => {}) // only the child's exit (or an explicit stop through the socket) ends this
@@ -77,6 +78,8 @@ const server = net.createServer((c) => {
     }
   })
 })
+const giveUp = () => { kill('SIGKILL'); process.exit(1) } // nobody can reach this child: it must not run on alone
+server.on('error', giveUp)
 try { fs.unlinkSync(cfg.sock) } catch (e) {}
 server.listen(cfg.sock, () => { try { fs.chmodSync(cfg.sock, 0o600) } catch (e) {} })
 `
@@ -168,6 +171,8 @@ async function killSupervised(sock: string): Promise<boolean> {
 }
 
 export interface SupervisorHost {
+  /** The system takes a socket at this spawn's path. Not in a data folder with a long path: its spawns run as plain children, which end with the daemon. */
+  fits(id: string): boolean
   /** Start `command` for the server `srv` (the app's entry `bid`) under a new supervisor and connect to it. */
   launch(id: string, srv: string, spec: { command: string; args: string[]; cwd: string; env: Record<string, string> }, bid?: string): Promise<{ child: SupChild; base: number }>
   /** Supervised spawns a previous daemon left for a server: connected again, ids dropped from the registry when their supervisor is gone. The app's entry a spawn was started for decides (`bid`), or the server's own address (the first of `srv`) when it has no entry; one filed without, or under an entry that is no more, goes by any of its addresses. */
@@ -178,14 +183,18 @@ export interface SupervisorHost {
   sweep(allowed: (r: SpawnRec & { srv: string }) => boolean): Promise<void>
 }
 
+/** The longest path a unix socket can have, in bytes. Linux takes all 108 of its field; on a Mac (104) the last one is left for the end mark, to be sure. */
+export const SOCK_MAX = process.platform === 'linux' ? 108 : 103
+/** How long a supervisor may take to come up. A busy computer needs a while for a new process; the server waits 40 s. */
+const UP_MS = 15_000
 /** Whether supervisors can run here (not Windows: unix sockets and process groups). */
 export const supervisionAvailable = (env: NodeJS.ProcessEnv = process.env): boolean => process.platform !== 'win32' && env.TABS_DAEMON_NO_SUPERVISOR !== '1'
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const BUSY_MS = 30_000 // how long a supervisor that is there may take to answer: a computer that swaps heavily stalls for seconds
 
-/** `entryOf`: the entry a `bid` stands for in the app's list now (undefined: none). */
-export function createSupervisorHost(root: string, reg: SpawnRegistry, log: (m: string) => void = () => {}, entryOf: (bid: string) => string | undefined = (bid) => bid, busyMs = BUSY_MS): SupervisorHost {
+/** `entryOf`: the entry a `bid` stands for in the app's list now (undefined: none). The rest is for tests. */
+export function createSupervisorHost(root: string, reg: SpawnRegistry, log: (m: string) => void = () => {}, entryOf: (bid: string) => string | undefined = (bid) => bid, o: { busyMs?: number; node?: string; upMs?: number } = {}): SupervisorHost {
   const dir = join(root, 'sup')
   const sockOf = (id: string): string => join(dir, `${id.replace(/[^\w-]/g, '').slice(0, 24)}.sock`)
   const held = new Set<string>() // connected from this process: a second connection would take a running session away from the first
@@ -212,6 +221,7 @@ export function createSupervisorHost(root: string, reg: SpawnRegistry, log: (m: 
   const drop = (id: string, sock: string): void => { try { unlinkSync(sock) } catch { /* gone */ } reg.exited(id) }
   const ready = (): void => { mkdirSync(dir, { recursive: true, mode: 0o700 }); chmodSync(dir, 0o700) }
   return {
+    fits: (id) => Buffer.byteLength(sockOf(id)) <= SOCK_MAX,
     async launch(id, srv, spec, bid) {
       ready()
       const sock = sockOf(id)
@@ -219,16 +229,17 @@ export function createSupervisorHost(root: string, reg: SpawnRegistry, log: (m: 
       reg.supervised(id, sock, srv, bid) // BEFORE exec: a boot reconcile must never mistake this child for an orphan
       const cfg = join(dir, `${id.replace(/[^\w-]/g, '').slice(0, 24)}.cfg`)
       writeFileSync(cfg, JSON.stringify({ ...spec, sock, retain: SPAWN_RETAIN }), { mode: 0o600 })
-      const c = spawn(process.execPath, ['-e', SUPERVISOR_SOURCE, cfg], { detached: true, stdio: 'ignore', cwd: spec.cwd, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
-      c.unref(); c.on('error', () => {})
-      for (let i = 0; i < 100; i++) { // the socket appears once the supervisor listens
+      const c = spawn(o.node ?? process.execPath, ['-e', SUPERVISOR_SOURCE, cfg], { detached: true, stdio: 'ignore', cwd: spec.cwd, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+      let gone = false
+      c.unref(); c.on('error', () => { gone = true }); c.on('exit', () => { gone = true })
+      for (const end = Date.now() + (o.upMs ?? UP_MS); !gone && Date.now() < end;) { // the socket appears once the supervisor listens
         if (existsSync(sock)) { try { return await connectSup(sock) } catch { /* not listening yet */ } }
         await new Promise((r) => setTimeout(r, 30))
       }
-      if (c.pid) try { process.kill(c.pid, 'SIGSTOP') } catch { /* gone */ } // a slow one must not come up later and run the command with nobody there: held still while its child is looked for
-      await killSupervised(sock)
-      if (c.pid) sigkill(c.pid)
-      try { unlinkSync(cfg) } catch { /* it had read it */ }
+      // The caller is told it did not start, so it must not start later with nobody in charge of it. The supervisor removes the config as it reads it: still there, it has started nothing.
+      let idle = false
+      try { unlinkSync(cfg); idle = true } catch { /* read */ }
+      if (!gone) c.kill(idle ? 'SIGKILL' : 'SIGUSR2')
       held.delete(id)
       drop(id, sock)
       throw new Error('the process supervisor did not start')
@@ -241,7 +252,7 @@ export function createSupervisorHost(root: string, reg: SpawnRegistry, log: (m: 
       })
       for (const r of its) held.add(r.id)
       return (await Promise.all(its.map(async (r) => {
-        try { const { child, base } = await connect(r, busyMs); return [{ id: r.id, child, base }] } catch (e) {
+        try { const { child, base } = await connect(r, o.busyMs ?? BUSY_MS); return [{ id: r.id, child, base }] } catch (e) {
           const gone = (e as { gone?: boolean }).gone
           log(`supervised spawn ${r.id}: its supervisor ${gone ? 'is gone' : 'runs but does not answer'} (${(e as Error).message}); ${gone ? 'dropping' : 'keeping'} the record`)
           held.delete(r.id)

@@ -67,7 +67,8 @@ export async function enroll(o: EnrollOpts, f: typeof fetch = fetch): Promise<Jo
       const error = j?.error ?? `HTTP ${r.status}`
       if (r.status === 409) { fail(error, 'This computer is paired there already, but no token stored here works at this address. On the server, remove it in Settings > Serving > Paired devices, get a new code, and join again.'); continue }
       if (r.status === 404) { fail(error, 'That address answers but is not a Tabs server (or a very old one). Check the port.'); continue }
-      fail(error, r.status === 400 || r.status === 429 ? undefined : explain(`HTTP ${r.status}`, t.url))
+      const said = r.status === 400 || r.status === 429 || (r.status === 403 && j?.error) // the server's own reason; the general advice for a 403 can contradict it
+      fail(error, said ? undefined : explain(`HTTP ${r.status}`, t.url))
       continue
     }
     saveServer(o.dataRoot, { url: t.url, deviceToken: j.deviceToken, label: t.name ?? o.label })

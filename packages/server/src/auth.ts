@@ -1,6 +1,7 @@
 import { log } from './log.js';
 import crypto from 'node:crypto'
 import { isIP } from 'node:net'
+import os from 'node:os'
 import type { MiddlewareHandler } from 'hono'
 import { CLI_VIA, isTailnetIpv4, SSE_HEARTBEAT_MS, type Principal } from '@tabs/protocol'
 import type { Ctx } from './ctx.js'
@@ -78,6 +79,12 @@ export function isTailnet(c: { env?: unknown }): boolean {
 const trustedProxies = (): string[] => { const e = process.env.TABS_TRUSTED_PROXIES; return e === undefined ? LOOPBACK : e.split(',').map((x) => x.trim()).filter(Boolean) }
 const bareIp = (s: string): string => s.trim().replace(/^\[(.*)\]$/, '$1').replace(/^::ffff:/i, '')
 
+/** The caller is a program on this computer: over loopback, or from one of its own addresses. Headers are ignored, so what comes through a proxy here counts too. For narrowing what such a caller may do: an unknown address counts as this computer. */
+export function isThisComputer(c: { env?: unknown }): boolean {
+  const addr = bareIp(socketAddr(c) ?? '')
+  return !addr || addr === '::1' || addr.startsWith('127.') || Object.values(os.networkInterfaces()).some((l) => l?.some((i) => i.address === addr))
+}
+
 /** Rate-limit key per client. X-Forwarded-For is read only when the TCP peer is a configured proxy, and then from the right: the entries the proxy itself added, never the client-sent front of the list, and only if they are real addresses. */
 export function clientKey(c: { req: { header(n: string): string | undefined }; env?: unknown }): string {
   const addr = socketAddr(c)
@@ -117,9 +124,11 @@ export function relayedAsPhone(p: Principal | null, c: { req: { header(n: string
 
 /** What every scoped token may always reach: its own token's upkeep and the server's name. */
 const SCOPE_BASE = ['/api/devices/me', '/api/instance']
-/** A scoped token (pairing `scope`) reaches only the prefixes plugins declare for that scope, plus its own upkeep. Unscoped principals are not limited here. */
-export function scopeAllows(ctx: Ctx, p: Principal, path: string): boolean {
+/** A scoped token (pairing `scope`) reaches only the prefixes plugins declare for that scope, plus its own upkeep; one with a closed scope only the exact routes its plugin lists. Unscoped principals are not limited here. */
+export function scopeAllows(ctx: Ctx, p: Principal, path: string, method?: string): boolean {
   if (!p.scope) return true
+  const closed = ctx.plugins.list().find((pl) => pl.closedScopes?.[p.scope!])?.closedScopes![p.scope]
+  if (closed) return closed.includes(`${method} ${path}`)
   const ok = (pre: string) => (pre.endsWith('/') ? path.startsWith(pre) : path === pre || path.startsWith(`${pre}/`))
   return SCOPE_BASE.some(ok) || ctx.plugins.list().some((pl) => pl.principalScopes?.[p.scope!]?.some(ok))
 }
