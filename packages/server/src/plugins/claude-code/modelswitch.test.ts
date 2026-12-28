@@ -103,6 +103,18 @@ t('Claude: a launch variable only a start can read is what a pick of Default run
   assert.deepEqual(x.fakes[0]!.models, ['haiku'])
 }))
 
+t('Claude: a fallback that is the model itself is left out, so the session still starts; a --model in the launch arguments does not undo a pick', [[init(), done(), { wait: new Gate().promise }], [init(), done()]], async (x) => withSettings({ model: 'sonnet' }, async () => {
+  writeLaunch(x.ctx, 'claude-code', 'default', { args: ['--model', 'haiku'] })
+  const id = await x.start({ cc: { fallbackModel: 'haiku' } })
+  await waitFor(() => x.get(id).sdkSessionId === 'sdk-1')
+  assert.deepEqual([x.fakes[0]!.options.model, x.fakes[0]!.options.extraArgs!.model], [undefined, 'haiku'])
+  await switchModel(x.ctx, x.get(id), { model: 'default' })
+  assert.deepEqual(x.fakes[0]!.models, ['haiku'])
+  await stop(x.ctx, id)
+  await startSession(x.ctx, x.get(id), 'go on')
+  assert.deepEqual([x.fakes[1]!.options.model, x.fakes[1]!.options.fallbackModel, x.fakes[1]!.options.extraArgs!.model], ['haiku', undefined, 'haiku'])
+}))
+
 t('Default is read where the session reads its settings: its launch folder, its own file, the sources it loads', [], async (x) => withSettings({ model: 'opus' }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-from-')), put = (at: string, j: object) => { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, JSON.stringify(j)) }
   try {
@@ -114,6 +126,11 @@ t('Default is read where the session reads its settings: its launch folder, its 
     assert.equal(s({ cc: { settingSources: ['project'] } }), undefined)
     assert.equal(s({ cc: { env: { ANTHROPIC_MODEL: 'fable' } } }), 'fable')
     assert.equal(s({ tainted: true }), undefined) // it does not load the user's own settings
+    assert.equal(s({ cc: { restricted: true } }), undefined)
+    x.ctx.settings.put({ plugins: { 'claude-code': { globalSetup: true } } }, 'owner'); assert.deepEqual([s({ tainted: true }), s({ origin: 'agent' })], [undefined, 'opus']) // the switch is for Bots' sessions
+    const caps = { from: 'session', at: 0, agents: [{ name: 'rev', model: 'haiku' }, { name: 'any', model: 'inherit' }] } as Rec['caps']
+    assert.deepEqual([s({ cc: { agent: 'rev' }, caps }), s({ cc: { agent: 'any' }, caps })], ['haiku', 'opus'])
+    writeLaunch(x.ctx, 'claude-code', 'default', { args: ['--model', 'fable'] }); assert.equal(s({ cc: { agent: 'rev' }, caps }), 'fable')
     assert.equal(s({ remote: { machineId: 'm2' } as never, awayModel: 'claude-haiku-5-5' }), 'claude-haiku-5-5')
     assert.equal(s({ remote: { machineId: 'm2' } as never }), undefined)
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }

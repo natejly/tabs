@@ -127,6 +127,10 @@ function rowsOf(ctx: Ctx, rec: Pick<Rec, 'engine' | 'profile'>): Stored[] {
   return ids.map((i) => coll(ctx).get(i)).filter((r): r is Stored => !!r)
 }
 
+/** The account's own arguments replace the engine's. */
+const argsOf = (rows: Stored[]): string[] => (rows.at(-1)?.args.length ? rows.at(-1)!.args : rows[0]?.args ?? [])
+/** The model Claude Code's launch arguments name, for a session with none of its own. */
+export const launchModel = (ctx: Ctx, rec: Pick<Rec, 'engine' | 'profile'>): string | undefined => claudeExtraArgs(argsOf(rowsOf(ctx, rec))).model ?? undefined
 /** One variable of a launch for showing, the account's over the engine's. undefined: not set. null: set to something only a start reads (sealed, or a secret's reference). */
 export function shownVar(ctx: Ctx, rec: Pick<Rec, 'engine' | 'profile'>, key: string): string | null | undefined {
   const v = rowsOf(ctx, rec).flatMap((r) => r.env).filter((e) => e.key === key).at(-1)
@@ -142,7 +146,7 @@ export function launchOf(ctx: Ctx, rec: Pick<Rec, 'engine' | 'profile'>, readRef
   const env: Record<string, string> = {}
   for (const r of rows) for (const v of r.env) { if (!readRefs && v.value && SECRET_REF.test(v.value)) continue; env[v.key] = resolveValue(ctx, v) } // a status poll must not open the password manager
   const bin = [...rows].reverse().find((r) => r.binary)?.binary
-  return { env, args: rows.at(-1)!.args.length ? rows.at(-1)!.args : rows[0]!.args, ...(bin ? { bin } : {}) } // the account's own arguments replace the engine's
+  return { env, args: argsOf(rows), ...(bin ? { bin } : {}) }
 }
 
 /** Read every secret-provider reference this launch needs (the password manager may take seconds), so the synchronous launchOf can use them. */

@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { CodeCaps } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { claudeCodingModel, ownerEnv } from './claudemodel.js'
-import { shownVar } from './enginelaunch.js'
+import { launchModel, shownVar } from './enginelaunch.js'
 import { claudeConfigRoot } from './profiles.js'
 import { effective } from './projectdefaults.js'
 import { config, originOf, useGlobalSetup, type Rec } from './store.js'
@@ -27,13 +27,15 @@ function mainCheckout(cwd: string): string | undefined {
 }
 
 type From = {
-  cwd?: string; /** The account the session runs under. */ profile?: Rec['profile']; /** Its own start options. */ cc?: Rec['cc']
+  cwd?: string; /** The account the session runs under. */ profile?: Rec['profile']; /** Its own start options. */ cc?: Rec['cc']; /** The model of the agent it was started as. */ agentModel?: string
   /** Which of Claude Code's settings files it loads (default: all). A Bot's session, or one that read untrusted content, does not load the user's. */ sources?: readonly string[]
   /** The launch variables as a start read them, when one did. */ launch?: Record<string, string | undefined>
 }
-/** The model the owner's own Claude Code setup names, as the CLI reads it (checked with 2.1.358): ANTHROPIC_MODEL in a settings file, then in the environment, then a settings file's `model`. Of the files: the session's own, the main checkout's local one, the folder's local one, its project's, the user's. (Claude Code's list always gives its built-in default for `default`, also when these say otherwise.) null: a launch variable names one that only a start reads. */
+/** The model the owner's own Claude Code setup names, as the CLI reads it (checked with 2.1.358): --model in the launch arguments, the model of the agent it starts as, ANTHROPIC_MODEL in a settings file, then in the environment, then a settings file's `model`. Of the files: the session's own, the main checkout's local one, the folder's local one, its project's, the user's. (Claude Code's list always gives its built-in default for `default`, also when these say otherwise.) null: a launch variable names one that only a start reads. */
 function claudeSetupModel(ctx: Ctx, o: From): string | null | undefined {
   if (ownerEnv.fake) return undefined // tests must not read the real ~/.claude
+  const asked = named(launchModel(ctx, { profile: o.profile })) ?? (o.agentModel === 'inherit' ? undefined : named(o.agentModel))
+  if (asked) return asked
   const main = o.cwd ? mainCheckout(o.cwd) : undefined, on = (s: string): boolean => o.sources?.includes(s) ?? true
   const files = [
     ...(o.cc?.settings ? [o.cc.settings] : []),
@@ -55,11 +57,12 @@ export function defaultModel(ctx: Ctx, o: From & { agentId?: string; /** A start
     ?? (o.away ? o.away.model : claudeSetupModel(ctx, o))
 }
 
-type Session = Pick<Rec, 'agentId' | 'cwd' | 'launchCwd' | 'remote' | 'origin' | 'tainted' | 'profile' | 'cc' | 'awayModel'>
+type Session = Pick<Rec, 'agentId' | 'cwd' | 'launchCwd' | 'remote' | 'origin' | 'tainted' | 'profile' | 'cc' | 'caps' | 'awayModel'>
 /** The model Default is in a session: what its row names and what a pick of it runs. */
 export function sessionDefault(ctx: Ctx, s: Session, launch?: From['launch']): string | null | undefined {
-  const sources = s.cc?.settingSources ?? (useGlobalSetup(ctx) || (originOf(s as Rec) === 'user' && !s.tainted) ? undefined : ['project', 'local'])
-  return defaultModel(ctx, { agentId: s.agentId, cwd: s.launchCwd ?? s.cwd, profile: s.profile, cc: s.cc, sources, launch, ...(s.remote ? { away: { model: s.awayModel } } : {}) }) // Claude Code reads the folder it was launched in, also after the session moved to a worktree
+  const own = originOf(s as Rec) === 'user' ? !s.tainted : useGlobalSetup(ctx) // as the runner's plainClaude and isolation: does it load the user's own settings
+  const sources = s.cc?.restricted ? [] : s.cc?.settingSources ?? (own ? undefined : ['project', 'local'])
+  return defaultModel(ctx, { agentId: s.agentId, cwd: s.launchCwd ?? s.cwd, profile: s.profile, cc: s.cc, agentModel: s.cc?.agent ? s.caps?.agents?.find((a) => a.name === s.cc!.agent)?.model : undefined, sources, launch, ...(s.remote ? { away: { model: s.awayModel } } : {}) }) // Claude Code reads the folder it was launched in, also after the session moved to a worktree
 }
 
 /** The exact model a listed short name stands for, so its name keeps the version when its own row is hidden. */
