@@ -11,7 +11,7 @@ import { endAccess } from './localserving'
 
 // The owner's computers pairing by themselves, end to end: a real server each, on its own port and data folder, and the app's real pairing code against them. Only Tailscale, native windows and the
 // addresses are stand-ins: every computer is 100.64.0.x:4000 to the others and 127.0.0.1:4000 to itself. Needs --experimental-test-module-mocks.
-interface Pc { id: string; /** The machine id in its data folder: a copy of that folder has the same. */ mid: string; ip: string; root: string; port: number; token: string; ctx: any; app: any; ls: any; notes: string[]; /** What each note said below its title. */ bodies: string[]; open: boolean; asks: string[]; /** The address its server listens at: the one it was opened with, whatever Tailscale says now. */ bound: string; /** What its server was told to listen at. */ binds: object[]; /** How often its daemon was told that the servers it serves changed. */ synced: number; dropAnswer?: boolean; lag?: boolean; starts: number
+interface Pc { id: string; /** What Tailscale calls it. */ ts: string; /** The machine id in its data folder: a copy of that folder has the same. */ mid: string; ip: string; root: string; port: number; token: string; ctx: any; app: any; ls: any; notes: string[]; /** What each note said below its title. */ bodies: string[]; open: boolean; asks: string[]; /** The address its server listens at: the one it was opened with, whatever Tailscale says now. */ bound: string; /** What its server was told to listen at. */ binds: object[]; /** How often its daemon was told that the servers it serves changed. */ synced: number; dropAnswer?: boolean; lag?: boolean; starts: number
   /** Its answer to a question of the app; the default says yes to pairing by hand, and no to the rest. */
   answer?: (message: string) => { response: number; checkboxChecked?: boolean } | Promise<{ response: number; checkboxChecked?: boolean }>
   /** Tabs is closed there, and another program on its address vouches for this machine id. */
@@ -36,7 +36,7 @@ mock.module(here('./paths.ts'), { namedExports: { dataRoot: () => on().root, dat
 mock.module(here('./notify.ts'), { namedExports: { nativeNote: (n: { title: string; body: string }) => ({ show() { on().notes.push(n.title); on().bodies.push(n.body) } }) } })
 mock.module(here('./workspaceMain.ts'), { namedExports: { switchBackend() {}, removeBackendAndSwitch: async (id: string, last: () => Promise<unknown>) => { const ok = on().ls.removeBackend(id); await last(); return { ok } } } })
 const realTailscale = await import(here('./tailscale.ts?real'))
-const status = () => ({ BackendState: 'Running', Self: { UserID: 7 }, Peer: Object.fromEntries(net.filter((p) => p !== on()).map((p) => [p.id, { ID: `n-${p.id}`, UserID: 7, OS: 'linux', Online: true, DNSName: `${p.id}.t1.ts.net.`, TailscaleIPs: [p.ip] }])) })
+const status = () => ({ BackendState: 'Running', Self: { UserID: 7 }, Peer: Object.fromEntries(net.filter((p) => p !== on()).map((p) => [p.id, { ID: `n-${p.ts}`, UserID: 7, OS: 'linux', Online: true, DNSName: `${p.ts}.t1.ts.net.`, TailscaleIPs: [p.ip] }])) })
 mock.module(here('./tailscale.ts'), { namedExports: { ...realTailscale, computers: (known: unknown, d: object) => realTailscale.computers(known, { ...d, cli: 'x', run: async () => JSON.stringify(status()) }), status: async () => ({}), ipOf: async () => undefined, tailscaleIp: async () => ({ installed: true, ip: on().ip }), reachable: async () => true } })
 
 const wire = globalThis.fetch
@@ -64,9 +64,9 @@ after(() => { for (const c of closers) c(); mock.restoreAll() })
 const start = (pc: Pc) => me.run(pc, async () => { pc.app = await import(here(`./pairing.ts?${pc.id}-${pc.starts++}`)) })
 async function computer(id: string, ip: string, mid = id): Promise<Pc> {
   const [{ createApp }, { FakeClaude, makeCtx }, { ensureToken }, { tailnetSeam }, { serve }] = await Promise.all([server('http.ts'), server('testutil.ts'), server('config.ts'), server('plugins/devices/index.ts'), import(here('../../../server/node_modules/@hono/node-server/dist/index.mjs'))])
-  tailnetSeam.callerAt = async (from: string) => { const p = net.find((x) => x.ip === from && x !== me.getStore()); return p ? { name: p.id, names: [`n-${p.id}`, `${p.id}.t1.ts.net`] } : 'other' }
+  tailnetSeam.callerAt = async (from: string) => { const p = net.find((x) => x.ip === from && x !== me.getStore()); return p ? { name: p.ts, names: [`n-${p.ts}`, p.ip, `${p.ts}.t1.ts.net`] } : 'other' }
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
-  const pc: Pc = { id, mid, ip, root, port: 0, token: ensureToken(root), ctx, app: null, ls: await import('./local-settings'), notes: [], bodies: [], open: true, asks: [], bound: ip, binds: [], synced: 0, starts: 0 }
+  const pc: Pc = { id, ts: id, mid, ip, root, port: 0, token: ensureToken(root), ctx, app: null, ls: await import('./local-settings'), notes: [], bodies: [], open: true, asks: [], bound: ip, binds: [], synced: 0, starts: 0 }
   const app = createApp(ctx, pc.token)
   const s = serve({ port: 0, hostname: '127.0.0.1', fetch: (r: Request, env: object) => {
     const headers = new Headers(r.headers), from = headers.get('x-test-from') ?? 'none'
@@ -528,13 +528,22 @@ test('ending a computer\'s access ends every sign-in it has, also one for part o
   }
 })
 
+const claudeCode = (f: string): Promise<any> => server(`plugins/claude-code/${f}.ts`)
+/** The server of `from` links itself to that of `to`, as it does with nobody asked. `start`: a coding session there. */
+async function linked(from: Pc, to: Pc): Promise<{ row: string; start(): Promise<{ status: number; body: { id: string } }> }> {
+  const peers = await claudeCode('peers'), c = await code(to, { scope: 'code' }), { id, deviceId } = await me.run(from, () => peers.pairPeer(from.ctx, { url: `http://${to.ip}:4000`, code: c, name: to.id }, 'test'))
+  return { row: deviceId as string, start: () => me.run(from, async () => peers.startOnPeer(from.ctx, await peers.retryPeer(from.ctx, id), { scratch: true, engine: 'claude-code', prompt: 'x' }, 'test')) }
+}
+const sessionsAt = (pc: Pc): string[] => pc.ctx.store('claude_code_sessions').list().map((s: { id: string }) => s.id)
+/** Starts one over that link, and it runs at `at`. */
+async function runs(link: { start(): Promise<{ status: number; body: { id: string } }> }, at: Pc, what?: string): Promise<void> {
+  const had = sessionsAt(at), { status, body } = await link.start()
+  assert.deepEqual([status, sessionsAt(at).filter((x) => !had.includes(x))], [200, [body.id]], what)
+  const runner = await claudeCode('runner')
+  await me.run(at, () => runner.stop(at.ctx, body.id))
+}
+
 test('the links for coding sessions end with the access and are back with it, whichever way the owner does both', async () => {
-  const [peers, runner] = await Promise.all(['peers', 'runner'].map((f) => server(`plugins/claude-code/${f}.ts`)))
-  /** The server of `from` links itself to that of `to`, as it does with nobody asked. */
-  const linked = async (from: Pc, to: Pc) => {
-    const c = await code(to, { scope: 'code' }), { id, deviceId } = await me.run(from, () => peers.pairPeer(from.ctx, { url: `http://${to.ip}:4000`, code: c, name: to.id }, 'test'))
-    return { row: deviceId as string, start: () => me.run(from, async () => peers.startOnPeer(from.ctx, await peers.retryPeer(from.ctx, id), { scratch: true, engine: 'claude-code', prompt: 'x' }, 'test')) }
-  }
   for (const [n, how] of [[81, 'end'], [82, 'remove'], [83, 'remove, server off']] as const) {
     const [a, b] = await two(n), toB = await linked(a, b), toA = await linked(b, a) // first in the lists there: ended on its own it would not come back
     await round(a, b); await round(a, b)
@@ -547,16 +556,12 @@ test('the links for coding sessions end with the access and are back with it, wh
       await until(() => !live(a).length) // b leaves a too
     }
     assert.deepEqual(live(b), [], how)
-    await assert.rejects(toB.start(), /no longer accepts this link/)
+    await assert.rejects(toB.start(), /no longer accepts this link\. Link it again, so nothing was started\.$/)
     if (how === 'end') assert.equal(await yes(b, () => yes(a, () => me.run(b, () => b.app.askPairBack(id)))), 'both')
     else assert.equal((await press(a, b, true)).back, 'asked') // b removed a, so its owner is asked there, and says yes
     await yes(b, () => until(() => live(a).includes(b.id)))
     assert.deepEqual([live(b).sort(), live(a).sort()], [[a.id, toB.row].sort(), [b.id, toA.row].sort()], how)
-    for (const [link, at] of [[toB, b], [toA, a]] as const) {
-      const { status, body } = await link.start()
-      assert.deepEqual([status, at.ctx.store('claude_code_sessions').list().map((s: { id: string }) => s.id)], [200, [body.id]], how)
-      await me.run(at, () => runner.stop(at.ctx, body.id))
-    }
+    for (const [link, at] of [[toB, b], [toA, a]] as const) await runs(link, at, how)
   }
 })
 
@@ -959,5 +964,69 @@ test('after a join link the other computer still gets in by itself when the box 
     assert.equal((await me.run(a, () => a.app.joinNodes(link))).ok, true); a.answer = undefined
     await round(b); await round(b)
     assert.deepEqual([live(a), list(b).length], box ? [[b.id], 1] : [[], 0])
+  }
+})
+
+test('a computer that was taken out of Tailscale and added again: after a Revoke none of its links starts a coding session, from before or after', async () => {
+  const [a, b] = await two(90)
+  await round(a, b); await round(a, b)
+  const before = await linked(a, b), had = list(a).map((x) => [x.id, x.token])
+  a.ts = 'a90-1'; a.ip = '100.64.90.11'
+  await round(a, b); await round(a, b)
+  assert.deepEqual([list(a).map((x) => [x.id, x.token]), (await seen(a)).both, (await seen(b)).both], [had, true, true]) // the same pairing goes on
+  const after_ = await linked(a, b)
+  await runs(before, b); await runs(after_, b)
+  await me.run(b, () => endAccess(b.app.serving, a.id))
+  const ran = sessionsAt(b)
+  for (const link of [before, after_]) await assert.rejects(link.start(), /no longer accepts this link/)
+  await round(a, b)
+  assert.deepEqual([live(b), sessionsAt(b), served(b)], [[], ran, [false]])
+})
+
+/** 31 days later: nothing was used since. */
+const monthOff = (...pcs: Pc[]) => { for (const pc of pcs) for (const d of devices(pc)) pc.ctx.store('devices').put({ ...d, expiresAt: Date.now() - 1 }) }
+
+test('both off for more than 30 days: the sign-ins are renewed by themselves, and with them the links for coding sessions; one the owner ended on its own stays ended and is in nobody\'s way', async () => {
+  for (const [n, ends] of [[91, false], [92, true]] as const) {
+    const [a, b] = await two(n)
+    await round(a, b); await round(a, b)
+    const link = await linked(a, b)
+    if (ends) await me.run(b, () => endAccess(b.app.serving, link.row))
+    monthOff(a, b)
+    await Promise.all([start(a), start(b)])
+    assert.deepEqual([(await seen(a)).alone, (await seen(b)).alone], ['soon', 'soon'])
+    await round(a, b); await round(a, b)
+    assert.deepEqual([(await seen(a)).both, (await seen(b)).both, live(a), live(b).sort()], [true, true, [b.id], ends ? [a.id] : [a.id, link.row].sort()])
+    if (ends) await assert.rejects(link.start(), /no longer accepts this link/); else await runs(link, b)
+  }
+})
+
+test('a link for coding sessions alone is not the other direction: the row does not say that both can use each other', async () => {
+  const [a, b] = await two(93)
+  await Promise.all([flip(a, false), flip(b, false)])
+  assert.equal((await yes(b, async () => me.run(b, async () => b.app.joinNodes(encodeJoin([{ name: 'a', url: `http://${a.ip}:4000`, code: await code(a) }]))))).ok, true)
+  const link = await linked(a, b)
+  const row = await seen(b)
+  assert.deepEqual([row.paired, row.both, row.alone, row.said, live(b)], [true, undefined, undefined, undefined, [link.row]])
+  await redeem(a, b, await code(b), a.id)
+  assert.equal((await seen(b)).both, true)
+})
+
+test('the update: what came later counts, a Revoke or the pairing the other way; a computer that had left by itself was not ended here', async () => {
+  for (const [n, revoked, itself, serves] of [[94, -5000, false, true], [95, 5000, false, false], [96, 5000, true, true]] as const) {
+    const [a, b] = await two(n), at = Date.now() - 60_000
+    // As the version before kept them: when the two were paired, and that a sign-in is over.
+    const { deviceToken } = (await (await redeem(a, b, await code(b), a.id)).json()) as { deviceToken: string }
+    writeFileSync(join(a.root, 'settings.json'), JSON.stringify({ backends: [{ id: 'x', name: b.id, url: `http://${b.ip}:4000`, token: deviceToken, kind: 'remote', grant: 'owner', pairedAt: at, lastUsedAt: at, machineId: b.id }], activeBackendId: 'local' }))
+    a.ctx.store('devices').put({ id: b.id, label: b.id, platform: 'linux', tokenHash: 'x', createdAt: 1, lastSeenAt: 1, grant: 'owner', revokedAt: at + revoked })
+    a.ctx.audit.log('device_revoked', undefined, { deviceId: b.id, by: itself ? b.id : 'owner', ...(itself ? { self: true } : {}) })
+    await a.ctx.plugins.get('devices').migrate(a.ctx)
+    await start(a); await round(a); await round(a)
+    const row = await seen(a)
+    assert.deepEqual([served(a), row.paired, row.both, /Its access here was ended/.test(row.said ?? '')], [[serves], true, undefined, !serves], `case ${n}`)
+    if (!serves) continue
+    a.ctx.store('devices').put({ ...a.ctx.store('devices').get(b.id), notHere: undefined, revokedAt: Date.now() }) // a Revoke since
+    await round(a)
+    assert.deepEqual(served(a), [false], `case ${n}`)
   }
 })

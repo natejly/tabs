@@ -8,7 +8,7 @@ export const LOCAL_ID = 'local'
 
 /** What only this app keeps with an entry. */
 export interface Entry extends Backend {
-  /** When the owner said by hand that its server may run things here. The server here may still have it as revoked, until that computer is back in: a no from before this is no new one. */
+  /** When the owner said by hand that its server may run things here. The server here may still have it as revoked, until that computer is back in: a no from before this is no new one. 0: it was added with nobody asked, so any no counts. Absent: when it was paired says it, as an older version kept no more. */
   letIn?: number
   /** `noServe` because its access here was ended: over once the owner lets it in again with a code. Without this it is the owner's own no, which stays. */
   ended?: true
@@ -106,8 +106,8 @@ export function afterRevoked(list: readonly Entry[], here: Access): Entry[] | nu
   let changed = false
   const next = list.map((b): Entry => {
     if (b.kind !== 'remote') return b
-    const at = endedHere(b, list, here), out = at !== undefined
-    if (out ? (b.letIn === undefined ? b.noServe : at <= b.letIn) : b.letIn === undefined) return b
+    const at = endedHere(b, list, here), out = at !== undefined, yes = b.letIn ?? (at ? b.pairedAt : 0) // an older server does not say when
+    if (out ? b.noServe || (yes > 0 && at <= yes) : !b.letIn) return b
     changed = true
     const { letIn: _was, ...rest } = b
     return out ? { ...rest, noServe: true, ended: true } : rest
@@ -132,7 +132,7 @@ export function keepOut(list: readonly Backend[], removed: readonly string[][], 
 export function upsertRemote(list: readonly Entry[], p: { url: string; token: string; name: string; id?: string; grant?: PairGrant; secrets?: boolean; /** The owner's answer whether its server may run things here; absent: they were not asked, so an earlier one stays. */ noServe?: boolean; oneWay?: boolean; machineId?: string; /** It is another computer than the one listed with this machine id. */ apart?: boolean }, now = Date.now(), newId: () => string = () => randomUUID().slice(0, 8)): { backends: Entry[]; id: string } {
   const remotes = list.filter((b) => b.kind === 'remote')
   const hit = remotes.find((b) => b.token === p.token) ?? remotes.find((b) => b.id === p.id) ?? remotes.find((b) => keyOf(b.url) === keyOf(p.url)) ?? (p.apart ? undefined : remotes.find((b) => !!p.machineId && b.machineId === p.machineId))
-  const url = hit?.token === p.token ? hit.url : p.url, letIn = p.noServe === undefined ? hit?.letIn : p.noServe ? undefined : now // the url the token was given at
+  const url = hit?.token === p.token ? hit.url : p.url, letIn = p.noServe ?? hit?.noServe ? undefined : p.noServe === undefined ? hit?.letIn ?? 0 : now // the url the token was given at
   const routes = (prev?: Backend): string[] => {
     const had = prev ? [prev.url, ...(prev.routes ?? [])].filter((u) => keyOf(u) !== keyOf(url)) : []
     return [url, ...had].some((u) => keyOf(u) === keyOf(p.url)) ? had.slice(0, MAX_ROUTES) : [...had.slice(0, MAX_ROUTES - 1), p.url]

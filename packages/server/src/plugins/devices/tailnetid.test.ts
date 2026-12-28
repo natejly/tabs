@@ -140,12 +140,13 @@ test('a revoked computer stays out under a new machine id at the same address, u
 })
 
 test('a computer paired before addresses were kept is known by the one it asks from', async () => {
-  const { ctx, app, view, cleanup } = rig()
+  const { ctx, app, who, view, cleanup } = rig()
   try {
+    who.caller = { name: 'air', names: ['nA', '100.64.0.41', 'air.t1.ts.net'] }
     const now = Date.now()
     rows(ctx).put({ id: 'm-old', label: 'Air', platform: 'darwin', tokenHash: sha('t'), createdAt: now, lastSeenAt: now, grant: 'owner', names: ['air.t1.ts.net', '100.64.0.40'] })
     await app.request('/api/devices/me', { headers: { authorization: 'Bearer t', host: '100.64.0.1:4000' } }, from('100.64.0.41'))
-    assert.deepEqual((await view()).inside, [['m-old', 'air.t1.ts.net', '100.64.0.41']])
+    assert.deepEqual((await view()).inside, [['m-old', 'air.t1.ts.net', '100.64.0.41', 'nA']])
   } finally { cleanup() }
 })
 

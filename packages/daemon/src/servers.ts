@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -67,6 +67,16 @@ export function joinedNow(root: string, token: string): void {
   writePrivateText(serversFile(root), JSON.stringify(readList(root).map((x) => (isEntry(x) && x.deviceToken === token ? { ...x, joinedAt: Date.now() } : x)), null, 2))
 }
 
+/** The servers, each one joined in the terminal with when that was. A version from before that was kept wrote the file at each join, so an end from before that is not about it. */
+export function datedServers(root: string): ServerEntry[] {
+  const l = readList(root), undated = (x: unknown): x is ServerEntry => isEntry(x) && x.source !== 'desktop' && typeof x.joinedAt !== 'number'
+  if (l.some(undated)) {
+    const joinedAt = Math.ceil(statSync(serversFile(root)).mtimeMs) + 20 // the clock of files is a little behind
+    writePrivateText(serversFile(root), JSON.stringify(l.map((x) => (undated(x) ? { ...x, joinedAt } : x)), null, 2))
+  }
+  return loadServers(root)
+}
+
 /** Keeps which computer the server of this pairing is on, asked while it is joined or connected at `at`. The first answer stays: once the owner has ended that computer's access here, its server is not the one to say who it is. */
 export async function learnMachine(root: string, e: ServerEntry, at: string, f: typeof fetch = fetch): Promise<void> {
   const said = e.machineId ? undefined : await machineOf(at, e.deviceToken, f)
@@ -90,7 +100,7 @@ export function listLostAt(root: string): number {
   try { return Math.max(0, ...readdirSync(root).map((n) => Number(/^settings\.json\.corrupt-(\d+)$/.exec(n)?.[1] ?? 0))) } catch { return 0 }
 }
 
-interface AppEntry { id?: unknown; kind?: unknown; url?: unknown; token?: unknown; routes?: unknown; was?: unknown; noServe?: unknown; letIn?: unknown; machineId?: unknown }
+interface AppEntry { id?: unknown; kind?: unknown; url?: unknown; token?: unknown; routes?: unknown; was?: unknown; noServe?: unknown; letIn?: unknown; pairedAt?: unknown; machineId?: unknown }
 /** The app's list of servers (settings.json). Undefined: it has none yet. Throws when it cannot be read. */
 function appList(root: string): { list?: AppEntry[]; old?: unknown } {
   let s: { backends?: unknown; remoteServer?: { url?: unknown } | null } | null = {}
@@ -98,11 +108,12 @@ function appList(root: string): { list?: AppEntry[]; old?: unknown } {
   return Array.isArray(s?.backends) ? { list: (s.backends as (AppEntry | null)[]).filter((b): b is AppEntry => !!b && b.kind !== 'local') } : { old: s?.remoteServer?.url }
 }
 
-/** What the app's list says about the server with this id: when the owner last said by hand that it may run things here (0: did not), and which computer it is on. */
-export function appSays(root: string, id: string | undefined): { letIn: number; machineId?: string } {
+/** What the app's list says about a server it handed over: when the owner last said by hand that it may run things here (0: did not; what an older version left goes by when it was paired, and has no id here), and which computer it is on. */
+export function appSays(root: string, e: ServerEntry): { letIn: number; machineId?: string } {
   let b: AppEntry | undefined
-  try { b = id ? appList(root).list?.find((x) => x.id === id) : undefined } catch { /* not readable: nothing said */ }
-  return { letIn: typeof b?.letIn === 'number' ? b.letIn : 0, ...(typeof b?.machineId === 'string' && b.machineId ? { machineId: b.machineId } : {}) }
+  try { b = appList(root).list?.find((x) => (e.id ? x.id === e.id : x.token === e.deviceToken)) } catch { /* not readable: nothing said */ }
+  const [letIn = 0] = [b?.letIn, b?.pairedAt].filter((x) => typeof x === 'number')
+  return { letIn, ...(typeof b?.machineId === 'string' && b.machineId ? { machineId: b.machineId } : {}) }
 }
 
 /** The app's own entry for a pairing (by its token) or for what is filed under an id: that id, and the token's fingerprint. A server listed twice goes by the first. Undefined: not in its list. */

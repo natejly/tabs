@@ -5,7 +5,7 @@ import { endedAt } from '@tabs/protocol/access'
 import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { rows, sha, tailnetSeam } from './index.js'
+import devices, { rows, sha, tailnetSeam } from './index.js'
 import { idIn, idOut, machineIdIn } from './rules.js'
 import type { OwnComputer } from './tailnetid.js'
 
@@ -16,8 +16,8 @@ const BAD = ['me', 'pair', 'phone', '.', '..', 'a/b', 'a b', '', 'x'.repeat(201)
 
 function rig() {
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
-  const real = { ...tailnetSeam }, token = ensureToken(root), app = createApp(ctx, token), who = { caller: BOX }
-  tailnetSeam.callerAt = async () => who.caller
+  const real = { ...tailnetSeam }, token = ensureToken(root), app = createApp(ctx, token), who = { caller: BOX }, out = { /** Tailscale here does not answer. */ silent: false }
+  tailnetSeam.callerAt = async (ip) => out.silent ? 'unknown' : [who.caller, BOX, STUDIO].find((c) => c.names.includes(ip)) ?? 'other'
   tailnetSeam.vouched = async () => 'yes'
   const here = () => who.caller.names[1]!
   const call = (method: string, path: string, o: { token?: string | null; body?: unknown; addr?: string } = {}) => {
@@ -38,13 +38,13 @@ function rig() {
   const revoke = async (id: string) => (await call('DELETE', `/api/devices/${encodeURIComponent(id)}`)).status
   const leave = async (t: string) => assert.equal((await call('POST', '/api/devices/me/leave', { token: t })).status, 200)
   const put = (body: object) => call('PUT', '/api/devices/pair/tailnet', { body })
-  const view = () => json<{ inside: string[][]; revoked: string[][]; ended: { names: string[]; at: number }[]; news: { id: string; name: string }[] }>(call('GET', '/api/devices/pair/tailnet'))
+  const view = () => json<{ inside: string[][]; parts: string[]; revoked: string[][]; ended: { names: string[]; at: number }[]; news: { id: string; name: string }[] }>(call('GET', '/api/devices/pair/tailnet'))
   /** The link for coding sessions that a computer's server gets with nobody asked: its token. */
   const linked = async () => { const x = await redeem(await code({ grant: 'owner', scope: 'code' })); assert.equal(x.status, 200, await x.clone().text()); return ((await x.json()) as PairCompleteResponse).deviceToken }
   /** What the server of a linked computer asks all the time. */
   const drives = async (t: string, addr = here()) => (await call('GET', '/api/claude-code/sessions', { token: t, addr })).status === 200
   const bind = (body?: object) => json<BindStatus>(body ? call('PUT', '/api/bind', { body }) : call('GET', '/api/bind'))
-  return { ctx, app, who, call, json, alone, said, enter, code, redeem, withCode, linked, drives, status, live, revoke, leave, put, view, bind, cleanup: () => { Object.assign(tailnetSeam, real); cleanup() } }
+  return Object.assign(out, { ctx, app, who, call, json, alone, said, enter, code, redeem, withCode, linked, drives, status, live, revoke, leave, put, view, bind, cleanup: () => { Object.assign(tailnetSeam, real); cleanup() } })
 }
 
 test('a computer id is one that Revoke can name: no part of a device route, and nothing an address changes on the way', async () => {
@@ -586,5 +586,207 @@ test('the app and the daemon hear when each access was ended', async () => {
     await r.revoke('m1')
     const v = (await r.view()) as unknown as { revoked: string[][]; revokedAt: number[] }
     assert.deepEqual([v.revoked.length, v.revokedAt.length, v.revokedAt[0]! >= from], [1, 1, true])
+  } finally { r.cleanup() }
+})
+
+/** The box once it was taken out of Tailscale and added again: another address, node id and DNS name. */
+const AGAIN: OwnComputer = { name: 'box-1', names: ['nB2', '100.64.0.19', 'box-1.t1.ts.net'] }
+const answered = () => new Promise((f) => setTimeout(f, 5))
+
+test('a computer that is new to Tailscale is still the one it was: Revoke ends its links and other sign-ins from before and after, and it stays out under any id', async () => {
+  for (const how of ['by itself', 'with a code']) for (const silent of [false, true]) {
+    const r = rig(), what = `${how}, ${silent ? 'Tailscale silent at first' : 'named at once'}`
+    try {
+      const main = how === 'by itself' ? await r.enter('m1') : await r.withCode({ grant: 'owner' }, 'm1'), other = await r.enter('m-other'), before = await r.linked()
+      r.who.caller = AGAIN
+      r.silent = silent
+      assert.equal((await r.call('GET', '/api/agents', { token: main, addr: '100.64.0.19' })).status, 200)
+      await answered()
+      r.silent = false
+      const after = await r.linked(), second = await r.enter('m-second')
+      assert.ok(await r.drives(after), what)
+      if (!silent) assert.deepEqual(rows(r.ctx).get('m1')!.names!.sort(), ['nB', 'box.t1.ts.net', ...AGAIN.names].sort(), what)
+      assert.equal(await r.revoke('m1'), 200)
+      assert.deepEqual(r.live(), [], what)
+      assert.deepEqual([await r.drives(before), await r.drives(after), ...await Promise.all([main, other, second].map((t) => r.status('/api/devices/me', t)))], [false, false, 401, 401, 401], what)
+      assert.deepEqual([await r.said('m1'), await r.said('m-account')], [[409, 'removed'], [409, 'removed']], what)
+      assert.equal((await r.redeem(await r.code({ grant: 'owner', scope: 'code' }))).status, 403, what)
+    } finally { r.cleanup() }
+  }
+})
+
+test('a code for full control takes the place of a sign-in made without one, also when its computer is new to Tailscale', async () => {
+  for (const silent of [false, true]) {
+    const r = rig()
+    try {
+      const main = await r.enter('m1'), before = await r.linked()
+      r.who.caller = AGAIN
+      r.silent = silent
+      await r.call('GET', '/api/devices/me', { token: main, addr: '100.64.0.19' }) // the app there first asks if it has one
+      await answered()
+      r.silent = false
+      await r.withCode({ grant: 'owner' }, 'm1')
+      assert.equal(await r.status('/api/devices/me', main), 401)
+      await r.revoke('m1')
+      assert.deepEqual([r.live(), await r.drives(before)], [[], false], `silent: ${silent}`) // the new one knows what that computer was called before
+    } finally { r.cleanup() }
+  }
+})
+
+test('Tailscale said nothing while a computer was new to it: it is asked again before the owner says no, and when that computer asks to come in', async () => {
+  const moved = async (r: ReturnType<typeof rig>, ...tokens: string[]) => {
+    r.who.caller = AGAIN; r.silent = true
+    for (const token of tokens) await r.call('GET', '/api/agents', { token, addr: '100.64.0.19' })
+    await answered()
+  }
+  let r = rig()
+  try { // a sign-in with the new names only is of the same computer
+    const main = await r.enter('m1')
+    r.who.caller = AGAIN
+    await r.enter('m-second')
+    await moved(r, main)
+    r.silent = false
+    await r.revoke('m1')
+    assert.deepEqual(r.live(), [])
+  } finally { r.cleanup() }
+
+  r = rig()
+  try { // the app says no by the names it has now
+    await moved(r, await r.enter('m1'))
+    r.silent = false
+    await r.put({ lists: { removed: [], refused: [['m-x', 'box-1.t1.ts.net', '100.64.0.19']], unsure: false } })
+    assert.deepEqual(r.live(), [])
+  } finally { r.cleanup() }
+
+  r = rig()
+  try { // still nothing at the Revoke
+    await moved(r, await r.enter('m1'))
+    await r.revoke('m1')
+    r.silent = false
+    assert.deepEqual(await r.said('m-account'), [409, 'removed'])
+  } finally { r.cleanup() }
+
+  r = rig()
+  try { // a link made meanwhile gets its names once it is used, and is found by them at the next address
+    r.silent = true
+    const link = await r.linked()
+    r.silent = false
+    assert.equal(await r.drives(link), true)
+    await answered()
+    r.who.caller = { ...BOX, names: ['nB', '100.64.0.29', 'box.t1.ts.net'] }
+    await r.enter('m1')
+    await r.revoke('m1')
+    assert.deepEqual(r.live(), [])
+  } finally { r.cleanup() }
+})
+
+test('a link that nobody used between the change and the Revoke does nothing until Tailscale said whose it is, then it ends; one of another computer at that address goes on', async () => {
+  const r = rig()
+  try {
+    await r.enter('m1')
+    const before = await r.linked()
+    rows(r.ctx).put({ ...rows(r.ctx).get('m1')!, expiresAt: Date.now() - 1 })
+    r.who.caller = AGAIN
+    await r.enter('m1')
+    await r.revoke('m1')
+    assert.equal(r.live().length, 1) // nothing ties the link to it yet
+    assert.equal(await r.drives(before), false)
+    await answered()
+    assert.deepEqual([r.live(), await r.drives(before)], [[], false])
+
+    r.who.caller = STUDIO
+    const studio = await r.linked()
+    r.who.caller = { ...STUDIO, names: ['nC', '100.64.0.19', 'studio.t1.ts.net'] }
+    await r.drives(studio)
+    await answered()
+    assert.equal(await r.drives(studio), true)
+  } finally { r.cleanup() }
+})
+
+test('a second sign-in without a code that is seen only after the Revoke to be of that computer ends then; one made since stays', async () => {
+  const r = rig()
+  try {
+    const other = await r.enter('m-other')
+    r.who.caller = AGAIN
+    await r.enter('m1')
+    await r.revoke('m1')
+    assert.deepEqual(r.live(), ['m-other'])
+    await r.call('GET', '/api/agents', { token: other, addr: '100.64.0.19' })
+    await answered()
+    assert.deepEqual([r.live(), await r.status('/api/devices/me', other)], [[], 401])
+    const now = await r.withCode({ grant: 'owner' }, 'm-now')
+    r.who.caller = { ...AGAIN, names: ['nB2', '100.64.0.39', 'box-1.t1.ts.net'] }
+    await r.call('GET', '/api/agents', { token: now, addr: '100.64.0.39' })
+    await answered()
+    assert.deepEqual(r.live(), ['m-now'])
+  } finally { r.cleanup() }
+})
+
+test('a link that ran out while its computer was away works again with it; not one ended on its own, nor that of a computer before it with the same name', async () => {
+  const r = rig(), full = { grant: 'owner' }, away = () => { for (const d of rows(r.ctx).list()) rows(r.ctx).put({ ...d, expiresAt: Date.now() - 1 }) }
+  try {
+    await r.enter('m1')
+    const link = await r.linked(), ended = await r.withCode({ ...full, scope: 'code' }, 'm-ended')
+    await r.revoke('m-ended')
+    away()
+    assert.equal(await r.drives(link), false)
+    r.who.caller = { ...BOX, names: ['nNew', '100.64.0.29', 'box.t1.ts.net'] }
+    await r.withCode(full, 'm-new')
+    assert.equal(await r.drives(link, '100.64.0.9'), false)
+    r.who.caller = BOX
+    await r.withCode({}, 'm-less')
+    assert.equal(await r.drives(link), false)
+    await r.withCode(full, 'm1')
+    assert.deepEqual([await r.drives(link), await r.drives(ended)], [true, false])
+  } finally { r.cleanup() }
+})
+
+test('a link ended on its own does not keep its computer from renewing a sign-in that ran out; the link stays ended, and a Revoke of the computer still counts', async () => {
+  const r = rig(), link = { grant: 'owner', scope: 'code' }
+  try {
+    await r.enter('m1')
+    const l = await r.withCode(link, 'm-link')
+    await r.revoke('m-link')
+    assert.deepEqual((await r.view()).revoked, [])
+    rows(r.ctx).put({ ...rows(r.ctx).get('m1')!, expiresAt: Date.now() - 1 })
+    assert.deepEqual((await r.view()).revoked, [])
+    assert.equal((await r.redeem(await r.code(link))).status, 403) // a new link waits for the computer
+    assert.equal(await r.said('m1'), 'in')
+    assert.equal(await r.drives(l), false)
+    await r.revoke('m1')
+    assert.deepEqual([await r.said('m1'), await r.said('m2')], [[409, 'removed'], [409, 'removed']])
+  } finally { r.cleanup() }
+})
+
+test('the app hears which sign-ins are for a part of this server only', async () => {
+  const r = rig()
+  try {
+    await r.withCode({ grant: 'owner' }, 'm1'); await r.withCode({}, 'm-less'); await r.withCode({}, 'chrome-1', 'web')
+    await r.withCode({ grant: 'owner', scope: 'code' }, 'm-link'); await r.withCode({ grant: 'owner', scope: 'mesh' }, 'm-server')
+    const v = await r.view()
+    assert.deepEqual([v.inside.map((g) => g[0]).sort(), v.parts.sort()], [['chrome-1', 'm-less', 'm-link', 'm-server', 'm1'], ['chrome-1', 'm-link', 'm-server']])
+  } finally { r.cleanup() }
+})
+
+test('the update: a computer that had left by itself was not ended by the owner; the audit says which, once', async () => {
+  const r = rig(), at = Date.now() - 1000
+  /** A row as the version before kept it, and what that logged. */
+  const old = (id: string, by: string, more: object = {}, row: object = {}) => {
+    rows(r.ctx).put({ id, label: id, platform: 'linux', tokenHash: sha(id), createdAt: 1, lastSeenAt: 1, grant: 'owner', revokedAt: at, ...row })
+    r.ctx.audit.log('device_revoked', undefined, { deviceId: id, by, ...more })
+  }
+  const ended = async () => (await r.view()).ended.map((e) => e.names[0]).sort()
+  try {
+    old('m-left', 'm-left', { self: true }); old('m-its', 'm-left', { cascadeFrom: 'm-left' }); old('m-unlinked', 'm-unlinked', { self: true }, { scope: 'code' })
+    old('m-back', 'm-back', { self: true }); old('m-back', 'owner') // it was paired again since, and then revoked
+    old('m-ended', 'owner'); old('m-under', 'owner', { cascadeFrom: 'm-ended' }); old('m-own', 'm-own'); old('m-below', 'm-own', { cascadeFrom: 'm-own' }) // Revoke pressed there
+    assert.equal((await ended()).length, 7)
+    devices.migrate!(r.ctx)
+    assert.deepEqual(await ended(), ['m-back', 'm-below', 'm-ended', 'm-own', 'm-under'])
+    assert.deepEqual((await r.view()).revoked.map((g) => g[0]).sort(), ['m-back', 'm-below', 'm-ended', 'm-its', 'm-left', 'm-own', 'm-under']) // it comes back with a code only
+    assert.equal(await r.revoke('m-left'), 200)
+    rows(r.ctx).put({ ...rows(r.ctx).get('m-its')!, notHere: undefined })
+    devices.migrate!(r.ctx)
+    assert.ok((await ended()).includes('m-its') && (await ended()).includes('m-left'))
   } finally { r.cleanup() }
 })

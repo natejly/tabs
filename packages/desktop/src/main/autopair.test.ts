@@ -196,6 +196,25 @@ test('paired one way: the other direction is expected for a few minutes, then of
   for (const own of [{ ...OPEN, on: false }, { ...OPEN, open: false }]) { r.s.at = 0; r.s.own = own; assert.equal((await row(r)).alone, undefined) }
 })
 
+test('a sign-in for a part of this server is not the other direction, and one that also has a whole one is', async () => {
+  const r = rig([c(A, { paired: true, backendId: A })]), link = ['link', '100.64.0.2']
+  r.s.backends = [listed(A)]; r.s.at = 4 * MIN; r.s.own = { ...OPEN, inside: [link], parts: ['link'] }
+  assert.deepEqual(await row(r), { ...none, paired: true })
+  r.s.own = { ...r.s.own, inside: [link, ['m-a', '100.64.0.2']] }
+  assert.deepEqual(await row(r), { ...none, paired: true, both: true })
+  r.s.own = { ...r.s.own, inside: [link] }; r.s.backends = [listed(A, { noServe: true })]
+  assert.deepEqual(await row(r), { ...none, paired: true, said: 'This computer can use it. It may not run anything here, as you chose.' })
+})
+
+test('a sign-in that ran out at a computer that is kept out here waits for a press, and the row does not say that it comes by itself', async () => {
+  const r = rig([c(A, { paired: true, backendId: A })])
+  r.s.backends = [listed(A)]; r.s.proof = 'expired'; r.s.own = { ...OPEN, revoked: [['m-a', '100.64.0.2']] }
+  await r.auto.run()
+  const { said, ...rest } = await row(r)
+  assert.match(said!, /Press Pair to connect it again/)
+  assert.deepEqual([r.s.asked, { ...rest, said: undefined }], [[], none])
+})
+
 test('no direction is promised that does not follow by itself: one from a join link, and one whose owner is asked first', async () => {
   const r = rig([c(A, { paired: true, backendId: 'x' })])
   r.s.backends = [listed(A, { id: 'x', oneWay: true })]
@@ -287,6 +306,8 @@ test('this server\'s own word: open only at the port the others look at, and it 
   assert.ok(seen.every((x) => x.m === 'GET'))
   more = { ended: [{ names: ['m-x'], at: 5 }] }
   assert.deepEqual((await ownPairing(d(), (l) => l))?.ended, [{ names: ['m-x'], at: 5 }])
+  more = { parts: ['m-y'] }
+  assert.deepEqual((await ownPairing(d(), (l) => l))?.parts, ['m-y'])
   await ownPairing(d(), (l) => ({ ...l, refused: [['m-b']] }))
   assert.deepEqual(seen.at(-1), { m: 'PUT', path: '/api/devices/pair/tailnet', body: { lists: { removed: [['m-a']], refused: [['m-b']], unsure: false } } })
   assert.equal((await ownPairing(d('http://localhost:4100'), (l) => l))?.open, false)

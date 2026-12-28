@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { COMMANDS_SETTINGS, isTailnetBindHost, isTailnetIpv4, PLATFORMS } from '@tabs/protocol'
-import { oneComputer } from '@tabs/protocol/access'
+import { isAddress, oneComputer } from '@tabs/protocol/access'
 import type { PairScope, CommandsSetting, Device, DeviceCommands, Machine, DeviceRefreshResponse, Entry, PairCompleteResponse, PairGrant, PairStartResponse, Platform, Principal } from '@tabs/protocol'
 import { bindView, listenExtra, writeExtraBind } from '../../bind.js'
 import { appOwner, fromSshRelay, clientKey, isCli, closeSessions, isLoopback, isTailnet, isThisComputer, ownerOnly, tailscaleLogin } from '../../auth.js'
@@ -12,13 +12,13 @@ import { HttpError, uid } from '../../util.js'
 import { instanceInfo } from '../../instance.js'
 import { DEFAULT_SERVER, post } from '../notify/push.js'
 import type { PluginManifest } from '../types.js'
-import { aloneRoutes, alsoAlone, autoPair, autoPairTold, cameAlone, cameIn, isComputer, isIn, isLink, isOver, keptOut, letBack, linksBack, linksOf, shutOut, unasked, wasEnded } from './alone.js'
+import { aloneRoutes, alsoAlone, autoPair, autoPairTold, cameAlone, cameIn, isComputer, isIn, isLink, isOver, keptOut, letBack, linksBack, linksOf, markLeft, shutOut, unasked, wasEnded } from './alone.js'
 import { dropOffer, pairBackRoutes } from './pairback.js'
 import { Pairing } from './pairing.js'
 import { closeForwards, tunnelRoutes, tunnelUpgrades } from './ports.js'
 import { dropLinkedPeers, meshRoutes, notifyRevoked, selfAddresses, startMesh, phoneAddress } from './mesh.js'
 import { idIn, idOut, machineIdIn, phoneClick, pingReason } from './rules.js'
-import { callerAt } from './tailnetid.js'
+import { callerAt, type Caller } from './tailnetid.js'
 import { callerIp, isJson, localIp, nonceRoute, plainTailnet, vouched, vouchRoute } from './vouch.js'
 import { CtxWeakMap, rawCtx } from '../../rawctx.js'
 
@@ -52,7 +52,9 @@ export interface DeviceRow { id: string; label: string; platform: Platform; toke
   /** A link for coding sessions that ended with the access of its computer, whose sign-in had this id. Absent on one that the owner ended on its own: that one does not come back. */
   along?: string
   /** What Tailscale calls the computer it is on (address, DNS name, node id), as far as known: revoked, it stays out under another machine id too. The machine id is among them where the row had to give it up (enroll). */
-  names?: string[] }
+  names?: string[]
+  /** The address among them whose computer Tailscale has not named yet: asked again when it is used, and before a Revoke. */
+  unnamed?: string }
 
 export const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
 const TOUCH_MS = 60_000
@@ -163,27 +165,53 @@ export const tailnetSeam = { callerAt, vouched }
 /** The Tailscale address in what clientKey (auth.ts) says of a request: its own, or the one `tailscale serve` here passed on. */
 const placeOf = (from: string): string[] => { const ip = from.replace(/^::ffff:/i, ''); return isTailnetIpv4(ip) || TAILNET6.test(ip) ? [ip] : [] }
 const TAILNET6 = /^fd7a:115c:a1e0:/i
+/** Whose sign-in is kept with all that Tailscale calls its computer, as what goes with a computer, and what keeps one out, is found by that. A sign-in for another part of this server, or a browser's, has its address only. */
+const byAllNames = (d: Pick<DeviceRow, 'platform' | 'scope'>): boolean => isComputer(d) && (!d.scope || d.scope === 'code' || d.scope === 'runner')
 /** Keeps the address a sign-in is used from: it was made before names were kept, or its computer has a new one. A link that is seen only now to be of a computer whose access was ended goes too: undefined when that is this one. */
 function located(ctx: Ctx, d: DeviceRow, from: string): DeviceRow | undefined {
   const [at] = placeOf(from)
-  if (!at || d.platform === 'ios' || d.names?.includes(at)) return d
-  const names = [...(d.names ?? []).filter((n) => !(TAILNET6.test(at) ? TAILNET6.test(n) : isTailnetIpv4(n))), at], now = rows(ctx).put({ ...d, names })
-  const out = wasEnded(ctx, names)
-  if (out && !isIn(ctx, d.names ?? [])) endLinks(ctx, { id: out.id, names }, 'owner') // not when that address was the ended one's, and its computer is in at the old one
-  return ended(ctx, d.id) ? undefined : now
+  if (!at || d.platform === 'ios') return d
+  let now = d
+  if (!d.names?.includes(at)) {
+    const names = [...(d.names ?? []).filter((n) => !(TAILNET6.test(at) ? TAILNET6.test(n) : isTailnetIpv4(n))), at]
+    now = rows(ctx).put({ ...d, names, unnamed: byAllNames(d) ? at : undefined })
+    const out = wasEnded(ctx, names)
+    if (out && !isIn(ctx, d.names ?? [])) endLinks(ctx, { id: out.id, names }, 'owner') // not when that address was the ended one's, and its computer is in at the old one
+  }
+  if (now.unnamed) void learnNames(ctx, now.unnamed, now !== d)
+  return ended(ctx, d.id) || doubtful(ctx, now) ? undefined : now
 }
+/** A link that comes from where an ended computer was, and is known by other names: it may be that one, new to Tailscale. It waits until Tailscale said whose it is. */
+const doubtful = (ctx: Ctx, d: DeviceRow): boolean => d.scope === 'code' && !!d.unnamed && !isIn(ctx, d.names ?? []) && rows(ctx).list().some((x) => isOver(x) && !!x.names?.includes(d.unnamed!) && !oneComputer(x.names, d.names ?? []))
+/** Asks Tailscale here whose the address is, for the sign-ins that wait for that. */
+const learnNames = (ctx: Ctx, ip: string, anew: boolean): Promise<void> => whoIs(ctx, ip, anew).then((who) => named(ctx, ip, who)).catch(() => {}) // this server is stopping
+/** A computer that was taken out of Tailscale and added again has another address, node id and DNS name. The new ones go beside the earlier ones, as other sign-ins of it may have only those. */
+function named(ctx: Ctx, ip: string, who: Caller): void {
+  if (who === 'unknown') return
+  const its = who === 'other' ? [] : who.names, own = its.filter((n) => !isAddress(n))
+  for (const { id } of rows(ctx).list().filter((d) => d.unnamed === ip)) {
+    const d = rows(ctx).get(id)!
+    rows(ctx).put({ ...d, unnamed: undefined, ...(its.length ? { names: [...new Set([...(d.names ?? []).filter((n) => n === ip || !isAddress(n)), ...its])] } : {}) })
+    const out = wasEnded(ctx, own) // by these alone: another computer may have had the address
+    if (!out) continue
+    if (d.createdAt <= out.revokedAt! && alsoAlone(ctx, out).includes(id)) revoke(ctx, id, 'owner') // it would have ended with that one
+    endLinks(ctx, { id: out.id, names: own }, 'owner')
+  }
+}
+/** Before the owner's no is compared with the sign-ins here: the names of those that still wait for them. */
+export const learnAll = async (ctx: Ctx): Promise<void> => { await Promise.all([...new Set(rows(ctx).list().flatMap((d) => d.unnamed ?? []))].map((ip) => learnNames(ctx, ip, true))) }
 /** Its links for coding sessions end with a computer's access. */
 const endLinks = (ctx: Ctx, d: Pick<DeviceRow, 'id' | 'names'>, by: string, more?: Partial<DeviceRow>): void => { for (const x of linksOf(ctx, d.names ?? [])) revokeTree(ctx, x, by, false, { ...more, along: d.id }) }
 /** This server's own computer. */
 export const homeId = (ctx: Ctx): string | undefined => ctx.bridge.listMachines().find((m) => m.home)?.machineId
-const asked = new CtxWeakMap<Map<string, { own: Promise<boolean>; until: number }>>()
-/** Is that the owner's own computer? Kept for half a minute: every one of them looks here every minute. */
-function ownNow(ctx: Ctx, ip: string): Promise<boolean> {
+const asked = new CtxWeakMap<Map<string, { who: Promise<Caller>; until: number }>>()
+/** Who is at that address, by Tailscale here. Kept for half a minute: every own computer looks here every minute, and a linked one asks all the time. */
+function whoIs(ctx: Ctx, ip: string, anew = false): Promise<Caller> {
   const m = asked.get(ctx) ?? (asked.set(ctx, new Map()), asked.get(ctx)!), now = Date.now()
-  for (const [k, x] of m) if (x.until <= now) m.delete(k)
-  const x = m.get(ip) ?? { own: tailnetSeam.callerAt(ip).then((w) => typeof w === 'object'), until: now + 30_000 }
+  for (const [k, x] of m) if (x.until <= now || (anew && k === ip)) m.delete(k)
+  const x = m.get(ip) ?? { who: tailnetSeam.callerAt(ip), until: now + 30_000 }
   m.set(ip, x)
-  return x.own
+  return x.who
 }
 
 type Enrolling = Omit<z.infer<typeof completeBody>, 'code'>
@@ -198,14 +226,15 @@ function refusePaired(ctx: Ctx, b: Enrolling, yes = (_: DeviceRow): boolean => f
 }
 
 /** Makes the device row and its token. The caller has checked the code (or the tailnet identity) and `refusePaired`. */
-function enroll(ctx: Ctx, b: Enrolling, m: { grant: PairGrant; secrets: boolean; label?: string; by?: string; scope?: PairScope }, names: string[], login?: string, via?: 'tailnet'): PairCompleteResponse {
+function enroll(ctx: Ctx, b: Enrolling, m: { grant: PairGrant; secrets: boolean; label?: string; by?: string; scope?: PairScope; unnamed?: string }, its: string[], login?: string, via?: 'tailnet'): PairCompleteResponse {
   const { grant, secrets, label: named, by, scope } = m
   const deviceToken = crypto.randomBytes(32).toString('hex')
   const deviceId = b.machineId ?? uid()
   const now = Date.now()
   const label = named ?? b.label // the minter may name the device (`pnpm pair --label`)
-  const issued = rows(ctx).get(deviceId)?.meshIssued // what an earlier sign-in got on the linked servers still works there, so revoking this one has to reach them
-  rows(ctx).put({ id: deviceId, label, platform: b.platform, tokenHash: sha(deviceToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, ...(login ? { pairedVia: login } : {}), ...(grant === 'owner' ? { grant } : {}), ...(scope ? { scope } : {}), ...(by ? { parentDeviceId: by } : {}), ...(names.length && b.platform !== 'ios' ? { names } : {}), ...(via ? { unused: true as const, alone: true as const } : {}), ...(issued ? { meshIssued: issued } : {}) })
+  const was = rows(ctx).get(deviceId), names = was?.names && oneComputer(was.names, its) ? [...new Set([...its, ...was.names.filter((n) => !isAddress(n))])] : its // what it was called before, as its links may have only that
+  const issued = was?.meshIssued // what an earlier sign-in got on the linked servers still works there, so revoking this one has to reach them
+  rows(ctx).put({ id: deviceId, label, platform: b.platform, tokenHash: sha(deviceToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, ...(login ? { pairedVia: login } : {}), ...(grant === 'owner' ? { grant } : {}), ...(scope ? { scope } : {}), ...(by ? { parentDeviceId: by } : {}), ...(names.length && b.platform !== 'ios' ? { names, ...(m.unnamed ? { unnamed: m.unnamed } : {}) } : {}), ...(via ? { unused: true as const, alone: true as const } : {}), ...(issued ? { meshIssued: issued } : {}) })
   // A re-pair starts from nothing: the old credential and secrets flag go first, then the flag is exactly what the code carried. Secrets need a machine id to name the machine; a code that cannot be tied to one grants none.
   if (b.machineId) ctx.bridge.revokeCredential(deviceId)
   if (grant === 'owner' && !scope && isComputer(b)) linksBack(ctx, deviceId, names)
@@ -263,6 +292,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const names = placeOf(ip)
     // Asked before the code is checked: nothing may come between that and spending it.
     const who = names[0] ? await tailnetSeam.callerAt(names[0]) : undefined, its = [...new Set([...names, ...(typeof who === 'object' ? who.names : [])])]
+    if (who) named(ctx, names[0]!, who) // the app there asked with the sign-in it has, a moment before
     // Code first (without spending it) so a caller with no valid code learns nothing about paired ids; then the paired check, so a refused re-pair keeps the code. An expired or revoked row is replaceable.
     const done = p.check(b.code, ip)
     if (done === 'expired') return c.json({ error: 'That code expired. Get a new code on the computer that runs the server.', reason: 'expired' }, 400)
@@ -280,7 +310,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     // The owner's no to the sign-in that had this machine id stays: when it was for another computer (this one may be a copy of its data folder), and when this code gives less than full control.
     const old = b.machineId ? rows(ctx).get(b.machineId) : undefined, other = !!its.length && !!old?.names?.length && !oneComputer(old.names, its)
     if (old?.revokedAt && !old.left && (other || !full)) rows(ctx).put({ ...old, id: uid(), meshIssued: undefined, names: [...(other ? [] : [old.id]), ...(old.names ?? [])] })
-    const out = enroll(ctx, b, minted, isComputer(b) && (!minted.scope || minted.scope === 'code') ? its : names, login) // every name, as what ends with a computer is found by them
+    const all = byAllNames({ platform: b.platform, scope: minted.scope }), out = enroll(ctx, b, { ...minted, ...(all && who === 'unknown' ? { unnamed: names[0] } : {}) }, all ? its : names, login)
     if (b.platform !== 'ios' && full) letBack(ctx, out.deviceId, its) // a code for less does not open the way to full control
     p.remember(b.code, { label: b.label, platform: b.platform, machineId: b.machineId, ip }, out) // a lost response can be retried with the same request
     return c.json(out)
@@ -289,7 +319,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
   // `machineId`: so the app that looks here knows a computer it has already, or that its owner removed, at whatever address. Only for the owner's own computers.
   app.get('/pair/tailnet', async (c) => {
     if (!plainTailnet(c)) return c.json({ on: false }, 403)
-    const on = autoPair(ctx) === 'on', id = on && (await ownNow(ctx, callerIp(c))) ? homeId(ctx) : undefined
+    const on = autoPair(ctx) === 'on', id = on && typeof (await whoIs(ctx, callerIp(c))) === 'object' ? homeId(ctx) : undefined
     return c.json({ on, ...(id ? { machineId: id } : {}) })
   })
   vouchRoute(app, ctx, (ip) => pairing(ctx).allow(ip))
@@ -311,6 +341,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     if (said === 'silent') return refuse('nothing there vouches', 'That computer could not reach Tabs on this one. Check that a firewall or Tailscale\'s "Allow incoming connections" here is not in the way, or use a code.', 403) // the app asks only while its server is open
     if (said !== 'yes') return refuse('not asked by Tabs there', 'That computer could not check that Tabs on this one asked. Try again, or use a code.', 403)
     if (autoPair(ctx) !== 'on') return c.json(no, 403) // turned off while the others were asked
+    named(ctx, ip, who)
     const names = [...new Set([...who.names, ip])], out = keptOut(ctx, [b.machineId, ...names])
     if (out === 'removed') return refuse('removed', 'That computer removed this one. To pair again, use a code from there.', 409, 'removed')
     if (out === 'limited') return refuse(out, 'That computer gave this one limited access, so it does not pair by itself. For full control, use a code from there.', 409)
@@ -468,8 +499,9 @@ function routes(app: Hono, ctx: Ctx): void {
     }
     return c.json(out)
   })
-  app.delete('/api/devices/:id', (c) => {
+  app.delete('/api/devices/:id', async (c) => {
     const id = idIn(c.req.param('id'))
+    await learnAll(ctx)
     const p = c.get('principal' as never) as Principal | undefined
     if (notPhone(p)) return c.json(PHONE_ONLY, 403)
     if (p?.kind === 'device' && ctx.bridge.machines.get(id)?.home === true) return c.json({ error: 'Only the home device can do that' }, 403)
@@ -573,6 +605,7 @@ const devices: PluginManifest = {
   principalScopes: { mesh: ['/api/mesh/'], chat: ['/api/agents', '/api/attachments', '/api/send', '/api/approvals', '/api/memories', '/api/crews'], files: ['/api/files', '/api/library', '/api/documents', '/api/canvases'], settings: ['/api/settings', '/api/providers', '/api/plugins'] }, // per-area tokens (remote-devices-15); each reaches only its own prefixes // a link token reaches only the peer routes (plus SCOPE_BASE); each route also checks scope itself
   closedScopes: { runner: RUNNER_ROUTES },
   upgrades: (ctx) => tunnelUpgrades(ctx),
+  migrate: markLeft,
   start: (ctx) => { const a = watchPhone(ctx), b = startMesh(ctx); return () => { a(); b(); closeForwards(ctx) } },
   halt: () => 0, // start() only subscribes phone pings, which are not agent work, and approval pings must keep reaching the phone after Stop all: nothing to stop
   publicRoutes, routes,

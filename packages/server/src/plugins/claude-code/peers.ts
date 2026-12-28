@@ -312,7 +312,7 @@ export async function startOnPeer(ctx: Ctx, p: PeerRow, b: Record<string, unknow
   const { machineId: _m, botId: _b, stage: _s, attachments: _a, repoId, ...rest } = b
   if (repoId) rest.path = pathOnPeer(ctx, p, String(repoId))
   let r: Response
-  try { r = await call(ctx, p, '/api/claude-code/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(rest) }, 60_000) } catch (e) { throw new HttpError(503, `${reasonOf(e, p.name)}, so nothing was started.`) }
+  try { r = await call(ctx, p, '/api/claude-code/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(rest) }, 60_000) } catch (e) { throw new HttpError(503, `${reasonOf(e, p.name).replace(/\.$/, '')}, so nothing was started.`) }
   const body = (await r.json().catch(() => ({}))) as { id?: string; error?: string; message?: string }
   if (r.ok && body.id) {
     ownerMap(ctx).set(body.id, p.id)

@@ -103,16 +103,17 @@ export class AutoPair {
   }
   private plan(c: TailnetComputer, own?: Own): TailnetComputer {
     const b = this.entry(c), names = [...called(c), ...(b ? namesOf(b) : [])], here = this.inside(c, names, own), on = !!own?.open && own.on && !own.wait
+    const whole = this.inside(c, names, own && { ...own, inside: own.inside.filter((g) => !own.parts?.includes(g[0]!)) }) // a link for coding sessions does not open this server to its Bots
     if (c.paired) {
       const sign = b && this.sign.get(signKey(c, b)), { paired: _p, moved: _m, ...not } = c, over = { ...not, ...(own?.open ? {} : { alone: 'closed' as const }) }
       if (sign === 'revoked') return { ...not, removed: true, ...(here ? { inside: here[0]! } : {}) }
       // Only a sign-in that ran out is replaced by itself: whoever else is at that address cannot say so, and the old one may still work.
-      if (sign === 'expired' && on && c.auto && b?.grant === 'owner' && !b.noServe) return this.asking(not)
-      if (sign === 'expired' || sign === 'stranger' || c.moved) return { ...over, said: OVER }
       const ended = !!own?.revoked.some((g) => meet(g, names)) // the owner took its access here away: it stays out until a code
-      if (b?.noServe) return { ...c, ...this.oneWay(here, !!b.ended) }
+      if (sign === 'expired' && on && c.auto && b?.grant === 'owner' && !b.noServe && !ended) return this.asking(not)
+      if (sign === 'expired' || sign === 'stranger' || c.moved) return { ...over, said: OVER }
+      if (b?.noServe) return { ...c, ...this.oneWay(b.ended ? here : whole, !!b.ended) }
       if (!own) return { ...c, alone: 'down' }
-      if (here) return { ...c, both: true }
+      if (whole) return { ...c, both: true }
       return on && !ended && c.auto && b && !b.oneWay && this.d.now() - b.pairedAt < SOON ? { ...c, alone: 'soon' } : c
     }
     if (c.removed) return here ? { ...c, inside: here[0]! } : c

@@ -215,6 +215,16 @@ test('a yes by hand holds while the server here still has the old Revoke, and no
   assert.deepEqual(kept.slice(1).map((b) => [b.ended, b.oneWay, b.letIn]), [[true, true, undefined], [undefined, undefined, 100]])
 })
 
+test('an entry from before a yes was kept goes by when it was paired; one added with nobody asked by no time at all', () => {
+  const x = remote({ id: 'x', url: 'http://100.64.0.6:4000', machineId: 'm-x', pairedAt: 100 }), at = (when: number, b = x) => afterRevoked([b], { ended: [{ names: ['m-x'], at: when }], revoked: [], inside: [] })
+  assert.equal(at(99), null)
+  assert.deepEqual(at(101)!.map((b) => [b.noServe, b.ended]), [[true, true]])
+  const { backends: [auto] } = upsertRemote([], { url: x.url, token: 'T', name: 'x', machineId: 'm-x' }, 100) // it was redeemed while the owner pressed Revoke
+  assert.equal(at(99, auto)![0]!.noServe, true)
+  assert.equal(afterRevoked([auto!], { ended: [], revoked: [], inside: [] }), null)
+  assert.equal(upsertRemote([{ ...x, noServe: true }], { url: x.url, token: 'T', name: 'x' }).backends[0]!.letIn, undefined)
+})
+
 test('the sign-ins of one computer: by its id, its addresses, and all that Tailscale names alike; a claimed id is no address', () => {
   const inside = [['m-x', '100.64.0.6'], ['second', 'n-x', '100.64.0.6', 'x.t1.ts.net'], ['link', 'x.t1.ts.net'], ['m-y', 'n-y', '100.64.0.7']]
   assert.deepEqual(signInsOf({ url: 'http://100.64.0.6:4000', machineId: 'm-x' }, inside), ['m-x', 'second', 'link'])

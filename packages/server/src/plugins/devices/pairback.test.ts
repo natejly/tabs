@@ -12,7 +12,7 @@ test('pair back: who may offer, what address, when the owner is asked, and one h
   const real = tailnetSeam.callerAt
   const own: Caller = { name: 'studio', names: ['nS', '100.64.0.7', 'studio.t1.ts.net'] }
   let caller: Caller = own
-  tailnetSeam.callerAt = async () => caller
+  tailnetSeam.callerAt = async (ip) => (typeof caller === 'object' && !caller.names.includes(ip) ? 'other' : caller)
   try {
     const owner = ensureToken(root), app = createApp(ctx, owner)
     const from = (addr: string) => ({ incoming: { socket: { remoteAddress: addr } } })

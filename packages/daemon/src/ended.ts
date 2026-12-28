@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Device } from '@tabs/protocol'
 import { endedAt, withNames, type Access } from '@tabs/protocol/access'
 import { ownServer } from './linkoffer.js'
-import { appSays, loadServers, type ServerEntry } from './servers.js'
+import { appSays, datedServers, type ServerEntry } from './servers.js'
 
 // The owner ends a computer's access to this one's server: its server then runs nothing here either. The app sees to the servers in its own list while it is open; this holds with no app, and for one joined in the terminal.
 
@@ -26,13 +26,13 @@ const within = (p: Promise<string[]>): Promise<string[]> => { let t: NodeJS.Time
 
 /** The servers in daemon-servers.json whose computer lost its access here after the owner joined it. Throws while this computer's own server does not answer. */
 export async function endedServers(root: string, urls: readonly string[], f: typeof fetch = fetch, look: Look = lookUp): Promise<ServerEntry[]> {
-  const all = loadServers(root)
+  const all = datedServers(root)
   if (!all.length || !existsSync(join(root, 'server.json'))) return []
   const at = await ownServer(root, urls, f), token = (JSON.parse(readFileSync(join(root, 'server.json'), 'utf8')) as { token: string }).token
   const ask = async (path: string): Promise<unknown> => { const r = await f(`${at}/api/devices${path}`, { redirect: 'error', headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) }); return r.ok ? r.json() : null }
   const said = (await ask('/pair/tailnet')) as Partial<Access> | null
   if (!said || !(said.ended ?? said.revoked)?.length) return []
-  const app = all.map((e) => (e.source === 'desktop' ? appSays(root, e.id) : undefined)), ids = all.map((e, i) => e.machineId ?? app[i]?.machineId)
+  const app = all.map((e) => (e.source === 'desktop' ? appSays(root, e) : undefined)), ids = all.map((e, i) => e.machineId ?? app[i]?.machineId)
   const names = said.ended ? await Promise.all([...new Set(all.flatMap(hosts))].map(async (h) => [h, ...(await within(look(h)))])) : []
   const here = withNames<Access>({ ...said, revoked: said.revoked ?? [], inside: said.inside ?? [] }, names)
   const over = (now: Access) => all.filter((e, i) => {

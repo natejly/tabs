@@ -56,7 +56,7 @@ export async function keepAddress(d: ServingDeps): Promise<void> {
 }
 
 /** This computer's own server, as pairing by itself goes by it. Computers are groups of names (backends.ts namesOf). `wait`: the owner was not told yet that it pairs by itself. */
-export interface Own { open: boolean; on: boolean; wait?: boolean; /** Whose access the owner here ended (protocol access.ts). */ ended?: Ended[]; /** Removed from this server, and when: also those that left by themselves. */ revoked: string[][]; revokedAt?: number[]; /** They can use this server; the device id is first. */ inside: string[][]; news: News[] }
+export interface Own { open: boolean; on: boolean; wait?: boolean; /** Whose access the owner here ended (protocol access.ts). */ ended?: Ended[]; /** Removed from this server, and when: also those that left by themselves. */ revoked: string[][]; revokedAt?: number[]; /** They can use this server; the device id is first. */ inside: string[][]; /** Those of them (device ids) that are for a part of it, such as coding sessions. */ parts?: string[]; news: News[] }
 /** A computer that came in by itself, not told yet, by Tailscale's name for it. `times`: how often since the last notice. `gone`: its access has ended already. */
 export interface News { id: string; name: string; times?: number; gone?: boolean }
 type Said = Partial<Omit<Own, 'open'>> & { lists?: KeepOut }
@@ -69,7 +69,7 @@ export async function ownPairing(d: ServingDeps, lists: (there: KeepOut) => Keep
     let p = await call<Said>(d, 'GET', PAIRING)
     const now = lists(p.lists ?? { removed: [], refused: [], unsure: false })
     if (JSON.stringify(p.lists) !== JSON.stringify(now)) p = await call<Said>(d, 'PUT', PAIRING, { lists: now })
-    return { open: port(d) === '4000' && !!bind.tailnetIp && bind.hosts.includes(bind.tailnetIp), on: p.on === true, ...(p.wait ? { wait: true } : {}), ...(p.ended ? { ended: p.ended } : {}), revoked: p.revoked ?? [], ...(p.revokedAt ? { revokedAt: p.revokedAt } : {}), inside: p.inside ?? [], news: p.news ?? [] }
+    return { open: port(d) === '4000' && !!bind.tailnetIp && bind.hosts.includes(bind.tailnetIp), on: p.on === true, ...(p.wait ? { wait: true } : {}), ...(p.ended ? { ended: p.ended } : {}), revoked: p.revoked ?? [], ...(p.revokedAt ? { revokedAt: p.revokedAt } : {}), inside: p.inside ?? [], ...(p.parts?.length ? { parts: p.parts } : {}), news: p.news ?? [] }
   } catch { return undefined }
 }
 /** The owner was told that own computers pair by themselves (`told`), which ones came in (`seen`: ids of news), or that the one with these names and this one can use each other (`paired`). */

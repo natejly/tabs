@@ -7,10 +7,20 @@ import { readExtraBind } from '../../bind.js'
 import { cleanLabel } from '../../bridge.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, uid } from '../../util.js'
-import { cut, dropCode, ended, expiryOf, rows, TOKEN_TTL_MS, type DeviceRow } from './index.js'
+import { cut, dropCode, ended, expiryOf, learnAll, rows, TOKEN_TTL_MS, type DeviceRow } from './index.js'
 import { idOut } from './rules.js'
 
 // Pairing by itself, the owner's side of it: whether it is on, and which computers stay out. A computer is known by names (machine id, Tailscale address, DNS name and node id), as any one of them can change.
+
+/** Once, at the update: the version before kept no word on how an access ended, only the audit has it. One that left by itself (`tabs-daemon remove`, Unlink) was not ended by the owner. */
+export function markLeft(ctx: Ctx): void {
+  if (store(ctx).get('left-marked')) return
+  const last = new Map<string, Record<string, unknown>>()
+  for (const { data } of ctx.audit.list({ kinds: ['device_revoked'], limit: 1000 })) if (!last.has(String(data.deviceId))) last.set(String(data.deviceId), data) // newest first
+  const itself = (e = {} as Record<string, unknown>): boolean => e.self === true || (!!e.cascadeFrom && e.by === e.cascadeFrom && last.get(String(e.cascadeFrom))?.self === true) // or added by one that did
+  for (const d of rows(ctx).list()) if (d.revokedAt && !d.left && !d.notHere && itself(last.get(d.id))) rows(ctx).put({ ...d, ...(isLink(d) ? { left: true as const } : { notHere: true as const }) })
+  store(ctx).put({ id: 'left-marked' })
+}
 
 /** What the app here last said: computers taken off its list, and those the owner said may run nothing here. `unsure`: one of those never said which computer it is. */
 export interface Lists { removed: string[][]; refused: string[][]; unsure: boolean }
@@ -35,12 +45,14 @@ const namesOf = (d: DeviceRow): string[] => [d.id, ...(d.shut ? [d.meshOrigin!.d
 const computers = (ctx: Ctx): DeviceRow[] => rows(ctx).list().filter((d) => d.platform !== 'ios')
 /** Not a link that ended with its computer: that one's own row says it, and the link waits for it. */
 const out = (ctx: Ctx): DeviceRow[] => computers(ctx).filter((d) => d.revokedAt && !d.left && !d.along)
-const revoked = (ctx: Ctx): string[][] => out(ctx).map(namesOf)
 /** Made by the app or a server for one job (coding sessions, a server link): it says nothing about what the owner lets that computer do. */
 export const isLink = (d: Pick<DeviceRow, 'scope'>): boolean => d.scope === 'code' || d.scope === 'mesh'
 /** The Tabs app or server of a computer: a browser or a chat app on it is not the computer. */
 export const isComputer = (d: Pick<DeviceRow, 'platform'>): boolean => ['darwin', 'win32', 'linux'].includes(d.platform)
 const full = (d: DeviceRow): boolean => d.grant === 'owner' && !d.scope
+/** The ones that say no to their computer. Not a link that was ended on its own while that computer has a sign-in, also one that ran out: it may renew that by itself, and the link stays ended. */
+const noes = (ctx: Ctx): DeviceRow[] => { const its = computers(ctx).filter((d) => !d.revokedAt && !isLink(d) && isComputer(d)); return out(ctx).filter((d) => !isLink(d) || !its.some((x) => meet(namesOf(x), namesOf(d)))) }
+const revoked = (ctx: Ctx): string[][] => noes(ctx).map(namesOf)
 /** A computer whose access the owner here ended, so that its own server runs nothing here either. A link that was ended is no word about the computer. */
 export const isOver = (d: DeviceRow): boolean => !!d.revokedAt && !d.left && !d.notHere && !isLink(d) && isComputer(d)
 const endedHere = (ctx: Ctx): DeviceRow[] => rows(ctx).list().filter(isOver)
@@ -85,9 +97,10 @@ export function shutOut(ctx: Ctx, names: readonly string[]): boolean {
 export const alsoAlone = (ctx: Ctx, d: DeviceRow): string[] => (d.alone || (full(d) && isComputer(d)) ? rows(ctx).list().filter((x) => x.id !== d.id && x.alone && !x.revokedAt && meet(x.names ?? [], d.names ?? [])).map((x) => x.id) : [])
 /** The links for coding sessions of the computer with these names, unless it is in with full control: its app gets one with nobody asked, so they are no yes of the owner and end with its access. A server linked by hand (`mesh`) stays. */
 export const linksOf = (ctx: Ctx, names: readonly string[]): string[] => (isIn(ctx, names) ? [] : computers(ctx).filter((d) => !d.revokedAt && d.scope === 'code' && meet(d.names ?? [], names)).map((d) => d.id))
-/** The computer `id` is in with full control again: the links that ended with its access work again, as the server there still has them and asks for no new one. Under another id an address alone does not say that they are its. */
+/** The computer `id` is in with full control again: the links that ended with its access, or ran out while it was away, work again, as the server there still has them and asks for no new one. Under another id an address alone does not say that they are its. */
 export function linksBack(ctx: Ctx, id: string, names: readonly string[]): void {
-  for (const d of rows(ctx).list()) if (d.revokedAt && d.along && meet(d.names ?? [], d.along === id ? names : names.filter((n) => !isAddress(n)))) {
+  const own = names.filter((n) => !isAddress(n)), node = own.filter((n) => !n.includes('.')) // a DNS name goes to another computer once this one is gone, its node id never
+  for (const d of rows(ctx).list()) if (d.revokedAt ? d.along && meet(d.names ?? [], d.along === id ? names : own) : d.scope === 'code' && Date.now() > expiryOf(d) && meet(d.names ?? [], node)) {
     rows(ctx).put({ ...d, revokedAt: undefined, left: undefined, along: undefined, expiresAt: Date.now() + TOKEN_TTL_MS })
     ctx.audit.log('device_link_back', undefined, { deviceId: d.id, with: id })
   }
@@ -126,13 +139,14 @@ export function aloneRoutes(app: Hono, ctx: Ctx, end: (id: string) => void): voi
     const now = autoPair(ctx), here = inside(ctx)
     // `gone`: nothing it got by itself works any more.
     const news = notices(ctx).came.map((x) => ({ id: x.id, name: x.name, times: x.times, ...(here.some((d) => d.alone && meet(namesOf(d), x.names)) ? {} : { gone: true }) }))
-    return { on: now !== 'off', ...(now === 'wait' ? { wait: true } : {}), lists: lists(ctx), revoked: revoked(ctx), revokedAt: out(ctx).map((d) => d.revokedAt!), ended: endedHere(ctx).map((d) => ({ names: namesOf(d), at: d.revokedAt! })), inside: here.map((d) => [...new Set([idOut(d.id), ...namesOf(d)])]), news }
+    return { on: now !== 'off', ...(now === 'wait' ? { wait: true } : {}), lists: lists(ctx), revoked: revoked(ctx), revokedAt: noes(ctx).map((d) => d.revokedAt!), ended: endedHere(ctx).map((d) => ({ names: namesOf(d), at: d.revokedAt! })), inside: here.map((d) => [...new Set([idOut(d.id), ...namesOf(d)])]), parts: here.filter((d) => d.scope || !isComputer(d)).map((d) => idOut(d.id)), news }
   }
   app.get('/api/devices/pair/tailnet', (c) => c.json(view()))
   app.put('/api/devices/pair/tailnet', async (c) => {
     const p = c.get('principal' as never) as Principal | undefined
     if (!appOwner(p) || p?.kind !== 'owner' || p.via) return c.json({ error: 'Only the home device, in the app, can change this' }, 403)
     const b = body.parse(await c.req.json())
+    if (b.lists?.refused.length) await learnAll(ctx)
     if (b.lists) {
       const had = lists(ctx), old = new Set([...had.removed, ...had.refused].map((g) => JSON.stringify(g)))
       store(ctx).put({ id: 'tailnet-away', ...b.lists })

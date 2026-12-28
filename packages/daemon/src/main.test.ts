@@ -495,7 +495,7 @@ test('which computer a server is on is kept from the first connection: what it s
 
 test('a server that never says which computer it is on, joined by its name while this one has its address only: it runs nothing here any more either', { skip: !supervisionAvailable() }, async () => {
   const at = Date.now(), old = await server({ token: 't-old' }), root = dataRoot(), own = await server({ uses: root })
-  file(root, [{ url: old.url, deviceToken: 't-old' }])
+  file(root, [{ url: old.url, deviceToken: 't-old', joinedAt: at - 1 }])
   const { p } = daemon(root, own.port)
   await until(() => old.hellos.length > 0)
   old.send('minted', spawnFrame('n0'))
@@ -509,7 +509,7 @@ test('a server that never says which computer it is on, joined by its name while
 test('under the app: one joined only in the terminal whose access was ended here is dropped too; the app sees to its own', async () => {
   const at = Date.now(), byHand = await server({ token: 't-ma', machine: 'ma' }), its = await server({ token: 't-mb', machine: 'mb' }), root = dataRoot(), own = await server({ uses: root }), b = remote('mb', its.url)
   list(root, [b])
-  file(root, [{ url: byHand.url, deviceToken: 't-ma' }, handed(b)])
+  file(root, [{ url: byHand.url, deviceToken: 't-ma', joinedAt: at - 1 }, handed(b)])
   own.st.access = { revoked: [['ma'], ['mb']], revokedAt: [at, at], inside: [] }
   const { p } = daemon(root, own.port, ['--supervised'])
   hand(p, [])

@@ -231,6 +231,19 @@ test('a computer with a runner on it gets full control with a code only: Tailsca
   } finally { Object.assign(tailnetSeam, real); r.cleanup() }
 })
 
+test('a computer with a runner on it is known at another address too, also after that runner was removed or before it connected again', async () => {
+  for (const end of ['live', 'revoked']) {
+    const r = rig(), real = { ...tailnetSeam }
+    try {
+      Object.assign(tailnetSeam, { ...OWN_PC, callerAt: async (ip: string) => ({ name: 'air', names: ['nAir', ip, 'air.t1.ts.net'] }) })
+      await r.pair({ scope: 'runner' }, 'm-runner', '100.64.0.9')
+      if (end === 'revoked') assert.equal((await r.call('DELETE', '/api/devices/m-runner', { token: r.token })).status, 200)
+      const x = await r.from('100.64.0.19', 'POST', '/pair/tailnet', { headers: { host: '100.64.0.1:4000' }, body: { label: 'x', platform: 'linux', machineId: 'm-tabs', nonce: 'n' } })
+      assert.deepEqual([x.status, ((await x.json()) as { reason?: string }).reason], [409, end === 'live' ? undefined : 'removed'], end)
+    } finally { Object.assign(tailnetSeam, real); r.cleanup() }
+  }
+})
+
 test('a removed computer that is let in again with a code for less still does not come back with full control by itself', async () => {
   const r = rig(), real = { ...tailnetSeam }, PEER = '100.64.0.9'
   try {
