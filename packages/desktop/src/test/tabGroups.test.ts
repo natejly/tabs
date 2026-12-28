@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 const mem = new Map<string, string>()
 ;(globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) }
-const { bandShift, groupColumns, dropGroup, placeBeforeGroup, addToGroup, gather, groupOf, groupSlot, moveGroup, newGroup, placeInGroup, prune, runs, removeFromGroup, resetTabGroups, tabGroups, ungroup, withTab } = await import('../renderer/src/lib/tabGroups')
+const { bandShift, groupColumns, dropGroup, placeBeforeGroup, addToGroup, gather, groupOf, groupSlot, isBare, moveGroup, newGroup, placeInGroup, prune, runs, removeFromGroup, resetTabGroups, tabGroups, ungroup, withTab } = await import('../renderer/src/lib/tabGroups')
+const { groupTabs, pinnedFirst } = await import('../renderer/src/lib/browserTabs')
 
 test('tab groups: new group, join moves a tab between groups, leaving the last member drops the group, saved and reloaded', () => {
   resetTabGroups()
@@ -145,6 +146,47 @@ test('tab groups: next to a split that joins tabs of several groups, a dragged g
         moves++
         const want = [...rest.slice(0, at), u, ...rest.slice(at)].map((x) => x.id).join(' '), next = moveGroup(order, gs.find((g) => g.id === u.id)!, to.before, pair, gs)
         if (draw(next, gs, pair).map((x) => x.id).join(' ') !== want) wrong.push(`${show(order, gs, pair)}: ${u.id} to ${gap} gives ${show(next, gs, pair)}`)
+      }
+    }
+  }
+  assert.ok(moves > 10_000)
+  assert.deepEqual(wrong.slice(0, 5), [])
+})
+
+test('tab groups: the same with pinned tabs and tabs a Bot is driving: the group lands in the gap the line shows, and the Bot\'s tabs stay as they are', () => {
+  type G = { id: string; botId: string; name: string; color: 'blue'; collapsed: boolean; tabs: string[] }
+  const grp = (id: string, tabs: string[]): G => ({ id, botId: 'b', name: id, color: 'blue', collapsed: false, tabs })
+  // As components/BrowserStrip.tsx draws your side: the split where its first tab sits, a group where its first tab is saved.
+  const draw = (ids: readonly string[], gs: G[], split: string[] | null, pins: ReadonlySet<string>, bots: ReadonlySet<string>) => {
+    const lead = ids.find((x) => split?.includes(x)), chips = (x: string) => (split?.includes(x) ? (x === lead ? split : []) : [x]), mine = ids.filter((x) => !bots.has(x))
+    return [...new Set(mine.map((x) => groupOf(gs, x)?.id ?? x))].flatMap((id, i) => {
+      const g = gs.find((y) => y.id === id), tabs = (g ? mine.filter((x) => g.tabs.includes(x)) : [id]).flatMap(chips), first = g ? mine.find((x) => g.tabs.includes(x))! : id
+      return g || tabs.length ? [{ id, tabs, first, left: i * 100, right: i * 100 + 90, pinned: pins.has(first), split: !!lead && tabs.includes(lead), bare: isBare(first, tabs, (x) => pins.has(x)) }] : []
+    })
+  }
+  // Work's first tab b is drawn in a split with a: with b loose it may still go in front of that split, with b pinned and only loose tabs left it may not.
+  assert.equal(isBare('b', ['c'], () => false), false)
+  assert.equal(isBare('b', ['c'], (x) => x === 'b'), true)
+  assert.equal(isBare('b', ['c'], () => true), false)
+  assert.equal(isBare('b', [], () => false), true)
+  // Two of a Bot's tabs, one of them still in a group that is dragged past the other: they keep their order.
+  assert.deepEqual(moveGroup(['a', 'c', 'b', 'd'], { tabs: ['a', 'd'] }, null, null, [grp('G', ['a', 'd'])], new Set(['b', 'd'])), ['c', 'a', 'b', 'd'])
+  assert.deepEqual(moveGroup(['c', 'a', 'd', 'b'], { tabs: ['a', 'b'] }, 'c', null, [grp('G', ['a', 'b'])], new Set(['b', 'd'])), ['a', 'c', 'd', 'b'])
+  const all = ['a', 'b', 'c', 'd'], splits = [null, ...all.flatMap((x) => all.filter((y) => y !== x).map((y) => [x, y]))], wrong: string[] = []
+  let moves = 0
+  for (let n = 0; n < 3 ** all.length; n++) {
+    const into = (k: number) => all.filter((_, i) => Math.floor(n / 3 ** i) % 3 === k), gs = [grp('G', into(1)), grp('H', into(2))].filter((g) => g.tabs.length)
+    for (const pair of splits) for (let p = 0; p <= all.length; p++) for (const bot of [undefined, ...all]) {
+      const pins = new Set(all.slice(0, p)), bots = new Set(bot ? [bot] : []), strip = (o: readonly string[]) => pinnedFirst(groupTabs(o.map((id) => ({ id, kind: 'web' as const })), (t) => bots.has(t.id)), pins).map((t) => t.id)
+      const ids = strip(all), us = draw(ids, gs, pair, pins, bots), as = (o: readonly string[]) => draw(o, gs, pair, pins, bots).map((x) => `${x.id}[${x.tabs.join(' ')}]`).join(' ')
+      for (const [own, u] of us.entries()) for (let gap = 0; gap <= us.length && gs.some((g) => g.id === u.id); gap++) {
+        const to = groupSlot(us, own, gap * 100 - 5), rest = us.filter((x) => x !== u), at = !to?.before ? rest.length : rest.findIndex((x) => x.first === to.before)
+        if (!to) continue
+        moves++
+        const next = moveGroup(ids, gs.find((g) => g.id === u.id)!, to.before, pair, gs, bots), after = strip(next)
+        const want = [...rest.slice(0, at), u, ...rest.slice(at)].map((x) => `${x.id}[${x.tabs.join(' ')}]`).join(' '), names = `pinned ${[...pins].join('')}, Bot ${bot ?? '-'}, split ${pair?.join('+') ?? '-'}`
+        if (as(after) !== want) wrong.push(`${as(ids)} (${names}): ${u.id} to ${gap} gives ${as(after)}`)
+        if ([...next].sort().join('') !== 'abcd' || (bot && next.at(-1) !== bot)) wrong.push(`${as(ids)} (${names}): ${u.id} to ${gap} saves ${next.join(' ')}`)
       }
     }
   }

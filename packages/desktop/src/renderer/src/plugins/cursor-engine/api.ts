@@ -9,5 +9,5 @@ export const cursorApi = {
   cancelLogin: () => req<CursorSdkLogin>('POST', '/api/cursor-sdk/login/cancel'),
   logout: () => req<CursorSdkLogin>('POST', '/api/cursor-sdk/logout'),
   /** Sessions share Claude Code's store; the Cursor ones carry engine "cursor". */
-  sessions: async () => (await req<CodeSession[]>('GET', '/api/claude-code/sessions')).filter((s) => s.engine === 'cursor'),
+  sessions: async () => (await req<CodeSession[]>('GET', '/api/claude-code/sessions?light=1')).filter((s) => s.engine === 'cursor'),
 }

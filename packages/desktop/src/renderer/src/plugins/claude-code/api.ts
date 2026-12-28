@@ -164,9 +164,9 @@ export const codeApi = {
   rewind: (id: string, turn: number, files = true) => req<UndoPlan & { conversation: boolean; conversationNote: string | null }>('POST', `${B}/sessions/${id}/rewind`, { turn, ...(files ? {} : { files: false }) }),
   redoTurn: (id: string) => req<UndoPlan>('POST', `${B}/sessions/${id}/redo-turn`, {}),
   /** Every coding session (all Bots), for the Stage's Sessions list. */
-  sessions: (o: { settled?: false } = {}) => req<CodeSession[]>('GET', `${B}/sessions${o.settled === false ? '?settled=0' : ''}`),
+  sessions: (o: { settled?: false } = {}) => req<CodeSession[]>('GET', `${B}/sessions?light=1${o.settled === false ? '&settled=0' : ''}`),
   /** The Archive page's list: archived sessions only. */
-  archivedSessions: () => req<CodeSession[]>('GET', `${B}/sessions?archived=1`),
+  archivedSessions: () => req<CodeSession[]>('GET', `${B}/sessions?light=1&archived=1`),
   /** One page of Settled (the server pages it): newest settled first, or by creation. */
   settledPage: (offset: number, limit: number, sort: 'updated' | 'created') => req<{ rows: CodeSession[]; total: number }>('GET', `${B}/settled?offset=${offset}&limit=${limit}&sort=${sort}`),
   /** `until` is a time in ms (or SNOOZE_FOREVER); null wakes it. */

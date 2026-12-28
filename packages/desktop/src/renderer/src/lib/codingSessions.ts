@@ -28,7 +28,7 @@ const EMPTY: SessionRow[] = []
 const refs = new Map<string, number>()
 const load = (agentId: string): void => {
   // A failed fetch keeps the old list: an outage must not blank the Coding list or the active count.
-  void Promise.all([req<CodeSession[]>('GET', '/api/claude-code/sessions'), terminalsApi.list(agentId)]).then(([c, t]) => {
+  void Promise.all([req<CodeSession[]>('GET', '/api/claude-code/sessions?light=1'), terminalsApi.list(agentId)]).then(([c, t]) => {
     const next = sessionRows(c, t, agentId), prev = lists.get(agentId)
     if (!prev || JSON.stringify(prev) !== JSON.stringify(next)) { lists.set(agentId, next); subs.get(agentId)?.forEach((f) => f()) }
   }, () => {})

@@ -308,6 +308,20 @@ test('a group dropped in front of one whose first tab is drawn in a split lands 
   await drag(page, chip(page, 'Pets'), 0.4, await xAt(tab(page, 'Ant'), 0.2), async () => { await expect(line(page)).toHaveCount(0) }); await expect.poll(drawn).toEqual(['AntDog', 'Pets', 'WorkBeeCat', 'Elk'])
 })
 
+test('a group whose pinned tab is in a split with another pinned tab has no place in front of that split: no line shows there and nothing moves', async ({ page }) => {
+  await open(page, ['Ant', 'Bee', 'Cat', 'Dog', 'Elk'])
+  await makeGroup(page, ['Cat', 'Dog'], 'Work')
+  await tab(page, 'Elk').locator('.bs-body').click()
+  for (const n of ['Bee', 'Cat']) await menu(page, tab(page, n), 'Pin tab')
+  await tab(page, 'Bee').locator('.bs-body').click()
+  await menu(page, tab(page, 'Cat'), 'Split with current tab')
+  const drawn = () => page.locator('.top-rail .bs-list > *').evaluateAll((els) => els.map((e) => e.textContent)), saved = () => page.evaluate(() => localStorage.getItem('boathouse.browser.order'))
+  await expect.poll(drawn).toEqual(['BeeCat', 'WorkDog', 'Ant', 'Elk'])
+  const was = await saved()
+  await drag(page, chip(page, 'Work'), 0.4, await xAt(page.getByTestId('split-group'), 0.2), async () => { await expect(line(page)).toHaveCount(0) })
+  expect(await drawn()).toEqual(['BeeCat', 'WorkDog', 'Ant', 'Elk']); expect(await saved()).toBe(was)
+})
+
 test('in a strip that scrolls, a group let go past the last tab in sight goes last, and the line shows it', async ({ page, env }, info) => {
   test.setTimeout(120_000)
   const names = Array.from({ length: 18 }, (_, i) => `T${i + 10}`)
