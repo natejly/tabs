@@ -44,6 +44,14 @@ test('every workflow limits the token to read, release.yml alone writes', () => 
   assert.equal(parseMap(wf('release.yml')).permissions.contents, 'write')
 })
 
+test('ci.yml: the parts of the server tests are all there, and the test script takes one', () => {
+  const t = wf('ci.yml'), parts = [...t.matchAll(/pkg: server, part: (\d+)\/(\d+)/g)].map((m) => [Number(m[1]), Number(m[2])])
+  assert.ok(parts.length > 1)
+  assert.deepEqual(parts, parts.map((_, i) => [i + 1, parts.length]))
+  assert.ok(t.includes("--test-shard={0}"))
+  assert.ok(JSON.parse(read('packages/server/package.json')).scripts.test.includes(' $TEST_PART src/'))
+})
+
 test('pr.yml: timeout and a per-PR concurrency group that cancels the older run', () => {
   const y = parseMap(wf('pr.yml'))
   assert.equal(y.jobs.scoped['timeout-minutes'], '30')

@@ -48,7 +48,8 @@ const FIXED: Route[] = [
 ]
 interface Row { id: string; label: string; route: string; /** A Claude model with a newer one of its family in the list. */ older?: boolean }
 /** Provider is named on the rail, so rows drop a leading "Claude " (search still matches the full label). */
-const short = (r: Row) => r.label.replace(/^Claude\s+/i, '')
+const brandless = (label: string) => label.replace(/^Claude\s+/i, '')
+const short = (r: Row) => brandless(r.label)
 const full = (id: string) => (id && !id.includes(':') ? `anthropic:${id}` : id)
 
 /** Which route a row from groupModels belongs to; availability itself stays groupModels' job. */
@@ -102,10 +103,13 @@ const Star = ({ on }: { on: boolean }) => (
 /** How the + menu reaches a control whose chip is hidden. */
 export interface ComposerCtl { label: string; open(): void }
 
+/** Chats whose picker was used in this window: their button stays, so a pick of the Bot's own model does not take it away. */
+const usedIn = new Set<string>()
+
 type Section = { key: string; title?: string; rows: Row[]; fold?: boolean }
 
 /** Model chip inside the composer: model name and effort. A pick belongs to this chat (the Bot keeps its own model); the Bot's configured model carries the "Default" mark, and one "Reset to Bot default" drops the chat's picks. */
-export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string; /** The simple message box: no chip while the chat follows the Bot's own model (a pick for this chat, or a model that is gone, still shows). */ quiet?: boolean; /** What the picker opens from while the chip is hidden. */ anchor?: RefObject<HTMLElement | null>; /** Filled in with the current model's name and a way to open the picker. */ ctl?: MutableRefObject<ComposerCtl | null> }) {
+export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string; /** The simple message box: no chip while the chat follows the Bot's own model (a pick for this chat, a model that is gone, or a picker that was used here still shows it). */ quiet?: boolean; /** What the picker opens from while the chip is hidden. */ anchor?: RefObject<HTMLElement | null>; /** Filled in with the current model's name and a way to open the picker. */ ctl?: MutableRefObject<ComposerCtl | null> }) {
   const { agents, settings, devMode } = useApp()
   const { prefs, set, reset } = useChatPrefs(agentId)
   const { list } = useProviders()
@@ -139,7 +143,7 @@ export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string
 
   // Sections: Favorites (any route), then the selected route's models with older families folded. A search lists every route, flat.
   const sections: Section[] = useMemo(() => {
-    if (needle) return [{ key: 'all', rows: rows.filter((r) => r.label.toLowerCase().includes(needle)) }]
+    if (needle) return [{ key: 'all', rows: rows.filter((r) => r.label.toLowerCase().includes(needle) || r.id.toLowerCase().includes(needle)) }]
     const route = rows.filter((r) => r.route === shown?.key)
     const fav = rows.filter((r) => favs.includes(r.id))
     const rest = route.filter((r) => !favs.includes(r.id)) // a starred model is listed once, under Favorites
@@ -178,8 +182,8 @@ export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string
   const close = () => setOpen(false) // Popover returns focus to the trigger
   const fail = (e: unknown) => setErr(e instanceof Error ? e.message : 'Could not save the choice')
   // The Bot's own model is stored as no pick, so the chat keeps following the Bot if the Bot's model changes.
-  const pick = (id: string) => { set({ model: id === defaultId ? null : id }).then(close, fail) } // stays open on failure so the error shows
-  const pickEffort = (e: Effort) => { set({ effort: e === effortDef ? null : e }).catch(fail) } // stays open: the effort sits beside the list
+  const pick = (id: string) => { usedIn.add(agentId); set({ model: id === defaultId ? null : id }).then(close, fail) } // stays open on failure so the error shows
+  const pickEffort = (e: Effort) => { usedIn.add(agentId); set({ effort: e === effortDef ? null : e }).catch(fail) } // stays open: the effort sits beside the list
   const picked = !!prefs?.model || !!prefs?.effort
   const toggleFav = (id: string) => setFavs((cur) => { const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]; try { localStorage.setItem(FAV_KEY, JSON.stringify(next)) } catch { /* private window: favorites last for this session */ } return next })
   // Mod+Shift+L opens (or closes) the picker of the composer that has focus; it yields to anything that already took the key, an open dialog or menu, and a composer that is not on screen.
@@ -217,14 +221,13 @@ export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string
   }, [])
   const pickRoute = (k: string) => { setRoute(k); setQ(''); setActive(0) }
 
-  const name = dead
-    ? modelDisplay(prefs?.model ?? '')
-    : modelDisplay(current, curRow ? curRow.label : list ? modelName(list)(current) : undefined)
+  const said = curRow?.label ?? (list ? modelName(list)(current) : undefined)
+  const name = dead ? modelDisplay(prefs?.model ?? '') : said ? brandless(said) : modelDisplay(current) // the row's own words, so the button and the list never disagree
   const tipText = `${dead ? 'Unavailable: ' : ''}${cur?.title ?? 'Model'} · ${name}${hasEffort && !dead ? ` · ${lvl.label}` : ''}${picked ? ' · this chat' : ''}`
   const sub = shown?.pays
   const fullLabel = (r: Row) => r.label
 
-  const hidden = quiet && !dead && !picked
+  const hidden = quiet && !dead && !picked && !usedIn.has(agentId)
   if (ctl) ctl.current = { label: `${name}${hasEffort && !dead ? ` · ${lvl.label}` : ''}`, open: toggle }
 
   return (
@@ -261,13 +264,14 @@ export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string
                   {s.title && (s.fold
                     ? <button type="button" className="mp-sec-head fold" aria-expanded={olderOpen} onClick={() => setOlderOpen((o) => !o)}><Icon name="chevron" size={12} />{s.title}</button>
                     : <div className="mp-sec-head">{s.title}</div>)}
-                  {s.rows.map((r) => { i++; const k = i; const fav = favs.includes(r.id); return (
-                    <div key={`${s.key}:${r.id}`} id={`${uid}-o${k}`} role="option" aria-selected={r.id === current} aria-label={`${fullLabel(r)}${fav ? ', favorite' : ''}`} aria-keyshortcuts="Shift+Enter" title={fullLabel(r)} className={`mp-opt${k === active ? ' act' : ''}`} onClick={() => pick(r.id)} onPointerMove={() => setActive(k)}>
+                  {s.rows.map((r) => { i++; const k = i; const fav = favs.includes(r.id); const chips = caps[r.id] ? capChips(caps[r.id]!, devMode) : []; const size = chips.find((c) => c.key === 'window'); const notes = chips.filter((c) => c !== size && (devMode || c.state !== 'yes'))
+                    const via = needle || s.rows.some((o) => o.route !== r.route && short(o) === short(r)) ? routes.find((x) => x.key === r.route)?.tip : undefined // Favorites mixes providers: whose it is, when the names do not say
+                    return (
+                    <div key={`${s.key}:${r.id}`} id={`${uid}-o${k}`} role="option" aria-selected={r.id === current} aria-label={`${fullLabel(r)}${via ? `, ${via}` : ''}${fav ? ', favorite' : ''}`} aria-keyshortcuts="Shift+Enter" title={[fullLabel(r), via, size?.tip].filter(Boolean).join(' · ')} className={`mp-opt${k === active ? ' act' : ''}`} onClick={() => pick(r.id)} onPointerMove={() => setActive(k)}>
                       <span className={`mp-radio${r.id === current ? ' on' : ''}`} aria-hidden="true">{r.id === current && <Icon name="check" size={12} />}</span>
-                      <span className="mp-opt-name">{short(r)}</span>
+                      <span className="mp-opt-text"><span className="mp-opt-name">{short(r)}</span>{via && <span className="mp-via">{via}</span>}{notes.length > 0 && <span className="mp-chips">{notes.map((c) => <span key={c.key} className={`mp-chip ${c.state}`} title={c.tip}>{c.text}</span>)}</span>}</span>
                       {r.id === defaultId && <span className="mp-def">{t('Default')}</span>}
-                      {caps[r.id] && <span className="mp-chips">{capChips(caps[r.id]!, devMode).map((c) => <span key={c.key} className={`mp-chip ${c.state}`} title={c.tip}>{c.text}</span>)}</span>}
-                      {needle && <span className="mp-via">{routes.find((x) => x.key === r.route)?.tip}</span>}
+                      {size && <span className="mp-size tnum">{size.text}</span>}
                       <button type="button" className={`mp-star${fav ? ' on' : ''}`} aria-label={`${fav ? 'Remove from' : 'Add to'} favorites: ${short(r)}`} aria-hidden="true" tabIndex={-1} onClick={(e) => { e.stopPropagation(); toggleFav(r.id) }}><Star on={fav} /></button>
                     </div>
                   ) })}
@@ -291,7 +295,7 @@ export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string
           )}
           <div className="mp-foot">
             <span>{dead ? t('Not connected: using the Bot\'s model') : picked ? t('Set for this chat') : t('Following the Bot')}</span>
-            <Button variant="ghost" size="sm" className="mp-reset" disabled={!picked} onClick={() => { reset().then(close, fail) }}>{t('Reset to Bot default')}</Button>
+            <Button variant="ghost" size="sm" className="mp-reset" disabled={!picked} onClick={() => { usedIn.add(agentId); reset().then(close, fail) }}>{t('Reset to Bot default')}</Button>
           </div>
         </Popover>
       )}

@@ -1261,6 +1261,7 @@
   "Decisions": "Decisions",
   "Decline": "Decline",
   "Default": "Default",
+  "Default ({model})": "Default ({model})",
   "Default 12 px.": "Default 12 px.",
   "Default Bot for meeting notes": "Default Bot for meeting notes",
   "Default Bot for sessions": "Default Bot for sessions",

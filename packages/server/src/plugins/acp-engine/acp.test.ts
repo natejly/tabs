@@ -977,7 +977,7 @@ t('browser: an agent that rejects our entry: the session still starts, without t
 
 // ---- vendor profiles (P100): fake agent only, never the real vendors ----
 session('profile kiro: Ask first sets autopilot off and the picked agent; Act turns autopilot on', async (h) => {
-  await until(() => log().some((l) => l.setOption === 'mode'))
+  await until(() => log().some((l) => l.setOption === 'autopilot'))
   assert.deepEqual(log().filter((l) => l.setOption).map((l) => [l.setOption, l.value]), [['mode', 'spec'], ['autopilot', 'off']])
 }, { profile: 'kiro', sub: 'spec' })
 session('profile kiro in Act: autopilot on', async () => {
