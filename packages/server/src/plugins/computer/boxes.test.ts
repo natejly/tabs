@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
+import { FOLDER_FILE } from '@tabs/protocol/dataroot'
+import { createApp } from '../../http.js'
+import { FakeClaude, makeCtx } from '../../testutil.js'
+import { boxPrefs } from './boxes.js'
 import { boxVolumeId, createDockerBox, parseStats, type DockerFn } from './docker.js'
 
 /** Fake docker: `vols` exist; the container exists (running unless `stopped`) once `run -d` ran or `have`. */
@@ -69,6 +76,31 @@ test('orphans: removes only box volumes (and snaps) of unknown Bots', async () =
   assert.ok(f.vols.has('postgres_data') && f.vols.has('boathouse-box-live'))
   assert.ok(!f.calls.some((c) => c[0] === 'system'))
   assert.equal(boxVolumeId('postgres_data'), undefined)
+})
+
+test('orphans: nothing is removed while this computer has other data, whose Bots may be missing here, and the owner is told why', async () => {
+  const f = fake({ vols: ['boathouse-box-newer', 'boathouse-box-newer-chrome'] })
+  const m = makeCtx(new FakeClaude([]), createDockerBox('img', { lazyStart: true, docker: f.docker })), was = process.env.HOME, home = fs.mkdtempSync(path.join(os.tmpdir(), 'box-orphans-'))
+  try {
+    process.env.HOME = home
+    boxPrefs(m.ctx).put({ id: 'newer', memoryGb: 4 })
+    const app = createApp(m.ctx, 'tok')
+    const clean = async () => { const r = await app.request('/api/computer/cleanup-orphans', { method: 'POST', headers: { authorization: 'Bearer tok' } }); return { status: r.status, json: await r.json() as { removed?: string[]; error?: string } } }
+    const own = path.join(home, '.boathouse'), backup = path.join(home, 'Restored')
+    for (const choice of [{ next: { root: backup, seq: 0 } }, { root: backup, before: [own] }, { before: [backup] }]) { // asked for, on the backup, and back again
+      fs.writeFileSync(path.join(home, FOLDER_FILE), JSON.stringify(choice))
+      const r = await clean()
+      assert.equal(r.status, 409)
+      assert.match(r.json.error!, /^Nothing was removed\. .*another data folder/)
+      assert.equal(f.vols.size, 2)
+      assert.ok(boxPrefs(m.ctx).get('newer'))
+    }
+    fs.rmSync(path.join(home, FOLDER_FILE))
+    assert.deepEqual(await clean(), { status: 200, json: { removed: ['boathouse-box-newer', 'boathouse-box-newer-chrome'] } })
+  } finally {
+    if (was === undefined) delete process.env.HOME; else process.env.HOME = was
+    m.cleanup(); fs.rmSync(home, { recursive: true, force: true })
+  }
 })
 
 test('stats: parses docker stats and du; undefined when not running', async () => {

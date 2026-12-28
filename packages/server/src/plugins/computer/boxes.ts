@@ -3,7 +3,8 @@ import { effectiveSandbox } from './runtime.js'
 import { denyNonOwner } from '../../auth.js'
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import type { BoxInfo } from '@tabs/protocol'
+import { SETTINGS_PATHS, type BoxInfo } from '@tabs/protocol'
+import { chosenRoots } from '@tabs/protocol/dataroot'
 import type { Ctx } from '../../ctx.js'
 import type { Sandbox } from '../../slots.js'
 import { errMsg, HttpError } from '../../util.js'
@@ -75,6 +76,8 @@ export function boxRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const box = ctx.slots.get('sandbox', {})
     if (!box.removeOrphans) throw new HttpError(409, 'This computer runtime cannot list volumes')
+    // The volumes are one set for every data folder of this computer, so as at launch (index.ts): a Bot missing here may be in the other data.
+    if (chosenRoots().length) throw new HttpError(409, `Nothing was removed. This computer has another data folder (${SETTINGS_PATHS.backups}), and files that look unused here may belong to a Bot in it.`)
     let removed: string[]
     try { removed = await box.removeOrphans(new Set(ctx.agents.list().map((a) => a.id))) } catch (e) { return fail(e) }
     for (const a of boxPrefs(ctx).list()) if (!ctx.agents.get(a.id)) boxPrefs(ctx).del(a.id)
