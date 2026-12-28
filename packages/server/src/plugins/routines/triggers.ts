@@ -14,7 +14,7 @@ import type { ToolCtx } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { log } from '../../log.js'
 import { errMsg, HttpError, uid } from '../../util.js'
-import { autoPaused, carded, clearFailures, endPromise, ERRORS_PAUSED, flag, flagged, flagStart, onlyReads, sayOthersWait, shares, standsFor, syncPausedCards, unflag, type Why } from './failures.js'
+import { autoPaused, carded, clearFailures, countedText, endPromise, ERRORS_PAUSED, flag, flagged, flagStart, offCard, onlyReads, shares, syncNeeds, syncPausedCards, type Why } from './failures.js'
 import { changeEvent, doneEvents, HELD_MAX, type Held, heldPayload, heldPayloads, type Hold, holdOf, holds, isOver, keepEvent, promised, putOnCard, setGateState, setResume } from './hold.js'
 import { listRuns, putRun } from './runs.js'
 import { execFile } from 'node:child_process'
@@ -360,13 +360,8 @@ export class Triggers {
   }
   /** What the owner has taken back since the event came stops it. It goes on a card, whose "Run now" is their yes to it. */
   private barred(r: Stored, problem: string, refs?: string[]): void {
-    flag(this.ctx, this.notifier, r, 'needs', 'its event is no longer available to this Bot', `${problem}${/[.!?]$/.test(problem) ? '' : '.'}${this.stillWaiting(r.id, refs)}`, { refs })
+    flag(this.ctx, this.notifier, r, 'needs', 'its event is no longer available to this Bot', `${problem}${/[.!?]$/.test(problem) ? '' : '.'}${countedText(this.ctx, r.id, refs)}`, { refs })
     this.logSkip(r, `Skipped: ${problem}`)
-  }
-  /** How much the 'needs' card stands for besides what is kept, now that `refs` are on it as well. */
-  private stillWaiting(id: string, refs?: string[]): string {
-    const more = (holdOf(this.ctx, id)?.events ?? []).flatMap((e) => (e.more && (e.why === 'needs' || refs?.includes(e.ref)) ? [e.more] : [])).join(', ')
-    return more && ` Still waiting: ${more}. They run if it may have them again before you press a button here.`
   }
   private change(r: Stored, ref: string, is: { payload: unknown; until?: number } | null): void {
     if (!is) {
@@ -394,6 +389,7 @@ export class Triggers {
     if (!refs.length) return false
     const is = await this.byNow(r!, refs, this.now()) // it throws: the press fails and the card stays
     doneEvents(this.ctx, id, refs.filter((x) => is[x] === null))
+    offCard(this.ctx, id, card) // the press may still be refused
     return !holdOf(this.ctx, id)?.events.length
   }
   /** "Run now" on this card: a run for everything that is held, except what only another card tells of. Returns why none will come of it, or nothing when it started, is queued or was already on its way. */
@@ -482,8 +478,11 @@ export class Triggers {
         this.barred(r, problem, [ref])
         return ref
       },
-      /** Does the plugin keep more for this routine, which its Bot may have? The card of `barred` then says so while only the owner can make `room`. */
-      waits: (routineId: string, more: boolean): void => sayOthersWait(this.ctx, routineId, more && (holdOf(this.ctx, routineId)?.events.filter((e) => !promised(e)).length ?? 0) >= HELD_MAX),
+      /** Does the plugin keep more for this routine, which its Bot may have? The card of `barred` then says so while there is `room` only once a button of it is pressed. */
+      waits: (routineId: string, more: boolean): void => {
+        const cards = holdOf(this.ctx, routineId)?.events.filter((e) => !promised(e)) ?? []
+        syncNeeds(this.ctx, routineId, more && cards.length >= HELD_MAX && cards.filter((e) => e.why !== 'needs').length < HELD_MAX)
+      },
       /** The routines waiting on `event` that could run now, for a plugin that keeps a place per routine. */
       routines: (event: string): (Stored & { trigger: { kind: 'plugin' } })[] => (this.ctx.scheduler.list() as Stored[]).filter((r): r is Stored & { trigger: { kind: 'plugin' } } => r.trigger.kind === 'plugin' && r.trigger.pluginId === pluginId && r.trigger.event === event && r.state === 'active' && !needsOf(this.ctx, r)),
       /** Start this one routine with an event. True = it has the event (running, queued, or kept until the plan resets), so never offer it again; false = refused, so try later. `until`: see `Held.until`. `ref`: the plugin's own name for it, new for each start, for `willRun` and `eventsNow`. */
@@ -508,7 +507,7 @@ export class Triggers {
         try { rest = left(JSON.parse(e.text)) } catch { return } // cut to size: it cannot be taken apart
         if (rest != null) return changeEvent(this.ctx, routineId, ref, { text: asText(rest), until: e.until })
         doneEvents(this.ctx, routineId, [ref])
-        if (e.why && !standsFor(this.ctx, routineId, e.why)) unflag(this.ctx, routineId, e.why)
+        if (e.why) offCard(this.ctx, routineId, e.why)
       },
     }
   }
@@ -629,7 +628,7 @@ export class Triggers {
     }
     if (r.trigger.kind === 'plugin' && needsPlugin(ctx, r, r.trigger.pluginId)) {
       const m = ctx.plugins.get((r.trigger as { pluginId: string }).pluginId)
-      card('needs', `${m?.name ?? 'an app it needs'} is not connected`, `${m?.name ?? 'The app'} is not connected or its sign-in expired.${this.stillWaiting(r.id)}`, m?.id)
+      card('needs', `${m?.name ?? 'an app it needs'} is not connected`, `${m?.name ?? 'The app'} is not connected or its sign-in expired.${countedText(ctx, r.id)}`, m?.id)
       this.logSkip(r, `Skipped: ${m?.name ?? 'an app it needs'} is not connected`)
       return drop('needs_plugin')
     }

@@ -8,7 +8,8 @@ import { cursors, gmailJob, MAX_PER_POLL, pollGmail, POLL_MS } from './plugins/g
 import { PlanStop } from './plugins/chatgpt/pay.js'
 import { startJobs } from './plugins/jobs.js'
 import { ProviderError } from './providers/wire.js'
-import { HELD_MAX, holdOf } from './plugins/routines/hold.js'
+import { flag } from './plugins/routines/failures.js'
+import { HELD_MAX, type Hold, holdOf } from './plugins/routines/hold.js'
 import { listRuns } from './plugins/routines/runs.js'
 import { MAX_RUNS_PER_HOUR, PENDING_MAX, Triggers } from './plugins/routines/triggers.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
@@ -582,8 +583,49 @@ test('every run is refused after the reset: mail that waits stays where it is wh
   } finally { t.cleanup() }
 })
 
+test('events a version before this one kept, still on their card: after the update new mail runs next to them and pushes none out', async (tt) => {
+  const cards = (ctx: Ctx) => ctx.inbox.list().filter((i) => i.id.startsWith('routine-fail:')).map((i) => i.id.split(':').at(-1)).sort()
+  /** The update: that version saved no card with an event. The rest is what the app does as it starts. */
+  const update = async (ctx: Ctx, id: string) => {
+    const h = holdOf(ctx, id)!
+    ctx.store<Hold>('routinehold').put({ ...h, events: h.events.map(({ ref, label, text }) => ({ ref, label, text })) })
+    ctx.triggers = Object.assign(new Triggers(ctx), { notifier: ctx.triggers.notifier })
+    await ctx.plugins.get('routines')!.migrate!(ctx)
+  }
+  const limitCard = (ctx: Ctx, id: string) => flag(ctx, ctx.triggers.notifier, ctx.scheduler.get(id)!, 'budget', 'the spending cap was reached', 'This routine was skipped because its Bot hit a spending limit.')
+  for (const on of ['provider', 'an error, and no computer time after it', 'a spending limit, while the routine was paused', 'the plan, with no run planned'] as const) await tt.test(on, async () => {
+    const t = inbox(() => 0), { ctx } = t, run = ctx.loop.runIsolated
+    try {
+      const r = t.routine()
+      await t.minute(0)
+      ctx.loop.runIsolated = (async () => { throw on === 'provider' ? new ProviderError('OpenAI', 401, '{"error":"token_expired"}') : new Error('the tool broke') }) as never
+      if (on !== 'provider') ctx.scheduler.put({ ...ctx.scheduler.get(r.id)!, errStreak: -100 } as never) // these are not about the pause after five errors
+      const k = await t.arrive(1, 1, HELD_MAX)
+      ctx.loop.runIsolated = run
+      if (on === 'an error, and no computer time after it') flag(ctx, ctx.triggers.notifier, ctx.scheduler.get(r.id)!, 'paused', 'its computer time for today is used up', 'This Bot has used all of its computer minutes for today, so its routines wait until tomorrow.')
+      if (on === 'a spending limit, while the routine was paused' || on === 'the plan, with no run planned') {
+        ctx.inbox.retract(`routine-fail:${r.id}:failed`)
+        if (on.startsWith('the plan')) flag(ctx, ctx.triggers.notifier, ctx.scheduler.get(r.id)!, 'plan', 'the Claude plan is out', 'The plan ran out partway through, so it was not run again by itself.')
+        else { limitCard(ctx, r.id); ctx.scheduler.update(r.id, { paused: true }) }
+      }
+      await update(ctx, r.id)
+      const card = { provider: 'provider', 'an error, and no computer time after it': 'failed', 'a spending limit, while the routine was paused': 'budget', 'the plan, with no run planned': 'cut' }[on]
+      assert.ok(cards(ctx).includes(card))
+      assert.deepEqual([...new Set(holdOf(ctx, r.id)!.events.map((e) => e.why))], [card])
+      if (on.startsWith('a spending')) ctx.scheduler.update(r.id, { paused: false })
+      await t.arrive(k + HOUR, HELD_MAX + 1, 25)
+      assert.deepEqual([sorted(t.told.Mail), cursors(ctx).get('main')!.behind, cards(ctx)], [upTo(HELD_MAX + 25, HELD_MAX + 1), undefined, [card]])
+      assert.deepEqual(sorted(holdOf(ctx, r.id)!.events.map((e) => [/"id":"(\w+)"/.exec(e.text)![1]!])), upTo(HELD_MAX))
+      await ctx.inbox.act(`routine-fail:${on === 'provider' ? 'all' : r.id}:${card}`, 'run', { owner: true })
+      await t.idle()
+      await waitFor(() => !holdOf(ctx, r.id))
+      assert.deepEqual([sorted(t.told.Mail), cards(ctx)], [upTo(HELD_MAX + 25), []])
+    } finally { t.cleanup() }
+  })
+})
+
 test('an account is taken from the Bot while more of its mail waits than was kept: the card says how much', async (tt) => {
-  const NOT = 'This Bot may not use that Google account.'
+  const NOT = 'This Bot may not use that Google account.', KEPT = ' Events that were kept do not run by themselves.'
   const waits = (n: number | string, where = ' in work@example.com') => `${NOT} Still waiting: ${n} emails${where}. They run if it may have them again before you press a button here.`
   /** `count` mails came in the work account, while the plan was out or the Bot had no computer time left. */
   const world = async (count: number, why: 'plan' | 'time' = 'plan', key?: string) => {
@@ -830,12 +872,114 @@ test('an account is taken from the Bot while more of its mail waits than was kep
       assert.equal(t.summary(), waits(2)) // the plan's reset makes room
       t.well()
       await t.minutes(reset, 5)
-      assert.deepEqual([t.told.Mail, t.summary()?.startsWith(OTHERS + waits(2))], [undefined, true])
+      assert.deepEqual([t.told.Mail, t.summary()?.startsWith(OTHERS + waits(2) + KEPT)], [undefined, true])
       ctx.scheduler.runNow(t.r.id) // takes what was kept, not what is counted
       await t.idle()
       await t.minutes(reset + 5, 2)
       assert.deepEqual(t.told.Mail!.flat().sort(), [...upTo(HELD_MAX), 'n1', 'n2'].sort())
-      assert.ok(t.summary()?.startsWith(waits(2)))
+      assert.ok(t.summary()?.startsWith(waits(2)) && !t.summary()!.includes(KEPT))
+    } finally { t.cleanup() }
+  })
+  await tt.test('given back while the card also has mail that was kept: it stops counting what was told and says the kept ones need a press', async () => {
+    let until = 0
+    const t = inbox(() => until), { ctx } = t
+    t.connect('work')
+    const r = t.routine(), card = `routine-fail:${r.id}:needs`, summary = () => ctx.inbox.get(card)?.summary.replace(/ \(\d+ times in a row\)$/, '')
+    try {
+      await t.minute(0)
+      until = Date.now() + DAY * MIN
+      let k = 1
+      for (let i = 1; i <= 35; i++, k += 3) { t.mail.push({ id: `m${i}`, account: i <= HELD_MAX && i % 2 ? 'main' : 'work' }); await t.minute(k) }
+      prefs(ctx).put({ id: t.main, agentId: t.main, allowed: ['main'], default: null })
+      await t.minutes(k, 2)
+      until = 0
+      await t.minutes(reset, 4)
+      assert.equal(t.told.Mail!.flat().length, 10)
+      assert.equal(summary(), waits(15) + KEPT)
+      prefs(ctx).del(t.main)
+      await t.minutes(reset + 4, 6)
+      assert.equal(t.told.Mail!.flat().length, 25)
+      assert.equal(summary(), NOT + KEPT)
+      await ctx.inbox.act(card, 'run', { owner: true })
+      await t.idle()
+      assert.deepEqual([sorted(t.told.Mail), summary(), holdOf(ctx, r.id)], [upTo(35), undefined, undefined])
+    } finally { t.cleanup() }
+  })
+  /** 12 mails wait in the work account and 5 at home; the Bot has neither any more. */
+  const two = async () => {
+    const t = await world(12, 'time'), { ctx } = t
+    t.connect('home')
+    t.mail.push({ id: 'x' })
+    await t.minute(t.k)
+    for (let i = 1; i <= 5; i++) { t.mail.push({ id: `m${12 + i}`, account: 'home' }); await t.minute(t.k + i) }
+    t.take()
+    await t.minutes(t.k + 6, 2)
+    return { ...t, now: t.k + 8, some: (...allowed: string[]) => prefs(ctx).put({ id: t.main, agentId: t.main, allowed: ['main', ...allowed], default: null }), says: () => t.summary()?.replace(/ \(\d+ times in a row\)$/, '') }
+  }
+  const both = `${NOT} Still waiting: 12 emails in work@example.com, 5 emails in home@example.com. They run if it may have them again before you press a button here.`
+  await tt.test('two accounts are taken and one is given back: the card counts the other one only', async () => {
+    const t = await two()
+    try {
+      assert.equal(t.says(), both)
+      t.well()
+      t.some('work')
+      await t.minutes(t.now, 5)
+      assert.deepEqual([sorted(t.told.Mail).filter((x) => x !== 'x'), t.says()], [upTo(12), waits(5, ' in home@example.com')])
+      t.some('work', 'home')
+      await t.minutes(t.now + 5, 3)
+      assert.deepEqual([sorted(t.told.Mail).filter((x) => x !== 'x'), t.summary(), t.rows()], [upTo(17), undefined, []])
+    } finally { t.cleanup() }
+  })
+  await tt.test('one of two is given back just before a "Run now" that is refused: the card is right at once', async () => {
+    const t = await two()
+    try {
+      t.some('work')
+      await assert.rejects(t.ctx.inbox.act(t.card, 'run', { owner: true }), { status: 409 }) // still no computer time
+      assert.equal(t.says(), waits(5, ' in home@example.com'))
+      t.well()
+      await t.minutes(t.now, 4)
+      assert.deepEqual([sorted(t.told.Mail).filter((x) => x !== 'x'), t.says()], [upTo(12), waits(5, ' in home@example.com')])
+    } finally { t.cleanup() }
+  })
+  await tt.test('a text too long for a card is cut: it is not written again every minute, and is whole once it is shorter', async () => {
+    const t = await world(0, 'time'), { ctx } = t, long = 'w'.repeat(180)
+    try {
+      for (const id of [long, 'home']) t.connect(id)
+      await t.minute(1)
+      t.mail.push({ id: 'm1', account: long }, { id: 'm2', account: 'home' })
+      await t.minute(2)
+      t.take()
+      await t.minutes(3, 2)
+      const seq = () => (ctx.db.prepare("SELECT max(updated_seq) AS n FROM entries WHERE kind='widget'").get() as { n: number }).n, was = seq()
+      assert.ok(t.summary()!.endsWith('…'))
+      await t.minutes(5, 3)
+      assert.equal(seq(), was)
+      prefs(ctx).put({ id: t.main, agentId: t.main, allowed: ['main', long], default: null })
+      await t.minutes(8, 1)
+      assert.equal(t.summary(), waits(1, ' in home@example.com').replace('emails', 'email'))
+    } finally { t.cleanup() }
+  })
+  await tt.test('mail of an account it still has waits because another card is full: this one does not say that a press here helps', async () => {
+    const t = await world(0), { ctx } = t, run = ctx.loop.runIsolated
+    try {
+      t.well()
+      ctx.loop.runIsolated = (async () => { throw new ProviderError('OpenAI', 401, '{"error":"token_expired"}') }) as never
+      let k = await t.arrive(1, 1, HELD_MAX)
+      ctx.loop.runIsolated = run
+      ctx.usage.pause(t.main)
+      t.mail.push({ id: 'w1', account: 'work' }, { id: 'n1' })
+      await t.minute(k++)
+      t.take()
+      await t.minute(k)
+      t.well()
+      await t.minutes(k + HOUR, 3)
+      assert.deepEqual([t.told.Mail, cursors(ctx).get('main')!.behind![t.r.id], t.summary()], [undefined, ['n1'], `${NOT} Still waiting: 1 email in work@example.com. They run if it may have them again before you press a button here.`])
+      await ctx.inbox.act(t.card, 'dismiss', { owner: true })
+      await t.minutes(k + HOUR + 3, 2)
+      assert.equal(t.told.Mail, undefined) // the card with the 20 has the room
+      await ctx.inbox.act('routine-fail:all:provider', 'dismiss', { owner: true })
+      await t.minutes(k + HOUR + 5, 2)
+      assert.deepEqual(t.told.Mail, [['n1']])
     } finally { t.cleanup() }
   })
   for (const late of [true, false]) await tt.test(`it is taken while that mail is read (${late ? 'catching up' : 'new mail'})`, async () => {

@@ -607,3 +607,16 @@ test('update: a held event waits for the owner when any card says a repeat could
     })
   }
 })
+
+test('update: a held event of a paused routine waits on the spending limit card; resumed, it is run at the next start', async () => {
+  await setup(async ({ ctx, main, r, runs }) => {
+    keepEvent(ctx, r.id, main, { label: 'webhook', text: '{"a":1}' })
+    oldCard(ctx, r)
+    ctx.scheduler.update(r.id, { paused: true })
+    for (let i = 0; i < 2; i++) await boot(ctx)
+    assert.deepEqual([runs(), holdOf(ctx, r.id)!.events.map((e) => e.why), cards(ctx, r)], [0, ['budget'], ['budget']])
+    ctx.scheduler.update(r.id, { paused: false })
+    await boot(ctx)
+    assert.deepEqual([runs(), holdOf(ctx, r.id), cards(ctx, r)], [1, undefined, []])
+  })
+})

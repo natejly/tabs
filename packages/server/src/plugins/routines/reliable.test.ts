@@ -4,6 +4,7 @@ import type { StreamHandlers, TurnRequest } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
 import { PlanStop } from '../chatgpt/pay.js'
+import { flag } from './failures.js'
 import { HELD_MAX, type Hold, holdOf, keepEvent } from './hold.js'
 import { closeStaleRuns, listRuns, putRun } from './runs.js'
 import { Triggers } from './triggers.js'
@@ -728,6 +729,46 @@ test('an event kept before cards knew their events keeps its card through a rest
     await waitFor(() => !holdOf(s.ctx, r.id) && !s.ctx.triggers.busy(r.id))
     assert.deepEqual(orders(s), [[1], [2], [1]])
     assert.deepEqual(titles(s.ctx), [])
+  } finally { s.cleanup() }
+})
+
+for (const closed of [false, true]) test(`an event kept before cards knew their events, after a run that may have sent something: the next card says so as well${closed ? ', also when the app closed during another run' : ''}`, async () => {
+  const s = setup()
+  try {
+    const r = s.hook()
+    s.script.f = (o) => { touch(s.ctx, o.id, 'gmail_send'); boom() }
+    await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 1' })
+    const h = holdOf(s.ctx, r.id)!
+    s.ctx.store<Hold>('routinehold').put({ ...h, events: h.events.map(({ ref, label, text }) => ({ ref, label, text })) })
+    if (closed) {
+      s.ctx.db.prepare('DELETE FROM entries WHERE agent_id=?').run(`rt:${r.id}`) // that run has only read so far
+      putRun(s.ctx, r.id, s.main, { id: 'cut', startedAt: 1, status: 'running' })
+    }
+    restart(s)
+    assert.deepEqual(kept(s.ctx, r.id), [['order 1', closed ? 'cut' : 'failed']])
+    if (closed) assert.match(cards(s.ctx).find((c) => c.id.endsWith(':cut'))!.summary, /An earlier run may already have sent or changed something\./)
+    s.script.f = () => { throw new PlanStop('Claude plan limit reached.', 'plan_limit', Date.now() + 3_600_000) }
+    await s.ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: 'order 2' })
+    assert.match(cards(s.ctx).find((c) => c.id.endsWith(':plan'))!.summary, /An earlier run may already have sent or changed something\./)
+    assert.deepEqual(kept(s.ctx, r.id), [['order 1', closed ? 'cut' : 'failed'], ['order 2', 'plan']]) // the reset runs the second one only
+  } finally { s.cleanup() }
+})
+
+test('an event kept before cards knew their events, on a plan card with no run planned: it gets the card that says so, with no push', async () => {
+  const s = setup()
+  try {
+    const a = s.hook('Alpha'), b = s.hook('Beta')
+    for (const r of [a, b]) {
+      keepEvent(s.ctx, r.id, s.main, { label: 'webhook', text: 'order 1' })
+      flag(s.ctx, s.ctx.triggers.notifier, r, 'plan', 'the Claude plan is out', 'The plan ran out partway through, so it was not run again by itself.', { acted: r === a })
+    }
+    s.ctx.triggers.stop()
+    const pushes: string[] = []
+    s.ctx.triggers = Object.assign(new Triggers(s.ctx), { notifier: { push: async (_c: Ctx, _a: string, m: { title?: string }) => { pushes.push(m.title!); return 'sent' as const } } })
+    closeStaleRuns(s.ctx)
+    assert.deepEqual(titles(s.ctx), ['Alpha did not run: the Claude plan ran out partway', 'Beta did not run: the Claude plan ran out partway'])
+    assert.deepEqual([a, b].map((r) => [kept(s.ctx, r.id), s.ctx.inbox.get(`routine-fail:${r.id}:cut`)!.actions!.map((x) => x.label)]), [[[['order 1', 'cut']], ['Run again', 'Dismiss']], [[['order 1', 'cut']], ['Run now', 'Dismiss']]])
+    assert.deepEqual(pushes, [])
   } finally { s.cleanup() }
 })
 

@@ -1,6 +1,7 @@
 import type { InboxFix, InboxItem, InboxPublish } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { clean, SUMMARY_DEFAULT } from '../../inbox.js'
 import { HttpError } from '../../util.js'
 import { NotStarted } from '../claude-code/routinerun.js'
 import { doneEvents, holdOf, putOnCard, setResume } from './hold.js'
@@ -29,11 +30,29 @@ function pausedText(ctx: Ctx, members: Members): string {
 }
 
 const OTHERS_WAIT = "This routine's other events wait until you press a button here. "
-/** The card about events its Bot may not have asks for nothing. While those take the room of others, it says that, and first: a long summary is cut. */
-export function sayOthersWait(ctx: Ctx, routineId: string, on: boolean): void {
-  const item = ctx.inbox.get(id(routineId, 'needs'))
-  if (item && item.summary.startsWith(OTHERS_WAIT) !== on) ctx.inbox.publish({ ...item, summary: on ? OTHERS_WAIT + item.summary : item.summary.slice(OTHERS_WAIT.length) })
+const KEPT = ' Events that were kept do not run by themselves.'
+const COUNTED = new RegExp(` Still waiting: .*? press a button here\\.(?:${KEPT})?|${KEPT}`)
+const COUNTED_CUT = / (?:Still waiting: |Events that were kept ).*$/
+/** What the 'needs' card counts and does not hold (`Held.more`), now that `refs` are on it as well. Those run by themselves; what it holds does not. */
+export function countedText(ctx: Ctx, routineId: string, refs: string[] = []): string {
+  const on = holdOf(ctx, routineId)?.events.filter((e) => e.why === 'needs' || refs.includes(e.ref)) ?? []
+  const more = on.flatMap((e) => (e.more ? [e.more] : []))
+  return more.length ? ` Still waiting: ${more.join(', ')}. They run if it may have them again before you press a button here.${more.length < on.length ? KEPT : ''}` : ''
 }
+/**
+ * The 'needs' card counts only what still waits there. `others`: its events take the room of others (left out: as it says now). It asks for nothing else,
+ * so it says that, and first: a long summary is cut.
+ */
+export function syncNeeds(ctx: Ctx, routineId: string, others?: boolean): void {
+  const item = ctx.inbox.get(id(routineId, 'needs'))
+  if (!item) return
+  const had = item.summary.startsWith(OTHERS_WAIT), text = had ? item.summary.slice(OTHERS_WAIT.length) : item.summary
+  const now = countedText(ctx, routineId) || (standsFor(ctx, routineId, 'needs') ? KEPT : '')
+  const summary = clean(`${others ?? had ? OTHERS_WAIT : ''}${text.replace(text.endsWith('…') ? COUNTED_CUT : COUNTED, () => now)}`, SUMMARY_DEFAULT)
+  if (summary !== item.summary) ctx.inbox.publish({ ...item, summary })
+}
+/** An event left this card without a run: the card goes once it stands for none. */
+export const offCard = (ctx: Ctx, routineId: string, why: Why): void => (standsFor(ctx, routineId, why) ? syncNeeds(ctx, routineId) : unflag(ctx, routineId, why))
 
 /** Tools a retry may repeat: they only read. Anything else (or unknown) may have sent or changed something. */
 export function onlyReads(ctx: Ctx, routineId: string): boolean {
@@ -173,6 +192,10 @@ export function endPromise(ctx: Ctx, routineId: string): void {
 /** Is a card about this routine on screen, its own or a shared one that names it? With `why`: that card. */
 export const carded = (ctx: Ctx, routineId: string, why?: Why): boolean => (why ? [why] : WHYS).some((w) => flagged(ctx, routineId, w) || (SHARED.includes(w) && shares(ctx, routineId, w)))
 
+/** The cards an older version may have kept an event on, likeliest first. It did not save which. */
+const KEPT_ON: Why[] = ['budget', 'failed', 'provider', 'unreachable', 'timeout', 'cut', 'stopped', 'missed', 'plan', 'paused', 'needs', 'approval']
+export const keptOn = (ctx: Ctx, routineId: string): Why | undefined => KEPT_ON.find((w) => carded(ctx, routineId, w))
+
 /** Is this routine's own card for `why` on screen? */
 export const flagged = (ctx: Ctx, routineId: string, why: Why): boolean => !!ctx.inbox.get(id(routineId, why))
 
@@ -223,7 +246,7 @@ export async function actOn(ctx: Ctx, item: InboxItem, actionId: string): Promis
 }
 
 /** Does any open card of this routine say that a repeat could double something? */
-const mayDouble = (ctx: Ctx, routineId: string): boolean => WHYS.some((w) => {
+export const mayDouble = (ctx: Ctx, routineId: string): boolean => WHYS.some((w) => {
   const card = ctx.inbox.get(id(routineId, w))
   // The button too: a long error can push the sentence out of the summary.
   return !!card && (card.summary.includes(MAY_HAVE_ACTED) || !!card.actions?.some((a) => a.id === 'run' && a.label === 'Run again'))
@@ -243,6 +266,7 @@ export function releaseBudgetHolds(ctx: Ctx): void {
     const h = holdOf(ctx, r.id)
     if (h?.events.length) {
       if (r.state !== 'active' || mayDouble(ctx, r.id)) continue
+      putOnCard(ctx, r.id, h.events.filter((e) => e.why === 'budget').map((e) => e.ref)) // on their way again
       if (h.resumeAt == null) setResume(ctx, r.id, r.agentId, Date.now())
     } else if (r.trigger.kind === 'once' && r.state === 'done') continue
     ctx.inbox.retract(card.id)

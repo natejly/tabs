@@ -1,6 +1,6 @@
 import type { Ctx } from '../../ctx.js'
-import { carded, endPromise, flag, MAY_HAVE_ACTED, onlyReads } from './failures.js'
-import { type Held, holdOf, holds } from './hold.js'
+import { carded, endPromise, flag, keptOn, MAY_HAVE_ACTED, mayDouble, onlyReads } from './failures.js'
+import { type Held, holdOf, holds, putOnCard } from './hold.js'
 
 /** One run of a routine. `entryId` links the chat entry it produced (a report or reminder), when it made one. */
 export interface RunRec { id: string; startedAt: number; endedAt?: number; status: 'running' | 'ok' | 'queued' | 'failed' | 'skipped'; summary?: string; entryId?: string }
@@ -28,6 +28,8 @@ const hasCard = (ctx: Ctx, routineId: string, e: Held): boolean => !!e.why && ca
 
 /** Boot: a run still "running" belongs to a server that died; close it. A run nothing else will pick up gets a card with a button. */
 export function closeStaleRuns(ctx: Ctx): void {
+  // Kept before cards knew their events: which of them was in the run that may have sent something is not known, so any card that takes them says it.
+  for (const h of holds(ctx)) if (h.events.every((e) => !e.why) && mayDouble(ctx, h.id)) putOnCard(ctx, h.id, h.events.map((e) => e.ref), undefined, true)
   for (const d of coll(ctx).list()) {
     if (!d.runs.some((r) => r.status === 'running')) continue
     const r = ctx.scheduler.get(d.id)
@@ -45,8 +47,12 @@ export function closeStaleRuns(ctx: Ctx): void {
   for (const h of holds(ctx)) {
     const r = ctx.scheduler.get(h.id)
     if (!r) continue
-    const old = h.events.every((e) => !e.why) && carded(ctx, r.id) // kept before cards knew their events: the card that is up is about them
-    const refs = h.events.filter((e) => !ctx.triggers.willRun(r.id, e.ref) && !(e.why ? hasCard(ctx, r.id, e) : old)).map((e) => e.ref)
-    if (refs.length) flag(ctx, ctx.triggers.notifier, r, 'cut', 'the app closed first', 'An event was still waiting.', { refs })
+    const refs = h.events.filter((e) => !ctx.triggers.willRun(r.id, e.ref) && !hasCard(ctx, r.id, e)).map((e) => e.ref)
+    if (!refs.length) continue
+    // Kept before cards knew their events: the card that is up is about them. From now on it stands for them, so they are not taken for events that still run.
+    const old = h.events.every((e) => !e.why) ? keptOn(ctx, r.id) : undefined
+    if (old === 'plan') flag(ctx, ctx.triggers.notifier, r, 'cut', 'the Claude plan ran out partway', 'It was not run again by itself.', { href: 'settings:models', refs, quiet: true }) // that card now promises a run
+    else if (old) putOnCard(ctx, r.id, refs, old)
+    else flag(ctx, ctx.triggers.notifier, r, 'cut', 'the app closed first', 'An event was still waiting.', { refs })
   }
 }
