@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
+import { createServer, request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -345,4 +347,51 @@ test('hello cannot take over another peer: a link row speaks only for its own se
     assert.equal((await b.json('GET', '/api/devices/me', undefined, jb.deviceToken!)).status, 200) // issued by the real B
     assert.equal((await c.json('GET', '/api/devices/me', undefined, jb.deviceToken!)).status, 401)
   } finally { a.close(); b.close(); c.close() }
+})
+
+test('a computer that came in by itself and leaves ends what it got on the linked servers, and links nothing while it leaves', async () => {
+  const a = await node('mac'), b = await node('sliger'), sha = (t: string) => createHash('sha256').update(t).digest('hex')
+  let release!: () => void
+  const held = new Promise<void>((f) => { release = f }), asked: string[] = []
+  const slow = createServer((req, res) => { // a server that takes its time to say who it is
+    asked.push(`${req.method} ${req.url}`)
+    const say = (j: object) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(j)) }
+    if (req.url === '/pair/complete') say({ deviceId: 'x', deviceToken: 'y'.repeat(64), expiresAt: 1, grant: 'owner', scope: 'mesh', secrets: false })
+    else if (req.url === '/api/mesh/self') void held.then(() => say({ id: 'far', kind: 'server', name: 'far', addresses: [], computers: [] }))
+    else say({ ok: true })
+  })
+  await new Promise<void>((f) => slow.listen(0, '127.0.0.1', f))
+  const enter = (token: string) => { const now = Date.now(); a.ctx.store('devices').put({ id: 'm1', label: 'box', platform: 'darwin', tokenHash: sha(token), createdAt: now, lastSeenAt: now, expiresAt: now + 1e6, grant: 'owner', alone: true, names: ['nB', '100.64.0.9'] } as never) }
+  const leave = async (token: string) => assert.equal((await a.req('POST', '/api/devices/me/leave', undefined, token)).status, 200)
+  try {
+    await link(a, b)
+    enter('t1')
+    const j = (await a.json<MeshJoinResponse>('POST', '/api/mesh/join', {}, 't1')).body.servers.find((s) => s.deviceToken)!
+    assert.equal((await b.json('GET', '/api/settings', undefined, j.deviceToken!)).status, 200)
+    await leave('t1'); await meshIdle(a.ctx)
+    assert.equal((await b.json('GET', '/api/settings', undefined, j.deviceToken!)).status, 401)
+
+    enter('t2')
+    const linking = a.json('POST', '/api/mesh/peers', { url: `http://127.0.0.1:${(slow.address() as AddressInfo).port}`, code: '1' }, 't2')
+    while (!asked.includes('GET /api/mesh/self')) await new Promise((f) => setTimeout(f, 5))
+    await leave('t2')
+    release()
+    assert.equal((await linking).status, 400)
+    assert.deepEqual(live(a).map((r) => r.id), a.ctx.store<{ id: string; linkRowId: string }>('mesh_peers').list().map((p) => p.linkRowId)) // the link with b only
+  } finally { release(); slow.closeAllConnections(); slow.close(); a.close(); b.close() }
+})
+
+test('a link that is ended while the other server asks for a sign-in gives none', async () => {
+  const a = await node('mac'), b = await node('sliger')
+  try {
+    await link(a, b)
+    const token = tokenFor(a, await idOf(b)), aId = await idOf(a)
+    const asking = request(`${b.base}/api/mesh/issue`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` } }), said = new Promise<number>((f) => asking.once('response', (r) => { r.resume(); f(r.statusCode!) }))
+    asking.flushHeaders() // it is let in now, and says what it wants after the link is gone
+    await new Promise((f) => setTimeout(f, 100))
+    assert.equal((await b.json('DELETE', `/api/mesh/peers/${aId}`)).status, 200)
+    asking.end(JSON.stringify({ originDeviceId: 'd', label: 'x', platform: 'ios', grant: 'owner' }))
+    assert.equal(await said, 403)
+    assert.deepEqual(live(b), [])
+  } finally { a.close(); b.close() }
 })

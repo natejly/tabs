@@ -39,7 +39,7 @@ function rig() {
   const pair = (o: { addr?: string; headers?: Record<string, string>; body?: object } = {}) => app.request('/pair/tailnet', { method: 'POST', headers: { ...json, ...o.headers }, body: JSON.stringify({ label: 'Air', platform: 'darwin', machineId: 'm1', nonce: 'n1', ...o.body }) }, from(o.addr ?? IP))
   const put = (body: object, t = token) => app.request('/api/devices/pair/tailnet', { method: 'PUT', headers: { ...json, host: 'localhost', authorization: `Bearer ${t}` }, body: JSON.stringify(body) }, from('127.0.0.1'))
   const own = (method: string, path: string, t = token) => app.request(path, { method, headers: { authorization: `Bearer ${t}` } }, from('127.0.0.1'))
-  const view = async () => (await (await own('GET', '/api/devices/pair/tailnet')).json()) as { on: boolean; wait?: boolean; revoked: string[][]; inside: string[][]; news: { id: string; name: string }[] }
+  const view = async () => (await (await own('GET', '/api/devices/pair/tailnet')).json()) as { on: boolean; wait?: boolean; revoked: string[][]; inside: string[][]; news: { id: string; name: string; times: number; gone?: true }[] }
   return { ctx, root, token, app, who, pair, put, own, view, cleanup: () => { Object.assign(tailnetSeam, real); cleanup() } }
 }
 const errorOf = async (r: Response) => ((await r.json()) as { error: string }).error
@@ -169,10 +169,105 @@ test('one that came in by itself is told to the owner once it is in use, by the 
     const { deviceToken } = (await (await pair({ body: { label: 'Your bank' } })).json()) as { deviceToken: string }
     assert.deepEqual((await view()).news, []) // it may never have got its token
     await own('GET', '/api/devices/me', deviceToken)
-    assert.deepEqual((await view()).news, [{ id: 'm1', name: 'box' }])
-    await put({ seen: ['m1'] })
+    const [n, ...more] = (await view()).news
+    assert.deepEqual([n!.name, n!.times, n!.gone, more], ['box', 1, undefined, []])
+    assert.equal((await put({ seen: [n!.id] }, deviceToken)).status, 403) // only the app here says that it was shown
+    assert.equal((await put({ paired: ['box.t1.ts.net'] }, deviceToken)).status, 403)
+    assert.equal((await view()).news.length, 1)
+    await put({ seen: [n!.id] })
     assert.deepEqual((await view()).news, [])
   } finally { cleanup() }
+})
+
+/** Comes in by itself and uses it. */
+async function enter(r: ReturnType<typeof rig>, body: object = {}, addr = IP): Promise<string> {
+  const { deviceToken } = (await (await r.pair({ body, addr })).json()) as { deviceToken: string }
+  assert.equal((await r.own('GET', '/api/devices/me', deviceToken)).status, 200)
+  return deviceToken
+}
+const leave = (r: ReturnType<typeof rig>, token: string) => r.own('POST', '/api/devices/me/leave', token)
+
+test('what the owner was not told yet stays, whatever its sign-in does: one line for each computer, however often it came in and under how many ids', async () => {
+  const r = rig()
+  try {
+    const at = (i: number) => `100.64.1.${i}` // each address has its own limit on attempts
+    r.who.caller = { name: 'other', names: ['nC', 'other.t1.ts.net'] }
+    await leave(r, await enter(r, { machineId: 'm-c' }, at(200)))
+    r.who.caller = OWN
+    for (let i = 0; i < 120; i++) await leave(r, await enter(r, { machineId: `id-${i}` }, at(Math.floor(i / 8))))
+    assert.deepEqual((await r.view()).news.map((n) => [n.name, n.times, n.gone]), [['other', 1, true], ['box', 120, true]])
+    const shown = (await r.view()).news.map((n) => n.id)
+    const token = await enter(r, { machineId: 'm1' }, at(100)) // while the notes are being shown
+    await r.put({ seen: shown })
+    assert.deepEqual((await r.view()).news.map((n) => [n.name, n.gone]), [['box', undefined]]) // it was not in them
+    assert.equal((await r.own('DELETE', '/api/devices/m1')).status, 200) // the owner revokes it before the note
+    assert.deepEqual((await r.view()).news.map((n) => [n.name, n.gone]), [['box', true]])
+    assert.equal((await r.own('GET', '/api/devices/me', token)).status, 401)
+  } finally { r.cleanup() }
+})
+
+test('"Paired with ..." speaks for the sign-in that computer made already, else for its next one, for five minutes', async (t) => {
+  const r = rig(), news = async () => (await r.view()).news.length, paired = () => r.put({ paired: ['box.t1.ts.net', IP, 'm1'] })
+  try {
+    const first = await enter(r)
+    await paired()
+    assert.equal(await news(), 0)
+    await leave(r, first)
+    await leave(r, await enter(r, {}, '100.64.0.70'))
+    assert.equal(await news(), 1) // the note was about the first
+    await r.put({ seen: (await r.view()).news.map((n) => n.id) })
+    await paired()
+    r.who.caller = { name: 'other', names: ['nC', 'other.t1.ts.net'] }
+    const thief = await enter(r, {}, '100.64.0.71')
+    assert.deepEqual((await r.view()).news.map((n) => n.name), ['other']) // the id of the one that was named is not enough
+    await leave(r, thief)
+    r.who.caller = OWN
+    const next = await enter(r, {}, '100.64.0.72')
+    assert.equal(await news(), 1)
+    await paired() // it is in already: nothing to say ahead
+    await leave(r, next)
+    const again = await enter(r, {}, '100.64.0.73')
+    assert.equal(await news(), 2)
+    await leave(r, again)
+    await r.put({ seen: (await r.view()).news.map((n) => n.id) })
+    await paired()
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 6 * 60_000 })
+    await enter(r, {}, '100.64.0.74')
+    assert.equal(await news(), 1)
+  } finally { r.cleanup() }
+})
+
+test('one that came in by itself takes along what it added when it leaves, also past one that left before it, with its open code and its offer', async () => {
+  const r = rig(), post = (path: string, token: string, body: BodyInit, addr = '127.0.0.1') => r.app.request(path, { method: 'POST', duplex: 'half', headers: { ...json, ...(addr === IP ? {} : { host: 'localhost' }), ...(token ? { authorization: `Bearer ${token}` } : {}) }, body } as RequestInit, from(addr))
+  const start = JSON.stringify({ url: 'http://100.64.0.1:4000', grant: 'owner' }), code = async (token: string) => ((await (await post('/api/devices/pair/start', token, start)).json()) as { code: string }).code
+  const redeem = async (c: string, machineId: string) => { const x = await post('/pair/complete', '', JSON.stringify({ code: c, label: machineId, platform: 'linux', machineId })); return x.status === 200 ? ((await x.json()) as { deviceToken: string }).deviceToken : x.status }
+  const live = () => rows(r.ctx).list().filter((d) => !d.revokedAt).map((d) => d.id)
+  /** A body that arrives only at `go`: the caller was let in before. */
+  const slow = (body: string) => { let go!: () => void; const stream = new ReadableStream({ start(c) { go = () => { c.enqueue(new TextEncoder().encode(body)); c.close() } } }); return { stream, go } }
+  const offer = JSON.stringify({ url: `http://${IP}:4000`, code: '12345678', name: 'Studio', machineId: 'm1' })
+  const waiting = async () => ((await (await r.own('GET', '/api/devices/pair/back/waiting')).json()) as { waiting: number }).waiting
+  try {
+    for (const end of [(t: string) => leave(r, t), (t: string) => r.own('DELETE', '/api/devices/me', t)]) {
+      const parent = await enter(r), child = await redeem(await code(parent), 'child') as string, below = await redeem(await code(child), 'below') as string
+      assert.deepEqual(live().sort(), ['below', 'child', 'm1'])
+      await leave(r, child)
+      assert.deepEqual(live().sort(), ['below', 'm1']) // paired with a code: what it added stays
+      assert.equal((await post('/api/devices/pair/back', parent, offer, IP)).status, 200)
+      assert.equal(await waiting(), 1)
+      const open = await code(parent), late = slow(start), lateOffer = slow(offer)
+      const starting = post('/api/devices/pair/start', parent, late.stream), offering = post('/api/devices/pair/back', parent, lateOffer.stream, IP)
+      await new Promise((f) => setTimeout(f, 20))
+      assert.equal((await end(parent)).status, 200)
+      late.go(); lateOffer.go()
+      assert.deepEqual([(await starting).status, (await offering).status], [401, 401])
+      assert.deepEqual([live(), await redeem(open, 'too-late'), await waiting(), (await r.own('GET', '/api/devices/me', below)).status], [[], 400, 0, 401])
+    }
+    // A code the owner's own app made is not its business.
+    r.who.caller = { name: 'other', names: ['nC', 'other.t1.ts.net'] }
+    const guest = await enter(r, { machineId: 'm2' }, '100.64.0.80'), mine = await code(r.token)
+    await leave(r, guest)
+    assert.equal(typeof await redeem(mine, 'm3'), 'string')
+  } finally { r.cleanup() }
 })
 
 test('a no to a computer ends the access it got by itself, never one the owner gave it', async () => {

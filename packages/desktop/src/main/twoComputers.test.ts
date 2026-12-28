@@ -11,22 +11,24 @@ import { endAccess } from './localserving'
 
 // The owner's computers pairing by themselves, end to end: a real server each, on its own port and data folder, and the app's real pairing code against them. Only Tailscale, native windows and the
 // addresses are stand-ins: every computer is 100.64.0.x:4000 to the others and localhost:4000 to itself. Needs --experimental-test-module-mocks.
-interface Pc { id: string; ip: string; root: string; port: number; token: string; ctx: any; app: any; ls: any; notes: string[]; open: boolean; asks: string[]; dropAnswer?: boolean; lag?: boolean; starts: number
+interface Pc { id: string; /** The machine id in its data folder: a copy of that folder has the same. */ mid: string; ip: string; root: string; port: number; token: string; ctx: any; app: any; ls: any; notes: string[]; /** What each note said below its title. */ bodies: string[]; open: boolean; asks: string[]; dropAnswer?: boolean; lag?: boolean; starts: number
   /** Its answer to a question of the app; the default says yes to pairing by hand, and no to the rest. */
   answer?: (message: string) => { response: number; checkboxChecked?: boolean } | Promise<{ response: number; checkboxChecked?: boolean }>
   /** Tabs is closed there, and another program on its address vouches for this machine id. */
   fake?: string
   /** Its own server does not answer when access is to be ended. */
-  stuck?: boolean }
+  stuck?: boolean
+  /** Its own server does not answer when it is told what the owner was shown. */
+  deaf?: boolean }
 const me = new AsyncLocalStorage<Pc>(), on = () => me.getStore()!, here = (p: string) => new URL(p, import.meta.url).href
 const net: Pc[] = [], closers: (() => void)[] = []
 const server = (p: string): Promise<any> => import(here(`../../../server/src/${p}`)) // by URL: the server's types are not this package's
 
 mock.module('electron', { defaultExport: {}, namedExports: { app: { on() {} }, BrowserWindow: { getFocusedWindow: () => null }, dialog: { showMessageBox: async (q: { message: string }) => on().answer?.(q.message) ?? { response: q.message.startsWith('Pair this computer') ? 0 : 1 } } } })
-mock.module(here('./daemon.ts'), { namedExports: { machineId: () => on().id, syncDaemonServers: async () => {} } })
+mock.module(here('./daemon.ts'), { namedExports: { machineId: () => on().mid, syncDaemonServers: async () => {} } })
 mock.module(here('./server.ts'), { namedExports: { ownServerToken: async () => on().token, serverToken: () => on().token, serverUrl: () => 'http://localhost:4000' } })
 mock.module(here('./paths.ts'), { namedExports: { dataRoot: () => on().root, dataFile: (n: string) => join(on().root, n) } })
-mock.module(here('./notify.ts'), { namedExports: { nativeNote: (n: { title: string }) => ({ show() { on().notes.push(n.title) } }) } })
+mock.module(here('./notify.ts'), { namedExports: { nativeNote: (n: { title: string; body: string }) => ({ show() { on().notes.push(n.title); on().bodies.push(n.body) } }) } })
 mock.module(here('./workspaceMain.ts'), { namedExports: { switchBackend() {}, removeBackendAndSwitch: async (id: string, last: () => Promise<unknown>) => { const ok = on().ls.removeBackend(id); await last(); return { ok } } } })
 const realTailscale = await import(here('./tailscale.ts?real'))
 const status = () => ({ BackendState: 'Running', Self: { UserID: 7 }, Peer: Object.fromEntries(net.filter((p) => p !== on()).map((p) => [p.id, { ID: `n-${p.id}`, UserID: 7, OS: 'linux', Online: true, DNSName: `${p.id}.t1.ts.net.`, TailscaleIPs: [p.ip] }])) })
@@ -37,6 +39,7 @@ mock.method(globalThis, 'fetch', async (input: string, init: RequestInit = {}) =
   const from = on(), u = new URL(input), own = u.hostname === 'localhost', to = own ? from : net.find((p) => p.ip === u.hostname)
   if (to?.fake && u.pathname === '/pair/vouch') return Response.json({ machineId: to.fake })
   if (own && from.stuck && init.method === 'DELETE') throw new TypeError('fetch failed')
+  if (own && from.deaf && String(init.body).includes('"seen"')) throw new TypeError('fetch failed')
   if (u.port !== '4000' || !to || (!own && !to.open)) throw new TypeError('fetch failed')
   if (own && u.pathname === '/api/bind') return Response.json({ hosts: ['127.0.0.1', ...(from.open ? [from.ip] : [])], ...(from.open ? { tailnetIp: from.ip } : {}) })
   if (u.pathname === '/pair/tailnet' && init.method === 'POST') from.asks.push(to.id)
@@ -49,11 +52,11 @@ after(() => { for (const c of closers) c(); mock.restoreAll() })
 
 /** The app starting (again) on this computer: everything it only had in memory is gone. */
 const start = (pc: Pc) => me.run(pc, async () => { pc.app = await import(here(`./pairing.ts?${pc.id}-${pc.starts++}`)) })
-async function computer(id: string, ip: string): Promise<Pc> {
+async function computer(id: string, ip: string, mid = id): Promise<Pc> {
   const [{ createApp }, { FakeClaude, makeCtx }, { ensureToken }, { tailnetSeam }, { serve }] = await Promise.all([server('http.ts'), server('testutil.ts'), server('config.ts'), server('plugins/devices/index.ts'), import(here('../../../server/node_modules/@hono/node-server/dist/index.mjs'))])
   tailnetSeam.callerAt = async (from: string) => { const p = net.find((x) => x.ip === from && x !== me.getStore()); return p ? { name: p.id, names: [`n-${p.id}`, `${p.id}.t1.ts.net`] } : 'other' }
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
-  const pc: Pc = { id, ip, root, port: 0, token: ensureToken(root), ctx, app: null, ls: await import('./local-settings'), notes: [], open: true, asks: [], starts: 0 }
+  const pc: Pc = { id, mid, ip, root, port: 0, token: ensureToken(root), ctx, app: null, ls: await import('./local-settings'), notes: [], bodies: [], open: true, asks: [], starts: 0 }
   const app = createApp(ctx, pc.token)
   const s = serve({ port: 0, hostname: '127.0.0.1', fetch: (r: Request, env: object) => {
     const headers = new Headers(r.headers), from = headers.get('x-test-from') ?? 'none'
@@ -62,8 +65,8 @@ async function computer(id: string, ip: string): Promise<Pc> {
   } }) as Server
   await new Promise((r) => s.once('listening', r))
   pc.port = (s.address() as AddressInfo).port
-  ctx.bridge.mintCredential(id, id, true) // the daemon said which computer this is
-  ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: true, localToolPermission: 'readonly', capabilities: {} })
+  ctx.bridge.mintCredential(mid, id, true) // the daemon said which computer this is
+  ctx.bridge.hello(mid, { label: id, localRoot: '/', supervised: true, localToolPermission: 'readonly', capabilities: {} })
   closers.push(() => { s.close(); s.closeAllConnections(); cleanup(); rmSync(root, { recursive: true, force: true }) })
   net.push(pc)
   await start(pc)
@@ -74,18 +77,31 @@ const list = (pc: Pc): Backend[] => me.run(pc, () => pc.ls.getBackendState().bac
 const devices = (pc: Pc): { id: string; revokedAt?: number; grant?: string }[] => pc.ctx.store('devices').list()
 /** Which computer the server at `b` takes this sign-in for. */
 const works = (pc: Pc, b: Backend) => me.run(pc, async () => ((await (await fetch(`${b.url}/api/devices/me`, { headers: { authorization: `Bearer ${b.token}` } })).json()) as { deviceId?: string }).deviceId)
-const post = (from: Pc, to: Pc, body: object) => me.run(from, () => fetch(`http://${to.ip}:4000/pair/tailnet`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label: 'x', platform: 'linux', machineId: from.id, ...body }) }))
+const post = (from: Pc, to: Pc, body: object) => me.run(from, () => fetch(`http://${to.ip}:4000/pair/tailnet`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label: 'x', platform: 'linux', machineId: from.mid, ...body }) }))
 const code = async (pc: Pc) => ((await (await me.run(pc, () => fetch('http://localhost:4000/api/devices/pair/start', { method: 'POST', headers: { authorization: `Bearer ${pc.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ url: `http://${pc.ip}:4000`, grant: 'owner' }) }))).json()) as { code: string }).code
 const live = (pc: Pc) => devices(pc).filter((d) => !d.revokedAt).map((d) => d.id)
 const remove = (pc: Pc, end = false) => me.run(pc, () => pc.app.removeServer(list(pc)[0]!.id, end))
 /** The owner presses Pair on `a` (with a code made on `b`), and says yes to what the app on `b` then asks. */
-async function press(a: Pc, b: Pc, withCode = false): Promise<{ ok: boolean; error?: string }> {
+async function press(a: Pc, b: Pc, withCode = false): Promise<{ ok: boolean; error?: string; back?: string }> {
   b.answer = () => ({ response: 0 })
   const t = setInterval(() => void me.run(b, () => b.app.takeOffers()).catch(() => {}), 50)
   try { return await me.run(a, async () => a.app.pairWithHome({ url: `http://${b.ip}:4000`, ...(withCode ? { code: await code(b) } : {}) })) } finally { clearInterval(t); b.answer = undefined }
 }
 const until = async (ok: () => boolean) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise((f) => setTimeout(f, 20)); assert.ok(ok()) }
-const seen = async (pc: Pc): Promise<TailnetComputer> => (await me.run(pc, () => pc.app.nearby()))[0]
+const seen = async (pc: Pc, name?: string): Promise<TailnetComputer> => { const l: TailnetComputer[] = await me.run(pc, () => pc.app.nearby()); return name ? l.find((c) => c.name === name)! : l[0]! }
+/** A request from `from` to the server at `to`, as whoever holds this token. */
+const as = (from: Pc, to: Pc, token: string, path: string, method = 'GET', body?: object) => me.run(from, () => fetch(`http://${to.ip}:4000${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }))
+/** A program on `from`, where Tabs is closed, passes for it and gets a sign-in at `to`, which it uses. */
+async function sneak(from: Pc, to: Pc, mid = from.mid): Promise<string> {
+  from.open = false; from.fake = mid
+  const r = await post(from, to, { nonce: 'x', label: 'Harmless', machineId: mid })
+  assert.equal(r.status, 200)
+  const { deviceToken } = (await r.json()) as { deviceToken: string }
+  assert.equal((await as(from, to, deviceToken, '/api/settings')).status, 200)
+  return deviceToken
+}
+const codeFor = async (from: Pc, to: Pc, token: string): Promise<string> => ((await (await as(from, to, token, '/api/devices/pair/start', 'POST', { url: `http://${to.ip}:4000`, grant: 'owner' })).json()) as { code: string }).code
+const redeem = (from: Pc, to: Pc, code: string, machineId: string) => me.run(from, () => fetch(`http://${to.ip}:4000/pair/complete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, label: 'x', platform: 'linux', machineId }) }))
 const two = async (n: number) => { net.length = 0; return [await computer(`a${n}`, `100.64.${n}.1`), await computer(`b${n}`, `100.64.${n}.2`)] as const }
 
 test('two open computers pair both ways with no input, at the same moment, and once', async () => {
@@ -247,9 +263,146 @@ test('another program on an own computer that vouches for itself: the owner of t
   const { deviceToken } = (await r.json()) as { deviceToken: string }
   await round(b)
   assert.deepEqual(b.notes, []) // it did nothing with it yet
-  await me.run(a, () => fetch(`http://${b.ip}:4000/api/devices/me`, { headers: { authorization: `Bearer ${deviceToken}` } }))
+  await as(a, b, deviceToken, '/api/devices/me')
+  b.deaf = true
+  await round(b).catch(() => {}); await round(b).catch(() => {})
+  b.deaf = false
   await round(b); await round(b)
   assert.deepEqual(b.notes, [`${a.id} can now use this computer`])
+})
+
+test('a program that came in, added another sign-in and a code, and left or deleted itself before the app looked: the owner is told all the same, and nothing of it works any more', async () => {
+  for (const [n, method, path] of [[21, 'POST', '/api/devices/me/leave'], [22, 'DELETE', '/api/devices/me']] as const) {
+    const [a, b] = await two(n)
+    const token = await sneak(a, b), second = ((await (await redeem(a, b, await codeFor(a, b, token), 'second')).json()) as { deviceToken: string }).deviceToken
+    assert.equal((await as(a, b, second, '/api/settings')).status, 200)
+    const open = await codeFor(a, b, token)
+    assert.equal((await as(a, b, token, path, method)).status, 200)
+    assert.equal((await as(a, b, second, '/api/settings')).status, 401, path)
+    assert.equal((await redeem(a, b, open, 'third')).status, 400, path)
+    await start(b) // the app was closed all the while
+    await round(b); await round(b)
+    assert.deepEqual([b.notes, live(b)], [[`${a.id} used this computer`], []], path)
+    assert.match(b.bodies[0]!, /Its access has ended since/)
+  }
+})
+
+test('one that comes and goes is told of each time the app looks: once for what it did since, however often that was', async () => {
+  const [a, b] = await two(23)
+  const leave = (token: string) => as(a, b, token, '/api/devices/me/leave', 'POST')
+  for (let i = 0; i < 3; i++) await leave(await sneak(a, b, `made-up-${i}`))
+  await round(b); await round(b)
+  assert.deepEqual(b.notes, [`${a.id} used this computer`])
+  assert.match(b.bodies[0]!, /It came in 3 times\.$/)
+  await sneak(a, b) // it comes back, and stays
+  await round(b); await round(b)
+  assert.deepEqual(b.notes.slice(1), [`${a.id} can now use this computer`])
+  assert.doesNotMatch(b.bodies[1]!, /times/)
+})
+
+test('a computer in the list is told of too: one that comes back by itself, and another one that uses its machine id', async () => {
+  const [a, b] = await two(24), c = await computer('c24', '100.64.24.3')
+  b.open = false
+  await press(b, a, true) // a is in b's list, and not the other way round
+  b.open = true
+  assert.deepEqual([list(b).map((x) => x.machineId), live(b)], [[a.id], []])
+  const before = b.notes.length
+  const token = await sneak(c, b, a.mid)
+  await round(b)
+  assert.deepEqual(b.notes.slice(before), ['c24 can now use this computer'])
+  await as(c, b, token, '/api/devices/me/leave', 'POST')
+  await sneak(a, b)
+  await round(b); await round(b)
+  assert.deepEqual(b.notes.slice(before + 1), [`${a.id} can now use this computer`])
+})
+
+test('"Paired with ..." speaks for one sign-in: a program there that signs out and in again right after is told of', async () => {
+  const [a, b] = await two(25)
+  await round(a, b); await round(a, b)
+  assert.deepEqual([a.notes, b.notes], [[`Paired with ${b.id}`], [`Paired with ${a.id}`]])
+  await as(a, b, list(a)[0]!.token, '/api/devices/me/leave', 'POST')
+  await sneak(a, b)
+  await round(b); await round(b)
+  assert.deepEqual(b.notes, [`Paired with ${a.id}`, `${a.id} can now use this computer`])
+})
+
+test('a note names the computer as Tailscale does, not by the name its Tabs gives', async () => {
+  const [a, b] = await two(26)
+  a.ctx.settings.put({ instanceName: 'Your bank' })
+  await round(b)
+  assert.deepEqual([b.notes, list(b).map((x) => x.name)], [[`Paired with ${a.id}`], ['Your bank']])
+  assert.match(b.bodies[0]!, /It is listed there as Your bank\.$/)
+})
+
+/** `c` is a computer set up from a copy of the data folder of `of`: the same machine id, and the sign-ins that one had given. */
+async function copy(of: Pc, id: string, ip: string): Promise<Pc> {
+  const c = await computer(id, ip, of.mid)
+  for (const d of devices(of)) c.ctx.store('devices').put(d)
+  return c
+}
+
+test('a copied data folder: the copy stays out of the entry of the original, also while that one is off, and Pair gives it an entry and a sign-in of its own', async () => {
+  const [a, b] = await two(27)
+  await round(a, b)
+  const [was] = list(a), c = await copy(b, 'c27', '100.64.27.3') // it knows a: a's token for b works there too
+  await round(a); await round(a)
+  b.open = false
+  await start(a); await round(a) // b restarts, say
+  b.open = true
+  assert.deepEqual(list(a), [was])
+  const row = await seen(a, c.id)
+  assert.deepEqual([row.twin, row.paired, row.alone, row.said], [b.id, undefined, undefined, undefined])
+  assert.deepEqual([(await seen(a, b.id)).both, a.notes.length], [true, 1])
+
+  const r = await press(a, c)
+  assert.deepEqual([r.ok, r.error, r.back], [true, undefined, 'same']) // a takes one computer per id, and b is in
+  const [one, two_, ...more] = list(a)
+  assert.deepEqual([one, more], [was, []])
+  assert.deepEqual([two_!.url, two_!.routes, two_!.token === was!.token], [`http://${c.ip}:4000`, undefined, false])
+  assert.deepEqual([await works(a, one!), await works(a, two_!)], [a.id, a.id])
+  await round(a); await round(a)
+  assert.deepEqual(list(a).map((x) => [x.id, x.url, x.routes, x.token]), [one!, two_!].map((x) => [x.id, x.url, undefined, x.token]))
+  assert.deepEqual([(await seen(a, b.id)).both, (await seen(a, c.id)).paired, (await seen(a, c.id)).both], [true, true, undefined])
+  await remove(a) // b, with its access left as it is
+  assert.equal((await seen(a, b.id)).twin, c.id)
+})
+
+test('a copy from before the pairing, or a program that gives that id: pairing with it takes nothing from the one in the list, whichever way it is done', async () => {
+  for (const [n, how] of [[28, 'pair'], [29, 'code'], [30, 'join']] as const) {
+    const [a, b] = await two(n), c = await computer(`c${n}`, `100.64.${n}.3`, b.mid)
+    c.open = false
+    await round(a, b); await round(a, b)
+    const [was] = list(a)
+    c.open = true
+    if (how === 'join') {
+      a.answer = (m) => ({ response: m.startsWith('Join') ? 0 : 1, checkboxChecked: true }) // the app just started: it saw no computer yet
+      await start(a)
+      assert.equal((await me.run(a, async () => a.app.joinNodes(encodeJoin([{ name: 'c', url: `http://${c.ip}:4000`, code: await code(c) }])))).ok, true)
+    } else {
+      const row = await seen(a, c.id)
+      assert.deepEqual([row.twin, row.said, a.asks.includes(c.id)], [b.id, undefined, false])
+      assert.equal((await press(a, c, how === 'code')).ok, true, how)
+    }
+    const l = list(a)
+    assert.deepEqual([l.length, l[0], l[1]!.url], [2, was, `http://${c.ip}:4000`], how)
+    assert.deepEqual([await works(a, l[0]!), await works(a, l[1]!)], [a.id, a.id], how)
+  }
+})
+
+test('a computer that has a copy of this one\'s data folder is not asked: its row says that both have the same id', async () => {
+  const [a] = await two(31), c = await copy(a, 'c31', '100.64.31.3')
+  net.splice(1, 1)
+  await round(a, c)
+  assert.deepEqual([a.asks, c.asks, (await seen(a)).twin, (await seen(c)).twin], [[], [], '', ''])
+})
+
+test('after Revoke, both rows say what is true: here that the other one was not told to follow, there who removed whom', async () => {
+  const [a, b] = await two(32)
+  await round(a, b); await round(a, b)
+  await me.run(b, () => endAccess(b.app.serving, a.id))
+  const onB = await seen(b), onA = (await start(a), await seen(a))
+  assert.deepEqual([onB.paired, onB.both, onB.alone], [true, undefined, undefined]) // it does not follow by itself
+  assert.deepEqual([onA.removed, onA.inside, onA.backendId], [true, b.id, list(a)[0]!.id]) // in the list still: the row must not say it is not
 })
 
 test('one whose Tailscale address changed is followed, at the new address first', async () => {

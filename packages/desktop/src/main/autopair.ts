@@ -72,18 +72,23 @@ export class AutoPair {
   /** The owner just changed what it goes by: earlier answers may be about how it was before. */
   now(): Promise<void> { this.no.clear(); this.due.clear(); return this.run() }
 
-  /** The entry in the list and the id that the computer last seen at this address belongs to, so pairing with it by hand makes no second entry. */
-  known(url: string): { id?: string; machineId?: string } {
+  /** The entry in the list and the id that the computer last seen at this address belongs to, so pairing with it by hand makes no second entry. `apart`: it only shares its id with the one in the list, which keeps its own. */
+  known(url: string): { id?: string; machineId?: string; apart?: true } {
     const c = this.seen.find((x) => x.url === url)
-    return { ...(c?.backendId ? { id: c.backendId } : {}), ...(c?.machineId ? { machineId: c.machineId } : {}) }
+    return { ...(c?.backendId ? { id: c.backendId } : {}), ...(c?.machineId ? { machineId: c.machineId } : {}), ...(c?.twin !== undefined ? { apart: true as const } : {}) }
   }
 
   private away = (own?: Own): string[][] => [...this.d.removed(), ...(own?.revoked ?? [])]
   private computers = async (own?: Own): Promise<readonly TailnetComputer[]> => (this.seen = await this.d.computers(this.away(own)))
   private entry = (c: TailnetComputer): Backend | undefined => (c.paired ? this.d.backends().find((b) => b.id === c.backendId) : undefined)
 
+  /** Its sign-in here, by any of its names. The machine id does not count for one that comes from another computer in the list: two may have the same. */
+  private inside(c: TailnetComputer, names: readonly string[], own?: Own): string[] | undefined {
+    const its = (x: TailnetComputer) => called(x).filter((n) => n !== x.machineId), g = own?.inside.find((x) => meet(x, its(c))) ?? own?.inside.find((x) => meet(x, names))
+    return g && !meet(g, its(c)) && this.seen.some((x) => x !== c && meet(g, its(x))) ? undefined : g
+  }
   private plan(c: TailnetComputer, own?: Own): TailnetComputer {
-    const b = this.entry(c), names = [...called(c), ...(b ? namesOf(b) : [])], here = own?.inside.find((g) => meet(g, names)), on = !!own?.open && own.on && !own.wait
+    const b = this.entry(c), names = [...called(c), ...(b ? namesOf(b) : [])], here = this.inside(c, names, own), on = !!own?.open && own.on && !own.wait
     if (c.paired) {
       const sign = b && this.sign.get(signKey(c, b)), { paired: _p, moved: _m, ...not } = c, over = { ...not, ...(own?.open ? {} : { alone: 'closed' as const }) }
       if (sign === 'revoked') return { ...not, removed: true, ...(here ? { inside: here[0]! } : {}) }
@@ -91,12 +96,13 @@ export class AutoPair {
       if (sign === 'expired' && on && b?.grant === 'owner' && !b.noServe) return this.asking(not)
       if (sign === 'expired' || sign === 'stranger' || c.moved) return { ...over, said: OVER }
       if (here) return { ...c, both: true }
-      return on && c.auto && b && !b.noServe && this.d.now() - b.pairedAt < SOON ? { ...c, alone: 'soon' } : c
+      const ended = !!own?.revoked.some((g) => meet(g, names)) // the owner took its access here away: it stays out until a code
+      return on && !ended && c.auto && b && !b.noServe && this.d.now() - b.pairedAt < SOON ? { ...c, alone: 'soon' } : c
     }
     if (c.removed) return here ? { ...c, inside: here[0]! } : c
     if (!c.auto || !c.url) return c
     if (!own?.open) return { ...c, alone: 'closed' }
-    if (!on) return c
+    if (!on || c.twin !== undefined) return c
     if (refusedBefore(this.d.backends(), { url: c.url, machineId: c.machineId ?? '' })) return { ...c, said: UNSURE } // only a press pairs it
     return this.asking(c)
   }
@@ -106,7 +112,7 @@ export class AutoPair {
   }
 
   private async still(c: At): Promise<boolean> {
-    const own = await this.d.own(), names = called(c), taken = [...this.d.backends().filter((b) => b.kind === 'remote' && b.id !== c.backendId).map(namesOf), ...this.away(own)]
+    const own = await this.d.own(), names = called(c), taken = [...(c.backendId ? [] : this.d.backends().filter((b) => b.kind === 'remote').map(namesOf)), ...this.away(own)]
     return !!own?.open && own.on && !own.wait && !taken.some((t) => meet(t, names))
   }
 
@@ -126,12 +132,15 @@ export class AutoPair {
 
   private async round(): Promise<void> {
     const own = await this.d.own()
-    if (own?.open && own.on) { // before Tailscale is asked anything: this is every minute on every computer
-      if (own.wait) return this.d.tell()
+    try {
+      if (!own?.open || !own.on) return // before Tailscale is asked anything: this is every minute on every computer
+      if (own.wait) return await this.d.tell()
       await this.d.identify()
       for (const c of await this.computers(own)) await this.one(c, own)
+    } finally { // whatever went wrong before
+      const news = own?.news.length ? (await this.d.own())?.news : undefined // asked again: "Paired with ..." may just have said it
+      if (news?.length) await this.d.cameIn(news)
     }
-    if (own?.news.length) await this.d.cameIn(own.news)
   }
   private async one(c: TailnetComputer, own: Own): Promise<void> {
     if (!c.url) return

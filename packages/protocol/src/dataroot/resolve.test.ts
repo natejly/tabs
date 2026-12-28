@@ -131,7 +131,7 @@ test('a unit test that names no data root gets a folder of its own process, neve
   touch(home, '.grokbot-clone', 'server.db')
   const mod = JSON.stringify(new URL('../dataroot.ts', import.meta.url).href)
   const ask = (env: Record<string, string>) => {
-    const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TABS_|GROKBOT_|NODE_TEST_CONTEXT$|NODE_OPTIONS$)/.test(k)))
+    const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TABS_|BOATHOUSE_|GROKBOT_|NODE_TEST_CONTEXT$|NODE_OPTIONS$)/.test(k)))
     const r = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), '--input-type=module', '-e', `const { resolveDataRoot: f } = await import(${mod}); console.log(JSON.stringify([f(), f(process.env, '/h'), f({ ...process.env }), f() === f()]))`], { encoding: 'utf8', env: { ...base, HOME: home, ...env } })
     return JSON.parse(r.stdout) as [string, string, string, boolean]
   }

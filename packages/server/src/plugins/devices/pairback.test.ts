@@ -49,7 +49,7 @@ test('pair back: who may offer, what address, when the owner is asked, and one h
     // The code goes to the app alone, once.
     for (const t of [full, limited, ensureCliToken(root)]) for (const [m, p] of [['GET', 'waiting'], ['POST', 'claim']] as const) assert.equal((await call(m, `/api/devices/pair/back/${p}`, t)).status, 403)
     assert.equal(await waiting(), 1) // one per computer, the newest
-    assert.deepEqual(await (await call('POST', '/api/devices/pair/back/claim', owner)).json(), [{ id: 'm-full', ...offer, ask: false }])
+    assert.deepEqual(await (await call('POST', '/api/devices/pair/back/claim', owner)).json(), [{ id: 'm-full', ...offer, name: 'studio', ask: false }]) // with no question, by Tailscale's name for it
     assert.deepEqual(await (await call('POST', '/api/devices/pair/back/claim', owner)).json(), [])
     const log = JSON.stringify(ctx.audit.list?.({ limit: 200 }) ?? '')
     assert.ok(!log.includes(offer.code))

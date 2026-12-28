@@ -11,8 +11,8 @@ import { HttpError, uid } from '../../util.js'
 import { instanceInfo } from '../../instance.js'
 import { DEFAULT_SERVER, post } from '../notify/push.js'
 import type { PluginManifest } from '../types.js'
-import { aloneRoutes, autoPair, autoPairTold, keptOut, letBack } from './alone.js'
-import { pairBackRoutes } from './pairback.js'
+import { aloneRoutes, autoPair, autoPairTold, cameIn, keptOut, letBack } from './alone.js'
+import { dropOffer, pairBackRoutes } from './pairback.js'
 import { Pairing } from './pairing.js'
 import { closeForwards, tunnelRoutes, tunnelUpgrades } from './ports.js'
 import { dropLinkedPeers, meshRoutes, notifyRevoked, selfAddresses, startMesh, phoneAddress } from './mesh.js'
@@ -40,8 +40,8 @@ export interface DeviceRow { id: string; label: string; platform: Platform; toke
   meshIssued?: string[]
   /** Paired without a code and its token not used yet: that computer may never have got it (it quit, or the answer was lost), so it may ask again. */
   unused?: true
-  /** Paired by itself, with no code. `news`: the owner was not told yet. */
-  alone?: true; news?: true
+  /** Paired by itself, with no code. */
+  alone?: true
   /** Revoked by its own app (its owner took this server off the list there), not by the owner here: it may come back. */
   left?: true
   /** What Tailscale calls the computer it is on (address, DNS name, node id), as far as known: revoked, it stays out under another machine id too. */
@@ -59,15 +59,17 @@ export const grantOf = (d: DeviceRow): PairGrant => d.grant ?? 'device'
 export const deviceIdOf = (p: Principal | undefined) => (p?.kind === 'device' ? p.deviceId : p?.via)
 const expiredLogged = new CtxWeakMap<Set<string>>() // one device_expired audit per device per process, not one per rejected request
 export const rows = (ctx: Ctx) => ctx.store<DeviceRow>('devices')
-/** Live devices added (directly or through a chain of owner-grant devices) by `id`. */
+/** Live devices added (directly or through a chain of owner-grant devices) by `id`. The chain goes on through one that left: what it added may have stayed. */
 export function descendants(ctx: Ctx, id: string): string[] {
   const out: string[] = [], seen = new Set([id])
   for (let queue = [id]; queue.length;) {
     const cur = queue.shift()!
-    for (const r of rows(ctx).list()) if (r.parentDeviceId === cur && !r.revokedAt && !seen.has(r.id)) { seen.add(r.id); out.push(r.id); queue.push(r.id) }
+    for (const r of rows(ctx).list()) if (r.parentDeviceId === cur && !seen.has(r.id)) { seen.add(r.id); if (!r.revokedAt) out.push(r.id); queue.push(r.id) }
   }
   return out
 }
+/** Its sign-in was ended. Asked again after a request waited for something: what it adds then would outlive it. */
+export const ended = (ctx: Ctx, id: string | undefined): boolean => !!id && !!rows(ctx).get(id)?.revokedAt
 // One pairing state per server; keyed by ctx so tests with several contexts stay apart.
 const pairings = new CtxWeakMap<Pairing>()
 const pairing = (ctx: Ctx) => pairings.get(ctx) ?? (pairings.set(ctx, new Pairing()), pairings.get(ctx)!)
@@ -178,7 +180,7 @@ function enroll(ctx: Ctx, b: Enrolling, m: { grant: PairGrant; secrets: boolean;
   const deviceId = b.machineId ?? uid()
   const now = Date.now()
   const label = named ?? b.label // the minter may name the device (`pnpm pair --label`)
-  rows(ctx).put({ id: deviceId, label, platform: b.platform, tokenHash: sha(deviceToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, ...(login ? { pairedVia: login } : {}), ...(grant === 'owner' ? { grant } : {}), ...(scope ? { scope } : {}), ...(by ? { parentDeviceId: by } : {}), ...(names.length && b.platform !== 'ios' ? { names } : {}), ...(via ? { unused: true as const, alone: true as const, news: true as const } : {}) })
+  rows(ctx).put({ id: deviceId, label, platform: b.platform, tokenHash: sha(deviceToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, ...(login ? { pairedVia: login } : {}), ...(grant === 'owner' ? { grant } : {}), ...(scope ? { scope } : {}), ...(by ? { parentDeviceId: by } : {}), ...(names.length && b.platform !== 'ios' ? { names } : {}), ...(via ? { unused: true as const, alone: true as const } : {}) })
   // A re-pair starts from nothing: the old credential and secrets flag go first, then the flag is exactly what the code carried. Secrets need a machine id to name the machine; a code that cannot be tied to one grants none.
   if (b.machineId) ctx.bridge.revokeCredential(deviceId)
   const secretsGranted = secrets && !!b.machineId && b.platform !== 'ios'
@@ -284,18 +286,27 @@ function commandsView(ctx: Ctx, m: Machine): DeviceCommands {
   return { setting: r.setting, level: r.level, ...(r.follows ? { follows: { id: r.follows.machineId, name: r.follows.label } } : {}), ...(r.capped ? { capped: true } : {}) }
 }
 
+/** Ends one sign-in, with what it left waiting here: its open streams, a code nobody used yet, an offer. Returns its row as it was. */
+function cut(ctx: Ctx, id: string, more: Partial<DeviceRow> = {}): DeviceRow | undefined {
+  const row = rows(ctx).get(id)
+  if (row) rows(ctx).put({ ...row, revokedAt: Date.now(), ...more })
+  ctx.bridge.revokeCredential(id)
+  closeSessions(ctx, id)
+  pairing(ctx).drop(id)
+  dropOffer(ctx, id)
+  return row
+}
+
 /** Revokes `id` and everything it added (recursively). Returns the rows as they were, for the mesh to tell the other servers. */
 export function revokeTree(ctx: Ctx, id: string, by: string, machineOnly = false): { reset: boolean; revoked: DeviceRow[] } {
   let reset = false
   const revoked: DeviceRow[] = []
   for (const x of [id, ...descendants(ctx, id)]) { // the device, then everything it added (recursively)
-    const row = rows(ctx).get(x)
-    if (row) { rows(ctx).put({ ...row, revokedAt: Date.now() }); revoked.push(row) }
-    ctx.bridge.revokeCredential(x)
+    const row = cut(ctx, x)
+    if (row) revoked.push(row)
     ctx.bridge.machines.del(x)
     if (ctx.settings.get().agentBox === x) rawCtx(ctx).settings.put({ agentBox: null }, 'owner') // owner/home revoke resets the safety key in the kernel, not through the plugin's scoped settings
     for (const a of ctx.agents.list()) if (a.agentBox === x) rawCtx(ctx).agents.update(a.id, { agentBox: null }) // same kernel reset for per-Bot agentBox
-    closeSessions(ctx, x)
     ctx.audit.log('device_revoked', undefined, { deviceId: x, by, ...(x === id ? {} : { cascadeFrom: id }), ...(machineOnly ? { machineOnly: true } : {}) })
     if (row && rotatePhoneTopic(ctx, row)) reset = true
   }
@@ -358,23 +369,22 @@ function routes(app: Hono, ctx: Ctx): void {
     const d = rows(ctx).get(id)
     if (d && !d.revokedAt) {
       let reset = false
-      const tree = [id, ...(added ? descendants(ctx, id) : [])]
+      const tree = [id, ...(added || d.alone ? descendants(ctx, id) : [])], gone: DeviceRow[] = []
       for (const x of tree) {
-        const row = rows(ctx).get(x)!
-        rows(ctx).put({ ...row, revokedAt: Date.now(), ...(added ? {} : { left: true as const }) })
-        ctx.bridge.revokeCredential(x)
+        const row = cut(ctx, x, added ? {} : { left: true })!
+        gone.push(row)
         if (!ctx.bridge.isHome(x)) ctx.bridge.machines.del(x) // a computer leaving (`tabs-daemon remove`) leaves no offline ghost in the list
-        closeSessions(ctx, x)
         ctx.audit.log('device_revoked', undefined, { deviceId: x, by: id, ...(x === id ? { self: true } : { cascadeFrom: id }) })
         if (rotatePhoneTopic(ctx, row)) reset = true
       }
-      dropLinkedPeers(ctx, tree) // otherwise stays local: a phone forgetting one server does not tell the others
+      if (d.alone) notifyRevoked(ctx, gone) // nobody chose what it got on the linked servers either
+      else dropLinkedPeers(ctx, tree) // otherwise stays local: a phone forgetting one server does not tell the others
       if (reset) return c.json({ ok: true, phoneTopicReset: true })
     }
     return c.json({ ok: true })
   }
   app.delete('/api/devices/me', (c) => forget(c, true))
-  // The app took this server off its list. What it added here stays: a phone paired from that computer uses this server on its own.
+  // The app took this server off its list. What it added here stays: a phone paired from that computer uses this server on its own. Unless it came in by itself: then nobody here said yes to what it added.
   app.post('/api/devices/me/leave', (c) => forget(c, false))
   // Only the owner or a paired phone (iOS) may list/revoke devices; other device tokens (e.g. the Chrome side panel) stay out.
   const notPhone = (p: Principal | undefined) => p?.kind === 'device' && rows(ctx).get(p.deviceId)?.platform !== 'ios'
@@ -467,7 +477,9 @@ function routes(app: Hono, ctx: Ctx): void {
     const busy = needsApproval ? pr.refuseAsk() : undefined
     if (busy) return c.json({ error: busy }, 409)
     rememberServe(ctx, url)
-    const out = pr.start(phone ? await phoneAddress(ctx, url) : url, grant, secrets, label, p?.kind === 'owner' ? p.via : undefined, scope, { phone }, needsApproval)
+    const at = phone ? await phoneAddress(ctx, url) : url, by = p?.kind === 'owner' ? p.via : undefined
+    if (ended(ctx, by)) return c.json({ error: 'unauthorized' }, 401)
+    const out = pr.start(at, grant, secrets, label, by, scope, { phone }, needsApproval)
     ctx.audit.log('pair_code_minted', undefined, { grant, ...(scope ? { scope } : {}), canUseSaved: secrets, expiresAt: out.expiresAt, ...(needsApproval ? { awaitingApproval: true } : {}) }) // never the code; not named `secrets`, which the audit scrubber redacts; an owner-grant minter is stamped as viaDevice
     const wait = pr.awaiting()
     if (wait) ctx.hub.publish('pairrequest', wait)
@@ -477,7 +489,7 @@ function routes(app: Hono, ctx: Ctx): void {
   nonceRoute(app, ctx)
   pairBackRoutes(app, ctx, async (ip, machineId) => {
     const who = autoPair(ctx) === 'on' ? await tailnetSeam.callerAt(ip) : 'other'
-    return typeof who === 'object' && !keptOut(ctx, [machineId, ip, ...who.names])
+    return typeof who === 'object' && !keptOut(ctx, [machineId, ip, ...who.names]) ? who.name : undefined
   })
   // The owner's answer to a code the `tabs` command asked for. Only the app's own owner token: the command's token, a Bot's shell and a paired device are refused.
   app.get('/api/devices/pair/requests', (c) => { const w = pairing(ctx).awaiting(); return c.json(w ? [w] : []) })
@@ -512,6 +524,7 @@ const devices: PluginManifest = {
     }
     // The current token seen on a touching request is the client's ack of a refresh: drop the old token now. A stream's re-check (touch false) never writes, so it does not ack; the next real request will.
     const touching = opts?.touch !== false
+    if (touching && d.unused) cameIn(ctx, d)
     if (touching && h === d.tokenHash && d.prevTokenHash) {
       const { prevTokenHash: _a, prevValidUntil: _b, pendingTokenSealed: _c, pendingExpiresAt: _d, unused: _e, ...rest } = d
       rows(ctx).put({ ...rest, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS })

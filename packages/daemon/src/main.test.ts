@@ -57,7 +57,7 @@ async function server(o: { uses?: string; cli?: string; token?: string; strict?:
 }
 function daemon(root: string, port: number, args: string[] = [], env: Record<string, string> = {}): { p: ChildProcess; log: () => string } {
   let log = ''
-  const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TABS_|GROKBOT_|PORT$)/.test(k)))
+  const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TABS_|BOATHOUSE_|GROKBOT_|PORT$)/.test(k)))
   const p = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), new URL('./main.ts', import.meta.url).pathname, ...args], { stdio: ['ignore', 'pipe', 'pipe', ...(args.length ? ['ipc' as const] : [])], env: { ...base, HOME: root, TABS_DATA_ROOT: root, PORT: String(port), ...env } })
   for (const s of [p.stdout!, p.stderr!]) s.on('data', (d) => { log += d })
   cleanup.push(() => p.kill('SIGKILL'))

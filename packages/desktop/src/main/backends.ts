@@ -76,10 +76,12 @@ export function refusedBefore(list: readonly Backend[], o: { url: string; machin
 
 /** Every name that tells which computer a server is on: its machine id and the hosts of its addresses. */
 export const namesOf = (b: Pick<Backend, 'url' | 'routes' | 'machineId'>): string[] => [...(b.machineId ? [b.machineId] : []), ...new Set([b.url, ...(b.routes ?? [])].flatMap((u) => { try { return [new URL(u).hostname.toLowerCase()] } catch { return [] } }))]
+/** Another computer in the list has the same machine id (a copied data folder): then only addresses tell the two apart. One server listed twice has one token. */
+export const sharesId = (b: Backend, list: readonly Backend[]): boolean => list.some((x) => x.id !== b.id && !!x.machineId && x.machineId === b.machineId && x.token !== b.token)
 /** The computers not to be paired with again by themselves, after the list changed: those taken off it now join them, and one that is (back) in it is not among them. */
 export function removedAfter(was: unknown, before: readonly Backend[], now: readonly Backend[]): string[][] {
   const kept = (Array.isArray(was) ? (was as unknown[]) : []).filter((g): g is string[] => Array.isArray(g) && g.every((x) => typeof x === 'string'))
-  const gone = before.filter((b) => b.kind === 'remote' && !now.some((x) => x.id === b.id)).map(namesOf), here = new Set(now.filter((b) => b.kind === 'remote').flatMap(namesOf))
+  const gone = before.filter((b) => b.kind === 'remote' && !now.some((x) => x.id === b.id)).map((b) => namesOf(sharesId(b, now) ? { ...b, machineId: undefined } : b)), here = new Set(now.filter((b) => b.kind === 'remote').flatMap(namesOf))
   return [...new Map([...kept, ...gone].filter((g) => g.length && !g.some((x) => here.has(x))).map((g) => [g.join('\n'), g])).values()].slice(-100)
 }
 /** The computers this one's server lets in only with a code: taken off the list, or refused commands here. `unsure`: a refused server never said which computer it is. */
@@ -91,9 +93,9 @@ export function keepOut(list: readonly Backend[], removed: readonly string[][], 
 }
 
 /** Pairing adds a backend. One that is there already is updated: the same pairing (token), which learns this address and keeps its own first, else the entry it is known to be (`id`), else the same URL, else the same computer at a new one. */
-export function upsertRemote(list: readonly Backend[], p: { url: string; token: string; name: string; id?: string; grant?: PairGrant; secrets?: boolean; noServe?: boolean; machineId?: string }, now = Date.now(), newId: () => string = () => randomUUID().slice(0, 8)): { backends: Backend[]; id: string } {
+export function upsertRemote(list: readonly Backend[], p: { url: string; token: string; name: string; id?: string; grant?: PairGrant; secrets?: boolean; noServe?: boolean; machineId?: string; /** It is another computer than the one listed with this machine id. */ apart?: boolean }, now = Date.now(), newId: () => string = () => randomUUID().slice(0, 8)): { backends: Backend[]; id: string } {
   const remotes = list.filter((b) => b.kind === 'remote')
-  const hit = remotes.find((b) => b.token === p.token) ?? remotes.find((b) => b.id === p.id) ?? remotes.find((b) => keyOf(b.url) === keyOf(p.url)) ?? remotes.find((b) => !!p.machineId && b.machineId === p.machineId)
+  const hit = remotes.find((b) => b.token === p.token) ?? remotes.find((b) => b.id === p.id) ?? remotes.find((b) => keyOf(b.url) === keyOf(p.url)) ?? (p.apart ? undefined : remotes.find((b) => !!p.machineId && b.machineId === p.machineId))
   const url = hit?.token === p.token ? hit.url : p.url // the one the token was given at
   const routes = (prev?: Backend): string[] => {
     const had = prev ? [prev.url, ...(prev.routes ?? [])].filter((u) => keyOf(u) !== keyOf(url)) : []

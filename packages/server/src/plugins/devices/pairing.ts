@@ -56,6 +56,9 @@ export class Pairing {
     return this.cur && { ...(this.cur.phone ? { phone: true } : {}), ...(this.cur.relay ? { relay: true } : {}), grant: this.cur.grant, secrets: this.cur.secrets, ...(this.cur.scope ? { scope: this.cur.scope } : {}), ...(this.cur.label ? { label: this.cur.label } : {}), ...(this.cur.by ? { by: this.cur.by } : {}) }
   }
 
+  /** The device that started the open code is gone, so the code goes too. */
+  drop(by: string): void { if (this.cur?.by === by) this.cur = undefined }
+
   /** The live, unexpired code was minted for the SSH relay (mintPairCode). Peeks only: spends and counts nothing. */
   relayLive(): boolean { return !!this.cur?.relay && this.now() <= this.cur.expiresAt }
 

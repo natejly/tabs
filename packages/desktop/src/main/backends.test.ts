@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Backend } from '@tabs/protocol'
-import { keepOut, fallbackChoices, instanceNameOf, LOCAL_ID, nameForUrl, namesOf, otherAddresses, readBackends, refusedBefore, removeBackend, removedAfter, renameBackend, servable, setRoutes, toViews, upsertRemote } from './backends'
+import { keepOut, fallbackChoices, instanceNameOf, LOCAL_ID, nameForUrl, namesOf, otherAddresses, readBackends, refusedBefore, removeBackend, removedAfter, sharesId, renameBackend, servable, setRoutes, toViews, upsertRemote } from './backends'
 
 const L = { url: 'http://localhost:4000', name: 'Mac (local)' }
 let n = 0
@@ -217,6 +217,18 @@ test('a computer taken off the list is remembered by every name it had, until it
   assert.deepEqual(removedAfter(gone, [mac], [mac, r('n', 'https://new.example', { machineId: 'm-b' })]), [])
   assert.deepEqual(removedAfter([], [box, r('b2', 'http://100.64.0.3:4000')], [r('b2', 'http://100.64.0.3:4000')]), []) // listed twice: it is still here
   assert.deepEqual(removedAfter(['junk', [1], [], ['ok']], [], []), [['ok']])
+})
+
+test('two computers with one machine id (a copied data folder): each has its entry, and taking one off keeps that one out by its addresses', () => {
+  const r = (id: string, url: string, more: object = {}) => ({ id, name: id, url, token: id, kind: 'remote' as const, pairedAt: 0, lastUsedAt: 0, machineId: 'm-1', ...more })
+  const one = r('one', 'http://100.64.0.3:4000'), at = { url: 'http://100.64.0.4:4000', token: 'T2', name: 'two', machineId: 'm-1' }
+  const { backends, id: added } = upsertRemote([one], { ...at, apart: true }, 5, () => 'two')
+  assert.deepEqual([added, backends[0], backends[1]!.url, backends[1]!.token], ['two', one, at.url, 'T2'])
+  assert.equal(upsertRemote(backends, { ...at, token: 'T3', apart: true }, 6, () => 'three').id, 'two') // its own entry, by address
+  assert.ok(sharesId(one, backends))
+  assert.ok(!sharesId(one, [one, r('again', 'https://one.example', { token: 'one' })])) // one server, listed twice
+  assert.deepEqual(removedAfter([], backends, [one]), [['100.64.0.4']])
+  assert.deepEqual(removedAfter([], [one, r('again', 'https://one.example', { token: 'one' })], [one]), [])
 })
 
 test('what the server here keeps out: the removed and the refused, and what only it still knows, until that one is in the list again', () => {

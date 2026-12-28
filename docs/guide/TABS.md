@@ -218,7 +218,7 @@ The search box above the list finds any setting by name, old names included.
 
 By default Tabs runs its own server on this computer. To use a server on another computer, pair with it: Settings > Serving > Pair another computer (a join link or code from that computer, or `tabs pair` there), then Switch. Use an https Tailscale address over a network. Choose the local entry to go back.
 
-Your own computers pair by themselves: turn on Settings > Serving > Let other computers use this server on each. Those on the same Tailscale account then pair both ways within about a minute, with no code, and each can run Bots, commands and coding sessions on the other. This trusts every one of those computers, also those without Tabs. To stop it, turn off Pair my computers automatically on the same page. More in [Linking computers](linked-computers.md).
+Your own computers pair by themselves: turn on Settings > Serving > Let other computers use this server on each. Those on the same Tailscale account then pair both ways within about a minute, with no code, and each can run Bots, commands and coding sessions on the other. No question is asked, so this trusts every one of those computers: where Tabs is closed or not installed, any program could pass for Tabs and get full control. A notification names each computer that comes in. To stop it, turn off Pair my computers automatically on the same page. More in [Linking computers](linked-computers.md).
 
 ## Devices and the agent box
 

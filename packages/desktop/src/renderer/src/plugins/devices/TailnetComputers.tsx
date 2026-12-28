@@ -26,14 +26,18 @@ export function TailnetComputers({ busy, again = 0, onCode, onPair, onBack, onPa
   const before = useRef<number | undefined>(undefined)
   useEffect(() => { if (before.current !== undefined && paired !== before.current) onPaired?.(); before.current = paired }, [paired]) // eslint-disable-line react-hooks/exhaustive-deps -- only when the number changes
   const end = (c: TailnetComputer) => { window.desktop.endAccess!(c.inside!).then((r) => { if (r.ok) load(); else setErr(errText(r.error ?? 'Could not end its access')) }).catch((e) => setErr(errText(e))) }
-  const why = (c: TailnetComputer) => (c.inside ? t('Not in your list, but it can still use this computer: run Bots and commands here.')
+  const why = (c: TailnetComputer) => (c.inside && c.backendId ? t('That computer removed this one, but it can still use this computer: run Bots and commands here.')
+    : c.inside ? t('Not in your list, but it can still use this computer: run Bots and commands here.')
     : !c.online ? t('Offline')
     : c.both ? t('Paired. Each can run Bots and coding sessions on the other.')
     : c.paired && c.alone === 'soon' ? t('Paired. The other direction follows by itself.')
     : c.paired ? (onBack ? t('Paired one way: this computer can use it. Let it open this computer\'s server too?') : t('Already paired'))
     : !c.url ? t('Tabs is not open to other computers there. On that computer, turn on "Let other computers use this server" in Settings > Serving.')
+    : c.removed && c.backendId ? t('That computer removed this one. To pair again, use a code from it.')
     : c.removed ? t('Removed, so it does not pair by itself. To pair again, use a code from that computer.')
+    : c.twin === '' ? t('It has the same id as this computer, so the two cannot pair. Its Tabs data may be a copy of this one.')
     : c.alone === 'closed' ? t('Ready. To pair without a code, turn on "Let other computers use this server" on this computer too.')
+    : c.twin ? t('It has the same id as {name}: its Tabs data may be a copy. Press Pair to add it as a server of its own.', { name: c.twin })
     : c.alone === 'soon' ? t('Pairs by itself in a moment.')
     : c.auto ? (c.said ? errText(c.said) : t('Ready. Pairs without a code.'))
     : t('Ready. Needs a code from that computer.'))
@@ -43,7 +47,7 @@ export function TailnetComputers({ busy, again = 0, onCode, onPair, onBack, onPa
   return list.map((c) => (
     <SettingRow key={`${c.name}:${c.os}`} label={c.name} desc={why(c)}>
       {c.inside && window.desktop.endAccess && <Button size="sm" variant="ghost" disabled={busy} aria-label={t('End access for {name}', { name: c.name })} onClick={() => end(c)}>{t('End its access')}</Button>}
-      {c.url && !c.paired
+      {c.url && !c.paired && c.twin !== ''
         ? c.auto && !c.removed && c.alone !== 'closed'
           ? <Button size="sm" disabled={busy} aria-label={t('Pair with {name}', { name: c.name })} onClick={() => onPair(c.url!, c.name)}>{t('Pair')}</Button>
           : <Button size="sm" disabled={busy} aria-label={t('Enter a code for {name}', { name: c.name })} onClick={() => onCode(c.url!)}>{t('Enter a code')}</Button>

@@ -137,8 +137,9 @@ const pairsAlone = async (url: string): Promise<Alone> => {
   } catch { return false }
 }
 
-/** The owner's other computers, ones with a Tabs that answers first. No token is sent. `known`: the servers already in the list, with their addresses. `removed`: the ones that are not to be paired again by themselves, each by its names (backends.ts namesOf). */
-export async function computers(known: readonly { id: string; urls: readonly string[]; machineId?: string }[] = [], d: { run?: Run; cli?: string; answers?: (url: string) => Promise<boolean>; auto?: (url: string) => Promise<Alone>; removed?: readonly (readonly string[])[] } = {}): Promise<TailnetComputer[]> {
+const hostIn = (url: string): string => { try { return new URL(url).hostname.toLowerCase() } catch { return '' } }
+/** The owner's other computers, ones with a Tabs that answers first. No token is sent. `known`: the servers already in the list, with their addresses. `removed`: the ones that are not to be paired again by themselves, each by its names (backends.ts namesOf). `self`: this computer's machine id. */
+export async function computers(known: readonly { id: string; urls: readonly string[]; machineId?: string }[] = [], d: { run?: Run; cli?: string; answers?: (url: string) => Promise<boolean>; auto?: (url: string) => Promise<Alone>; removed?: readonly (readonly string[])[]; self?: string } = {}): Promise<TailnetComputer[]> {
   const cli = d.cli ?? findCli()
   if (!cli) return []
   let peers: Peer[]
@@ -150,9 +151,12 @@ export async function computers(known: readonly { id: string; urls: readonly str
     const direct = urls.at(-1)!
     const auto = !!ok.at(-1) && !p.tagged && await (d.auto ?? pairsAlone)(direct), machineId = auto ? auto.machineId : undefined // only the direct address: behind `tailscale serve` the server cannot see whose computer asks
     const url = auto ? direct : urls.find((_, i) => ok[i])
-    const its = urls.map((u) => u.toLowerCase()), here = known.find((k) => k.urls.some((u) => its.includes(u.replace(/\/+$/, '').toLowerCase()))), mine = here ?? known.find((k) => machineId && k.machineId === machineId)
+    const its = urls.map((u) => u.toLowerCase()), here = known.find((k) => k.urls.some((u) => its.includes(u.replace(/\/+$/, '').toLowerCase())))
+    // A machine id moves with the data folder, so a copy has it too. A server in the list that has another of these computers' addresses is on that one, also while it is off or restarting: this one only has its id.
+    const holder = (k: (typeof known)[number]) => peers.find((o) => o !== p && k.urls.some((u) => [o.ip, o.dns?.toLowerCase()].includes(hostIn(u))))
+    const same = known.filter((k) => machineId && k.machineId === machineId), mine = here ?? same.find((k) => !holder(k)), twin = here || !machineId ? undefined : machineId === d.self ? '' : mine ? undefined : same.map(holder)[0]?.name
     const names = [p.ip, p.dns?.toLowerCase(), machineId].filter((n): n is string => !!n), removed = !mine && d.removed?.some((r) => names.some((n) => r.includes(n)))
-    return { name: p.name, os: p.os, online: p.online, names, ...(url ? { url } : {}), ...(mine ? { paired: true, backendId: mine.id, ...(here ? {} : { moved: true }) } : {}), ...(auto ? { auto: true, ...auto } : {}), ...(removed ? { removed } : {}) }
+    return { name: p.name, os: p.os, online: p.online, names, ...(url ? { url } : {}), ...(mine ? { paired: true, backendId: mine.id, ...(here ? {} : { moved: true }) } : {}), ...(auto ? { auto: true, ...auto } : {}), ...(removed ? { removed } : {}), ...(twin === undefined ? {} : { twin }) }
   }))
   const rank = (c: TailnetComputer) => (c.url ? 0 : c.online ? 1 : 2)
   return list.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))

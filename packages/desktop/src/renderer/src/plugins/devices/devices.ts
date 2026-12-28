@@ -36,6 +36,7 @@ export const backText = (name: string, back: PairBack | undefined): string => ({
   off: `${name} cannot open this computer's own server yet. Turn on "Let other computers use this server" at the top of Settings > Serving, then press Pair both ways.`,
   old: `It works one way: update Tabs on ${name}, then press Pair both ways.`,
   limited: `${name} gave this computer limited access, so it works one way. Pair with an "Add a computer" code from there for both.`,
+  same: `It works one way: ${name} has the same id as another computer that uses this one, so it cannot use it too.`,
   failed: 'The other direction did not work. Press Pair both ways to try again.',
 } satisfies Record<PairBack, string>)[back ?? 'failed']
 

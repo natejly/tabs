@@ -149,6 +149,9 @@ test('Your other computers: says which pair by themselves, and what stops the re
     { name: 'oldbox', os: 'linux', online: true, url: at(7), auto: true, removed: true },
     { name: 'laptop', os: 'macOS', online: true, url: at(8), auto: true, alone: 'closed' },
     { name: 'attic', os: 'linux', online: true, url: at(9), auto: true, said: 'That computer could not ask Tailscale who is calling.' },
+    { name: 'newbox', os: 'linux', online: true, url: at(10), auto: true, twin: 'den' },
+    { name: 'mirror', os: 'linux', online: true, url: at(11), auto: true, twin: '' },
+    { name: 'left', os: 'linux', online: true, url: at(12), auto: true, backendId: 'b9', removed: true },
     { name: 'shut', os: 'linux', online: true },
   ]
   await fake(env.app, 'desktop:tailnetComputers', rows)
@@ -161,6 +164,11 @@ test('Your other computers: says which pair by themselves, and what stops the re
   await expect(row('oldbox').getByRole('button', { name: 'Enter a code for oldbox' })).toBeVisible()
   await expect(row('laptop')).toContainText('turn on "Let other computers use this server" on this computer too')
   await expect(row('attic')).toContainText('could not ask Tailscale')
+  await expect(row('newbox')).toContainText('It has the same id as den')
+  await expect(sec.getByRole('button', { name: 'Pair with newbox' })).toBeVisible() // only the owner can say that it is another one
+  await expect(row('mirror')).toContainText('It has the same id as this computer, so the two cannot pair.')
+  await expect(row('mirror').getByRole('button')).toHaveCount(0)
+  await expect(row('left')).toContainText('That computer removed this one. To pair again, use a code from it.')
   await expect(row('shut')).toContainText('Tabs is not open to other computers there.')
   await expect(row('shut').getByRole('button')).toHaveCount(0)
   await sec.scrollIntoViewIfNeeded()
@@ -184,7 +192,7 @@ test('Turn on: the switch can be off before it, the other rows follow with nothi
   await own.getByRole('button', { name: 'Try again' }).click()
   await expect(own.getByRole('button', { name: 'Turn on' })).toBeEnabled()
   await expect(sw).toBeChecked()
-  await expect(own).toContainText('any program on them could get in this way, even where Tabs is not installed')
+  await expect(own).toContainText('where Tabs is closed or not installed, any program could pass for Tabs and get full control of this computer. A notification names each computer that comes in.')
   await expect(row).toContainText('turn on "Let other computers use this server" on this computer too')
   await page.screenshot({ path: shotPath('easier-pairing', `${size.width}-${theme}-before-turn-on.png`) })
 
@@ -239,6 +247,13 @@ test('one way so far says the rest follows; removing a computer offers to end it
   await row.getByRole('button', { name: 'End access for studio' }).click()
   await expect(row).toContainText('Removed, so it does not pair by itself.')
   expect(await calls(env.app, 'desktop:endAccess')).toEqual(['dev-1'])
+
+  // It is in the list still, and was removed over there: "Not in your list" would be wrong.
+  await fake(env.app, 'desktop:tailnetComputers', [{ ...studio, removed: true, backendId: 'b1', inside: 'dev-1' }])
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(row).toContainText('That computer removed this one, but it can still use this computer')
+  await expect(row).not.toContainText('Not in your list')
+  await expect(row.getByRole('button', { name: 'End access for studio' })).toBeVisible()
 })
 
 test('Settings search finds both switches', async ({ page, env }) => {

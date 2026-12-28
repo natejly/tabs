@@ -23,7 +23,7 @@ function rig(list: TailnetComputer[] = [c(A), c(B)], answer: (x: TailnetComputer
       return r
     },
   }
-  return { s, auto: new AutoPair(d) }
+  return { s, d, auto: new AutoPair(d) }
 }
 const row = async (r: ReturnType<typeof rig>) => { const [x] = await r.auto.look(); return { paired: x!.paired, alone: x!.alone, said: x!.said, both: x!.both, removed: x!.removed, inside: x!.inside } }
 const none = { paired: undefined, alone: undefined, said: undefined, both: undefined, removed: undefined, inside: undefined }
@@ -95,6 +95,40 @@ test('the owner hears which computers came in by themselves', async () => {
   assert.deepEqual(s.news, ['studio'])
 })
 
+test('the owner hears of them when the round went wrong too, and not of one that a note named meanwhile', async () => {
+  const bad = rig()
+  bad.s.own = { ...OPEN, news: [{ id: 'n1', name: 'studio' }] }
+  bad.auto = new AutoPair({ ...bad.d, identify: async () => { throw new Error('no') } })
+  await bad.auto.run()
+  assert.deepEqual(bad.s.news, ['studio'])
+  const waits = rig()
+  waits.s.own = { ...OPEN, wait: true, news: [{ id: 'n1', name: 'studio' }] }
+  await waits.auto.run()
+  assert.deepEqual([waits.s.told, waits.s.news], [1, ['studio']])
+  const said = rig([c(A)], () => { said.s.own = { ...OPEN, news: [{ id: 'n2', name: 'box' }] }; return 'paired' })
+  said.s.own = { ...OPEN, news: [{ id: 'n1', name: 'studio' }, { id: 'n2', name: 'box' }] }
+  await said.auto.run()
+  assert.deepEqual(said.s.news, ['box'])
+})
+
+test('one that only has the id of another is left for the owner to press, and gets no part of that one\'s entry', async () => {
+  const other = c(A, { paired: true, backendId: A, names: ['100.64.0.2', 'm-a'] }), copy = c(B, { machineId: 'm-a', names: ['100.64.0.3', 'm-a'], twin: 'studio' })
+  const r = rig([copy, other])
+  r.s.backends = [listed(A, { machineId: 'm-a' })]; r.s.own = { ...OPEN, inside: [['m-a', '100.64.0.2']] }
+  await r.auto.run()
+  assert.deepEqual([r.s.asked, r.s.checks], [[], 1]) // only the listed one is checked
+  assert.deepEqual((await r.auto.look()).map((x) => [x.name, x.twin, x.alone, x.both]), [['box', 'studio', undefined, undefined], ['studio', undefined, undefined, true]])
+  assert.deepEqual([r.auto.known(B), r.auto.known(A)], [{ machineId: 'm-a', apart: true }, { id: A, machineId: 'm-a' }])
+  // Paired by hand since: the sign-in here is still the other one's.
+  r.s.backends.push(listed(B, { machineId: 'm-a' }))
+  r.s.list = [{ ...copy, twin: undefined, paired: true, backendId: B }, other]
+  assert.deepEqual((await r.auto.look()).map((x) => x.both), [undefined, true])
+  // It ran out there: renewed in its own entry, though another one has the same id.
+  r.s.proof = 'expired'; r.s.at = 11 * MIN
+  await r.auto.run()
+  assert.deepEqual([r.s.asked, r.s.backends.map((b) => b.id).sort()], [['box', 'studio'], [A, B]])
+})
+
 test('a sign-in that ran out is replaced by itself; one that is not known there only by a press; one that still works never', async () => {
   const paired = () => { const r = rig([c(A, { paired: true, backendId: A })]); r.s.backends = [listed(A)]; r.s.at = 1e9; return r }
   for (const [proof, more, asked, alone] of [['expired', {}, 1, undefined], ['expired', { noServe: true }, 0, undefined], ['expired', { grant: 'device' }, 0, undefined], ['stranger', {}, 0, undefined], ['proved', {}, 0, undefined], ['silent', {}, 0, undefined]] as const) {
@@ -140,6 +174,8 @@ test('paired one way: the other direction is expected for a few minutes, then of
   assert.deepEqual(await row(r), { ...none, paired: true })
   r.s.own = { ...OPEN, inside: [['dev', '100.64.0.2']] }
   assert.deepEqual(await row(r), { ...none, paired: true, both: true })
+  r.s.at = 0; r.s.own = { ...OPEN, revoked: [['dev', '100.64.0.2']] }
+  assert.deepEqual(await row(r), { ...none, paired: true }) // the owner ended that direction here: it does not come by itself
   for (const own of [{ ...OPEN, on: false }, { ...OPEN, open: false }]) { r.s.at = 0; r.s.own = own; assert.equal((await row(r)).alone, undefined) }
 })
 

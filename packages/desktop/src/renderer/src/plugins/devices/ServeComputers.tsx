@@ -45,7 +45,7 @@ export function ServeComputers({ again = 0, onChanged }: { again?: number; onCha
       </SettingRow>
       {s?.autoPair !== undefined && window.desktop.localAutoPair && (
         <SettingRow setting="devices.auto-pair" label={t('Pair my computers automatically')} desc={s.autoPair
-          ? t('Your computers on the same Tailscale account pair by themselves when "Let other computers use this server" is on for both. Each can then run Bots, commands and coding sessions on the other. This trusts every one of those computers: any program on them could get in this way, even where Tabs is not installed. Turn it off if you do not trust them all. Phones, shared and tagged machines still need a code. A computer you remove stays removed.')
+          ? t('Your computers on the same Tailscale account pair by themselves when "Let other computers use this server" is on for both. Each can then run Bots, commands and coding sessions on the other. No question is asked, so this trusts every one of those computers: where Tabs is closed or not installed, any program could pass for Tabs and get full control of this computer. A notification names each computer that comes in. Turn it off if you do not trust them all. Phones, shared and tagged machines still need a code. A computer you remove stays removed.')
           : t('Off. Your other computers need a code. Those already paired stay paired.')}>
           <Switch ref={auto} label={t('Pair my computers automatically')} checked={s.autoPair} disabled={busy} onChange={(v) => change(() => window.desktop.localAutoPair!(v))} />
         </SettingRow>

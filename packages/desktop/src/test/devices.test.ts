@@ -164,6 +164,19 @@ test('tailnet computers: one in the list under another address is known by its m
   assert.ok(parsePeers({ ...net(peer({})), Self: { UserID: 7, Tags: ['tag:server'] } })[0]!.tagged) // this computer has a tag: the others refuse it
 })
 
+test('tailnet computers: one with the machine id of another that is in the list, or of this one, is not that one', async () => {
+  const st = net(peer({ DNSName: 'one.t.ts.net.', TailscaleIPs: ['100.64.0.3'], Online: false }), peer({ DNSName: 'two.t.ts.net.', TailscaleIPs: ['100.64.0.4'] }))
+  const two = async (known: Parameters<typeof computers>[0], self?: string) => { const { paired, moved, twin, backendId } = (await computers(known, { cli: 'x', run: async () => JSON.stringify(st), answers: async (u) => u.startsWith('http:'), auto: async () => ({ machineId: 'm1' }), ...(self ? { self } : {}) })).find((x) => x.name === 'two')!; return { paired, moved, twin, backendId } }
+  const none = { paired: undefined, moved: undefined, twin: undefined, backendId: undefined }
+  for (const url of ['http://100.64.0.3:4000', 'https://One.t.ts.net', 'http://one.t.ts.net:4000']) assert.deepEqual(await two([{ id: 'b1', urls: ['https://one.example', url], machineId: 'm1' }]), { ...none, twin: 'one' }, url) // also while that one is off
+  for (const url of ['http://100.64.0.9:4000', 'https://one.example.com']) assert.deepEqual(await two([{ id: 'b1', urls: [url], machineId: 'm1' }]), { ...none, paired: true, moved: true, backendId: 'b1' }, url) // nobody else has that address: it moved, or it has a web address too
+  const own = { id: 'b2', urls: ['http://100.64.0.4:4000'], machineId: 'm1' }
+  assert.deepEqual(await two([{ id: 'b1', urls: ['http://100.64.0.3:4000'], machineId: 'm1' }, own]), { ...none, paired: true, backendId: 'b2' })
+  assert.deepEqual(await two([{ id: 'b1', urls: ['http://100.64.0.3:4000'], machineId: 'm1' }, { ...own, urls: ['http://100.64.0.77:4000'] }]), { ...none, paired: true, moved: true, backendId: 'b2' }) // of two entries with that id, the one that is nobody else's
+  assert.deepEqual(await two([], 'm1'), { ...none, twin: '' })
+  assert.deepEqual(await two([], 'm2'), none)
+})
+
 test('the pair form takes whatever was copied: a join link, the terminal command, an address', () => {
   const link = 'boathouse://join?v=1&n=abc_-9'
   assert.deepEqual(pairInput(` ${link} `), { link })

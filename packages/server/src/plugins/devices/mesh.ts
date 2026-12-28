@@ -15,7 +15,7 @@ import { age, askProof } from '../../linkproof.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, uid } from '../../util.js'
 // Cycle with index.ts on purpose: both sides use each other only inside functions, never at load.
-import { descendants, deviceIdOf, grantOf, revokeTree, rows, serveOrigin, sha, TOKEN_TTL_MS, type DeviceRow } from './index.js'
+import { deviceIdOf, ended, grantOf, revokeTree, rows, serveOrigin, sha, TOKEN_TTL_MS, type DeviceRow } from './index.js'
 
 interface PeerRec { id: string; name: string; platform?: Platform; /** Try order: the owner-given address first, then what the peer advertised. */ urls: string[]
   /** Our token for the peer, sealed. */ tokenSealed: string
@@ -299,6 +299,7 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
     const ok = servers.filter((s) => s.deviceToken).map((s) => s.id)
     const cur = rows(ctx).get(row.id)
     if (cur && !cur.revokedAt && ok.length) rows(ctx).put({ ...cur, meshIssued: dedupe([...(cur.meshIssued ?? []), ...ok]) })
+    if (cur?.revokedAt) for (const p of ok) enqueue(ctx, p, self.id, row.id) // it left while the others were asked
     ctx.audit.log('mesh_joined', undefined, { deviceId: row.id, issuedBy: ok, failed: servers.length - ok.length }) // ids only
     return c.json({ serverId: self.id, servers: [self, ...servers] } satisfies MeshJoinResponse)
   })
@@ -314,6 +315,7 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
     const a = asPeer(ctx, c)
     if (!a?.rec) return c.json(FORBID, 403)
     const b = issueBody.parse(await c.req.json())
+    if (ended(ctx, a.via)) return c.json(FORBID, 403)
     const now = Date.now(), token = crypto.randomBytes(32).toString('hex')
     const live = rows(ctx).list().find((r) => !r.revokedAt && r.meshOrigin?.server === a.rec!.id && r.meshOrigin.deviceId === b.originDeviceId)
     const deviceId = live?.id ?? uid() // a re-join rotates the token on the existing row; the old one dies with it
@@ -342,6 +344,7 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
     const a = asPeer(ctx, c)
     if (!a) return c.json(FORBID, 403)
     const b = helloBody.parse(await c.req.json())
+    if (ended(ctx, a.via)) return c.json(FORBID, 403)
     if (b.server.id === selfRow(ctx).serverId) throw new HttpError(400, 'That is this server')
     const urls = dedupe([...b.urls.map(validUrl), ...advertised(b.server)].filter((u): u is string => !!u))
     if (!urls.length) throw new HttpError(400, 'No usable address')
@@ -392,6 +395,7 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
     if (peer.id === self.id) return fail(theirToken, 400, 'That address is this server')
     // 3. our side of the link: a mesh-scoped owner row whose token goes to the peer
     const now = Date.now(), ourToken = crypto.randomBytes(32).toString('hex'), via = (principalOf(c) as { via?: string }).via
+    if (ended(ctx, via)) return fail(theirToken, 400, 'This computer was removed here')
     const linkRowId = uid(), platform = peer.platform && PLATFORMS.includes(peer.platform) ? peer.platform : 'linux'
     rows(ctx).put({ id: linkRowId, label: peer.name, platform, tokenHash: sha(ourToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, grant: 'owner', scope: 'mesh', ...(via ? { parentDeviceId: via } : {}) })
     const hr = await call('POST', '/api/mesh/hello', theirToken, { server: self, urls: dedupe([...(reverse ? [reverse] : []), ...self.addresses.map((x) => x.url)]), token: ourToken, expiresAt: now + TOKEN_TTL_MS }).catch(() => undefined)

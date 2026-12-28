@@ -8,7 +8,7 @@ import { ownServerToken, serverToken, serverUrl } from './server'
 import { dropDeadJoin, heldPairing, joinedInTerminal, reusablePairing } from './handoff'
 import { dataRoot } from './paths'
 import { AutoPair, type Answer, type At } from './autopair'
-import { instanceNameOf, MAX_ROUTES, namesOf, nameForUrl, refusedBefore } from './backends'
+import { instanceNameOf, MAX_ROUTES, namesOf, nameForUrl, refusedBefore, sharesId } from './backends'
 import { deviceProof } from './connection'
 import { endAccess, ownPairing, toldOwner, vouch, type Own, type ServingDeps } from './localserving'
 import { nativeNote } from './notify'
@@ -19,6 +19,7 @@ import { pairRequestText } from './pairtext'
 import { alreadyPaired, isOwnAddress, pairFailure, pairTarget } from './pairaddress'
 import { isPairableUrl, LOCAL_URL } from './remote'
 import { provenAddress, smallJson } from '@tabs/protocol/proof'
+import { t, tn } from '../shared/i18n'
 
 /** Native yes/no before this computer is paired with another server; the renderer cannot answer it. What the code grants is not known until it is redeemed, so the result says it afterwards. */
 export async function confirmServerSwitch(url: string): Promise<boolean> {
@@ -55,12 +56,12 @@ async function asking<T>(urls: readonly string[], ask: () => Promise<T>): Promis
 }
 
 interface Got { token: string; grant: PairGrant; secrets: boolean }
-/** This computer's sign-in at the server at `url`: the one it holds already (then nothing is spent), else what `proof` gets there: a code, or a nonce that says Tabs here asks (devices/vouch.ts). `alone`: nobody pressed anything, so a limited pairing stays as it is. */
-async function redeem(url: string, proof: () => { code: string } | Promise<{ nonce: string }>, alone = false): Promise<Got | { error: string; status: number; reason?: string }> {
+/** This computer's sign-in at the server at `url`: the one it holds already (then nothing is spent), else what `proof` gets there: a code, or a nonce that says Tabs here asks (devices/vouch.ts). `alone`: nobody pressed anything, so a limited pairing stays as it is. `apart`: it is another computer than the one in the list with its id. */
+async function redeem(url: string, proof: () => { code: string } | Promise<{ nonce: string }>, alone = false, apart = false): Promise<Got | { error: string; status: number; reason?: string }> {
   const reuse = await reusablePairing(dataRoot(), url, machineId())
-  if (reuse) return { token: reuse.token, grant: reuse.grant, secrets: false } // the code stays unspent
+  if (reuse) return { token: apart ? await anew(url, reuse.token) : reuse.token, grant: reuse.grant, secrets: false } // the code stays unspent
   const held = await heldPairing(getBackendState().backends, url, machineId())
-  if (held && (alone || held.grant === 'owner')) return { token: held.token, grant: held.grant ?? 'device', secrets: held.secrets === true } // paired already, and the server takes one pairing per computer; a limited one asks, so the answer says why it stays limited
+  if (held && (alone || held.grant === 'owner')) return { token: apart ? await anew(url, held.token) : held.token, grant: held.grant ?? 'device', secrets: held.secrets === true } // paired already, and the server takes one pairing per computer; a limited one asks, so the answer says why it stays limited
   const p = await proof()
   const r = await fetch(`${url}/pair/${'nonce' in p ? 'tailnet' : 'complete'}`, {
     method: 'POST',
@@ -75,8 +76,23 @@ async function redeem(url: string, proof: () => { code: string } | Promise<{ non
   return { token: j.deviceToken, grant: j.grant === 'owner' ? 'owner' : 'device', secrets: j.secrets === true } // the grant is the server's answer, shown after the fact; the code's minter chose it
 }
 
+/** A copied data folder has this computer's sign-in too, so one token works at both. The copy gives a new one for it: then each has its own, and the one in the list stays as it is. */
+async function anew(url: string, token: string): Promise<string> {
+  const r = await fetch(`${url}/api/devices/me/refresh`, { method: 'POST', redirect: 'error', headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) })
+  const j = (await smallJson(r)) as { deviceToken?: string; error?: string } | null
+  if (!r.ok || !j?.deviceToken) throw new Error(j?.error ?? `Pairing failed (${r.status})`)
+  return j.deviceToken
+}
+/** Which entry a new sign-in at `url` is for. A server keeps one sign-in per computer: one that is listed with this id and still takes its own is another server, so it keeps its entry (`apart`). */
+async function entryAt(url: string, id?: string): Promise<{ id?: string; machineId?: string; apart?: true }> {
+  const at = auto.known(url), machineId = id ?? at.machineId
+  if (at.id || at.apart || !machineId) return { ...at, ...(machineId ? { machineId } : {}) }
+  const b = getBackendState().backends.find((x) => x.kind === 'remote' && x.machineId === machineId)
+  return { machineId, ...(b && !namesOf(b).includes(new URL(url).hostname) && (await deviceProof(b.url, b.token)) === 'proved' ? { apart: true as const } : {}) }
+}
+
 /** Saves a sign-in before anything uses it (a server gives it once). The daemon then serves that server too, no relaunch. */
-function save(url: string, got: Got, name: string, more: { id?: string; noServe?: boolean; machineId?: string } = {}): string {
+function save(url: string, got: Got, name: string, more: { id?: string; noServe?: boolean; machineId?: string; apart?: boolean } = {}): string {
   const id = addBackend({ url, ...got, name, ...more })
   void syncDaemonServers().catch(() => {})
   return id
@@ -97,10 +113,10 @@ export async function pairWithHome(s: { url: string; code?: string }): Promise<{
   if (!(await asking([n.url], () => confirmServerSwitch(n.url)))) return { ok: false, error: 'Cancelled' }
   const free = await turn()
   try {
-    const got = await redeem(n.url, () => (code === undefined ? vouch(serving, n.url, machineId()) : { code: String(code).trim() }))
+    const at = await entryAt(n.url), got = await redeem(n.url, () => (code === undefined ? vouch(serving, n.url, machineId()) : { code: String(code).trim() }), false, at.apart)
     if ('error' in got) return { ok: false, error: got.status === 409 ? await taken(n.url, got.error) : got.error }
     const { grant, secrets } = got, host = new URL(n.url).host
-    const backendId = save(n.url, got, host, { noServe: false, ...auto.known(n.url) }) // the question above said both ways, so an earlier unticked join link no longer holds
+    const backendId = save(n.url, got, host, { noServe: false, ...at }) // the question above said both ways, so an earlier unticked join link no longer holds
     free() // the questions below take as long as the owner does
     const name = await callIt(backendId, n.url, got.token, host)
     const back = letItUseThis(backendId) // the other direction, while the question below is open
@@ -139,6 +155,8 @@ export async function letItUseThis(backendId: string): Promise<PairBack> {
   if (!b) return 'failed'
   const r = await pairBack({ ...serving, machineId: machineId(), name: hostname().replace(/\.local$/i, ''), sleep: (ms) => new Promise((f) => setTimeout(f, ms)) }, b)
   if (r.machineId) setBackendMachine(backendId, r.machineId)
+  const now = remote(backendId)
+  if (r.back === 'both' && now && sharesId(now, getBackendState().backends) && !(await insideAs(now))) return 'same' // it is the other one that is in
   if (b.name === new URL(b.url).host) { const n = await nameOf(b.url, b.token); if (n !== b.name) renameBackend(backendId, n) }
   return r.back
 }
@@ -153,7 +171,7 @@ export async function takeOffers(): Promise<void> {
 async function takeOffer(o: PairBackOffer): Promise<void> {
   if (!isPairableUrl(o.url)) return
   const say = (title: string, body: string) => nativeNote({ title, body }).show()
-  const before = refusedBefore(getBackendState().backends, o), its = namesOf(o), ask = o.ask || before === 'unsure' || getRemovedComputers().some((r) => r.some((x) => its.includes(x))) // the owner said no to a server that may be this one, or removed it: the switch alone does not overrule that
+  const at = await entryAt(o.url, o.machineId), before = refusedBefore(getBackendState().backends, o), its = namesOf(o), ask = o.ask || at.apart || before === 'unsure' || getRemovedComputers().some((r) => r.some((x) => its.includes(x))) // the owner said no to a server that may be this one, or removed it: the switch alone does not overrule that. Nor does it for one with the id of another
   if (ask) {
     const opts = { type: 'question' as const, message: `Let this computer and ${o.name} use each other?`, detail: `${o.url}\n\n${o.name} is paired with this computer. Say yes and this one can use ${o.name} too, and ${o.name} can run Bots, commands and coding sessions here. Only continue if you set this up yourself.`, buttons: ['Pair', 'Cancel'], defaultId: 1, cancelId: 1 }
     const win = BrowserWindow.getFocusedWindow()
@@ -165,9 +183,10 @@ async function takeOffer(o: PairBackOffer): Promise<void> {
     const j = (await smallJson(r)) as { deviceToken?: string; error?: string; grant?: PairGrant } | null
     if (!r.ok || !j?.deviceToken) { if (r.status !== 409) say(`Could not pair with ${o.name}`, j?.error ?? `It answered ${r.status}.`); return } // 409: already paired, nothing to do
     await dropDeadJoin(dataRoot(), o.url, j.deviceToken)
-    addBackend({ url: o.url, token: j.deviceToken, name: o.name, grant: j.grant === 'owner' ? 'owner' : 'device', machineId: o.machineId, ...(ask ? { noServe: false } : before === 'no' && { noServe: true }) }) // a yes to the question above replaces an earlier no
+    addBackend({ url: o.url, token: j.deviceToken, name: o.name, grant: j.grant === 'owner' ? 'owner' : 'device', ...at, ...(ask ? { noServe: false } : before === 'no' && { noServe: true }) }) // a yes to the question above replaces an earlier no
     void syncDaemonServers().catch(() => {})
     say(`Paired with ${o.name}`, `${before === 'no' && !ask ? `This computer can now use ${o.name}. It still may not run commands here, as you chose before.` : `This computer and ${o.name} can now use each other.`} Remove it in Settings > Serving.`)
+    if (!ask) await saidPaired(its) // the name is Tailscale's then
   } catch { say(`Could not pair with ${o.name}`, "Its server can't be reached from here.") } finally { free() }
 }
 /** Offers go to this computer's own server, which may not be the one the app is using, so it is asked rather than listened to. */
@@ -182,7 +201,7 @@ function own(): Promise<Own | undefined> {
 }
 const auto = new AutoPair({
   own, identify, check, follow, tell, cameIn,
-  computers: (removed) => tailscale.computers(getBackendState().backends.filter((b) => b.kind === 'remote').map((b) => ({ id: b.id, urls: [b.url, ...(b.routes ?? [])], ...(b.machineId ? { machineId: b.machineId } : {}) })), { removed }),
+  computers: (removed) => tailscale.computers(getBackendState().backends.filter((b) => b.kind === 'remote').map((b) => ({ id: b.id, urls: [b.url, ...(b.routes ?? [])], ...(b.machineId ? { machineId: b.machineId } : {}) })), { removed, self: machineId() }),
   backends: () => getBackendState().backends, removed: getRemovedComputers, remember: addRemovedComputer, pair: pairAlone, now: Date.now,
 })
 /** The owner's computers on Tailscale, with what happens to each by itself. */
@@ -205,7 +224,10 @@ async function pairAlone(c: TailnetComputer & { url: string }, still: () => Prom
     const id = save(c.url, got, c.name, { ...(c.backendId ? { id: c.backendId } : {}), ...(c.machineId ? { machineId: c.machineId } : {}) }) // an earlier "no commands here" for it stays
     free()
     const name = await callIt(id, c.url, got.token, c.name)
-    if (!had) nativeNote({ title: `Paired with ${name}`, body: 'Both computers are on your Tailscale account, so Tabs paired them: each can run commands on the other. Remove it in Settings > Serving.' }).show()
+    if (!had) {
+      nativeNote({ title: t('Paired with {name}', { name: c.name }), body: `${t('Both computers are on your Tailscale account, so Tabs paired them: each can run commands on the other. Remove it in Settings > Serving.')}${name === c.name ? '' : ` ${t('It is listed there as {name}.', { name })}`}` }).show() // Tailscale's name first: the other one is that computer's own word
+      await saidPaired(names)
+    }
     return 'paired'
   } catch (e) { return { error: pairFailure(e, c.url) } } finally { free() }
 }
@@ -234,17 +256,24 @@ async function tell(): Promise<void> {
   nativeNote({ title: 'Your computers now pair by themselves', body: 'Your other computers on the same Tailscale account pair with this one, and each can run commands on the other. To stop that, open Settings > Serving.' }).show()
   await toldOwner(serving, { told: true })
 }
-/** One that is in this computer's list was told about when it was paired. */
+/** "Paired with ..." says that the other one can use this computer too, so its sign-in here is not told of again. Not lost when this fails: then it is told twice. */
+const saidPaired = (names: string[]): Promise<unknown> => toldOwner(serving, { paired: names }).catch(() => {})
+/** Notices shown already: the server here may not have heard that. */
+const shown = new Set<string>()
+/** Every sign-in this computer gave without a question, also to one in the list: any program there may have asked. */
 async function cameIn(news: Own['news']): Promise<void> {
-  const mine = new Set(getBackendState().backends.flatMap((b) => (b.machineId ? [b.machineId] : [])))
-  for (const n of news) if (!mine.has(n.id)) nativeNote({ title: `${n.name} can now use this computer`, body: 'It is on your Tailscale account, so Tabs let it in: it can run Bots and commands here. Not expected? Revoke it in Settings > Serving.' }).show()
+  for (const { id, name, times = 1, gone } of news) if (!shown.has(id) && shown.add(id)) nativeNote({
+    title: gone ? t('{name} used this computer', { name }) : t('{name} can now use this computer', { name }),
+    body: `${gone ? t('It is on your Tailscale account, so Tabs let it in. Its access has ended since. Not expected? Check that computer, and turn off "Pair my computers automatically" in Settings > Serving.')
+      : t('It is on your Tailscale account, so Tabs let it in: it can run Bots and commands here. Not expected? Revoke it in Settings > Serving.')}${times > 1 ? ` ${tn(times, 'It came in {n} time.', 'It came in {n} times.')}` : ''}`,
+  }).show()
   await toldOwner(serving, { seen: news.map((n) => n.id) })
 }
 
 /** The device id, on this computer's own server, of the computer a server in the list is on. */
 async function insideAs(b: Backend): Promise<string | undefined> {
   const inside = (await own())?.inside ?? [], known = (names: string[]) => inside.find((g) => g.some((x) => names.includes(x)))?.[0]
-  const hit = known(namesOf(b)) ?? (b.machineId || !inside.length ? undefined : await machineOf(b.url, b.token, fetch))
+  const hit = known(namesOf(sharesId(b, getBackendState().backends) ? { ...b, machineId: undefined } : b)) ?? (b.machineId || !inside.length ? undefined : await machineOf(b.url, b.token, fetch))
   return hit && known([hit])
 }
 const remote = (id: string) => getBackendState().backends.find((b) => b.id === id && b.kind === 'remote')
@@ -286,6 +315,7 @@ export const phonePaired = () => phoneThatPaired(watch, fetch)
 /** What a server in a join link may do here before the question: run commands (`yes`), the same because it was joined with `tabs-daemon join` (`terminal`: the box cannot change that), or nothing. */
 type Now = 'yes' | 'terminal' | undefined
 async function mayNow(url: string): Promise<Now> {
+  if (auto.known(url).apart) return undefined // what the one with the same id may do says nothing about it
   if (await reusablePairing(dataRoot(), url, machineId())) return 'terminal'
   const held = await heldPairing(getBackendState().backends, url, machineId())
   return held && (joinedInTerminal(dataRoot(), held.token) ? 'terminal' : held.noServe ? undefined : 'yes')
@@ -319,11 +349,11 @@ export async function joinNodes(link: string): Promise<{ ok: boolean; error?: st
   for (const [i, n] of nodes.entries()) { // one at a time: each node has one live code and a rate limit
     const r = { name: n.name, url: n.url }, free = await turn()
     try {
-      const reuse = await reusablePairing(dataRoot(), n.url, machineId())
+      const reuse = await reusablePairing(dataRoot(), n.url, machineId()), { apart } = auto.known(n.url)
       let j: { deviceToken?: string; error?: string; grant?: PairGrant; secrets?: boolean } | null
       const held = reuse ? undefined : await heldPairing(getBackendState().backends, n.url, machineId()) // joined before: only what it may do here changes
-      if (reuse) j = { deviceToken: reuse.token, grant: reuse.grant, secrets: false } // joined by hand already: the code stays unspent
-      else if (held) j = { deviceToken: held.token, grant: held.grant, secrets: held.secrets }
+      if (reuse) j = { deviceToken: apart ? await anew(n.url, reuse.token) : reuse.token, grant: reuse.grant, secrets: false } // joined by hand already: the code stays unspent
+      else if (held) j = { deviceToken: apart ? await anew(n.url, held.token) : held.token, grant: held.grant, secrets: held.secrets }
       else {
         const res = await fetch(`${n.url}/pair/complete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: n.code, label: hostname(), platform: process.platform, machineId: machineId() }), signal: AbortSignal.timeout(15_000) })
         j = (await smallJson(res)) as typeof j
@@ -335,7 +365,7 @@ export async function joinNodes(link: string): Promise<{ ok: boolean; error?: st
       const health = await fetch(`${n.url}/health`, { signal: AbortSignal.timeout(3000) }).then((h) => smallJson(h)).catch(() => null)
       const name = instanceNameOf(health) ?? n.name
       const its = j.grant === 'owner' ? await machineOf(n.url, j.deviceToken, fetch) : undefined // so a "no" here is found again when it offers itself from another address
-      only = { name, id: addBackend({ url: n.url, token: j.deviceToken, name, grant: j.grant === 'owner' ? 'owner' : 'device', secrets: j.secrets === true, noServe, ...(its ? { machineId: its } : {}) }) }
+      only = { name, id: addBackend({ url: n.url, token: j.deviceToken, name, grant: j.grant === 'owner' ? 'owner' : 'device', secrets: j.secrets === true, noServe, ...(await entryAt(n.url, its)) }) }
       void syncDaemonServers().catch(() => {})
       results.push({ ...r, ok: true, backendId: only.id, serves: !noServe || !!reuse || (!!held && joinedInTerminal(dataRoot(), held.token)) }) // one joined from the terminal is served whatever the box says
     } catch (e) { results.push({ ...r, ok: false, error: pairFailure(e, n.url) }) } finally { free() }
