@@ -24,6 +24,19 @@ StartupWMClass=boathouse-desktop
 MimeType=x-scheme-handler/boathouse;x-scheme-handler/grokbot-clone;
 `
 
+/** The checkout itself, from `git worktree list --porcelain` (it comes first): the installed app asks this folder for updates, and a session's worktree does not last. */
+export const mainCheckout = (list) => list.split('\n')[0].replace(/^worktree /, '')
+
+/**
+ * `systemd-run` arguments that start the installed app under the user's systemd, as the launcher does, with none of this shell's variables. A plain child stays in the control group of
+ * whatever ran the install: when that ends (a coding session, an ssh login), systemd stops the app's helper processes and the app dies with them.
+ * KillMode=process: a coding session's supervisor goes on when the app quits.
+ */
+export const launchArgs = (exe, env = process.env) => [
+  '--user', '--quiet', '--collect', '--slice=app.slice', '--property=KillMode=process',
+  ...['DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY'].filter((k) => env[k]).map((k) => `--setenv=${k}=${env[k]}`), '--', exe,
+]
+
 // Ubuntu 23.10+ denies unprivileged user namespaces to unconfined programs; a profile that grants `userns` to this one binary is how Chrome, VS Code and Slack run there.
 export const apparmorProfile = (exe) => `abi <abi/4.0>,
 include <tunables/global>

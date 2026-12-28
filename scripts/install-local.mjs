@@ -7,7 +7,7 @@ import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { appPids, cleanupAfterInstall, linuxRestorePlan, macRestorePlan, smokeHealthMismatch, waitEnd } from './install-backups.mjs'
-import { APPARMOR_FILE, ICON_SIZES, apparmorProfile, desktopEntry, linuxPaths, sandboxFix, sandboxReady } from './install-linux.mjs'
+import { APPARMOR_FILE, ICON_SIZES, apparmorProfile, desktopEntry, launchArgs, linuxPaths, mainCheckout, sandboxFix, sandboxReady } from './install-linux.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const parent = dirname(root)
@@ -153,7 +153,7 @@ try {
   sha(`${lp.dest}/${asar}`) === sha(`${built}/${asar}`) || fail('installed app.asar sha256 differs from the built one')
   console.log('app.asar sha256 verified')
   // Where this copy came from: the app's update check asks this checkout's remote (main/updaterLinux.ts).
-  writeFileSync(`${lp.dest}/source.json`, JSON.stringify({ root, commit: sha1 }))
+  writeFileSync(`${lp.dest}/source.json`, JSON.stringify({ root: mainCheckout(out('git', ['worktree', 'list', '--porcelain'], { cwd: root })), commit: sha1 }))
   for (const px of ICON_SIZES) { mkdirSync(dirname(lp.icon(px)), { recursive: true }); cpSync(resolve(wt, `packages/desktop/build/icon-sizes/icon-${px}.png`), lp.icon(px)) }
   mkdirSync(dirname(lp.desktop), { recursive: true })
   writeFileSync(lp.desktop, desktopEntry(lp.exe), { mode: 0o644 })
@@ -168,7 +168,7 @@ try {
     ok = true
   } else {
     // 7L. launch + health
-    spawn(lp.exe, [], { detached: true, stdio: 'ignore' }).unref()
+    try { sh('systemd-run', launchArgs(lp.exe)) } catch { spawn(lp.exe, [], { detached: true, stdio: 'ignore' }).unref() } // no systemd for this user
     const h = await waitActiveHealth()
     console.log(`installed app health: ${JSON.stringify(h.health)} (${h.name})`)
     rollback = null

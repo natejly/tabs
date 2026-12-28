@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { APPARMOR_FILE, apparmorProfile, desktopEntry, linuxPaths, sandboxFix, sandboxReady } from './install-linux.mjs'
+import { APPARMOR_FILE, apparmorProfile, desktopEntry, launchArgs, linuxPaths, mainCheckout, sandboxFix, sandboxReady } from './install-linux.mjs'
 
 test('everything installs under the home folder, with one backup beside the app', () => {
   const p = linuxPaths('/home/me')
@@ -36,4 +36,16 @@ test('the fix is two sudo commands that install and load the profile', () => {
   assert.equal(a, `sudo install -m 644 "/x/tabs.apparmor" ${APPARMOR_FILE}`)
   assert.equal(b, `sudo apparmor_parser -r ${APPARMOR_FILE}`)
   assert.match(apparmorProfile('/x/tabs'), /profile tabs-local "\/x\/tabs" flags=\(unconfined\) \{\n {2}userns,/)
+})
+
+test('the app starts under the user\'s systemd, on this display, with nothing else from this shell', () => {
+  const a = launchArgs('/h/tabs', { DISPLAY: ':1', XAUTHORITY: '', PORT: '4999', TABS_DATA_ROOT: '/tmp/x' })
+  assert.ok(!a.includes('--scope'), 'a scope would stay part of the install and take its variables')
+  assert.ok(a.includes('--property=KillMode=process'))
+  assert.deepEqual(a.filter((x) => x.startsWith('--setenv')), ['--setenv=DISPLAY=:1'])
+  assert.deepEqual(a.slice(-2), ['--', '/h/tabs'])
+})
+
+test('the installed app asks the checkout for updates, not the worktree it was installed from', () => {
+  assert.equal(mainCheckout('worktree /h/my code\nHEAD abc\nbranch refs/heads/build\n\nworktree /h/my code/.claude/worktrees/x\nHEAD def\ndetached\n'), '/h/my code')
 })
