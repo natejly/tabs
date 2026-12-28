@@ -263,6 +263,7 @@ const words = (m: Msg): string[] => blocks(m).flatMap((b) => (b.type === 'text' 
 const says = (m: Msg): boolean => words(m).some((w) => !!stripNoReply(w).trim())
 /** The turn ended on a question card, which is the reply: the loop takes silence after it as right too (`ToolDef.awaitsOwner`). */
 function asks(ctx: Ctx, msgs: Msg[], at: number): boolean {
+  while (at > 2 && blocks(msgs[at - 2]!).some((b) => b.type === 'text' && b.text === PARTIAL_FAILED)) at -= 2 // the connection dropped with the card already up, and the loop asked the model to go on
   const before = at > 1 ? blocks(msgs[at - 2]!) : []
   return before.length > 0 && blocks(msgs[at - 1]!).some((r) => {
     if (r.type !== 'tool_result' || r.is_error) return false
@@ -280,8 +281,9 @@ const replies = (msgs: Msg[], from: number): number[] => msgs.flatMap((m, k) => 
 /** Since the owner's message came the Bot wrote something in the chat or ran a tool, in any step, also in a turn that then failed. It had that message in front of it, so it may have dealt with it even when no turn ended with a reply. */
 function actedSince(i: Issue, msgs: Msg[]): boolean {
   if (i.asked?.at === undefined) return false
-  const own = i.asked.messageId ? msgs.findIndex((m) => startId(m) === i.asked!.messageId) : -1
-  const from = own < 0 ? i.asked.at : own // no row of its own, such as words typed into a running turn: from the failure on
+  const { at, messageId } = i.asked
+  const own = messageId ? msgs.findIndex((m) => startId(m) === messageId) : msgs.slice(0, at).map((m) => !!startId(m) && !isParallel(m)).lastIndexOf(true) // a turn picked up after a restart names no message: the last one that started a turn
+  const from = own < 0 ? at : own // no row of its own, such as words typed into a running turn: from the failure on
   return msgs.some((m, k) => k >= from && m.role === 'assistant' && !isParallel(msgs[k - 1]) && (calls(m) || says(m)))
 }
 /** The id of the message a turn started with. What comes in during a turn (tool results, the loop's own nudge, words typed into it) has none. */
@@ -434,6 +436,7 @@ async function sync(ctx: Ctx, i: Issue, now: number): Promise<boolean> {
 /** One pass: settle, retry what is due, post what is due. Driven by the plugin job (every 15 s); `now` is a parameter so tests move the clock. */
 export async function tick(ctx: Ctx, now = env.now()): Promise<void> {
   for (const row of liveIssues(ctx)) {
+    if (ctx.boot.quiet) return // also when the stop began during the pass
     try {
       let i = row
       if (!(await sync(ctx, i, now))) continue
@@ -493,6 +496,7 @@ export async function act(ctx: Ctx, id: string, action: string, o: { carded?: bo
     if (i.status === 'retrying') throw new HttpError(409, 'It is already running again')
     if (!ownerCanRetry(i)) throw new HttpError(409, 'This cannot be run again from here. Tell the Bot what to do instead.')
     notStopped()
+    if (ctx.boot.quiet) throw new HttpError(503, 'Tabs is restarting. Try again in a minute.') // the card stays
     if (i.kind === 'turn') {
       if (!startTurn(ctx, i, now, 'owner')) throw new HttpError(409, ctx.loop.isBusy(i.agentId) ? 'The Bot is busy. Try again when it is done.' : 'The chat has moved on. Send the message again.')
     } else if (i.kind === 'coding') {

@@ -258,6 +258,47 @@ for (const by of ['the owner', 'Tabs'] as const) t(`${by} runs it again, a tool 
   assert.match(summaryOn(x, get(x)!.id), CHECK)
 })
 
+t('the message was picked up after a restart, a tool ran and the connection dropped: the card says to check first', async (x) => {
+  x.ctx.tx.add(x.main, x.sid, { kind: 'user_message', text: 'book the flight', initiator: 'user' }, undefined, 'm1')
+  x.ctx.msgs.append(x.sid, { role: 'user', content: [{ type: 'text', text: '<msg id="m1"/>' }, { type: 'text', text: 'book the flight' }] })
+  kvSet(x.ctx.db, `inflight:${x.main}`, JSON.stringify({ session: x.sid, source: 'user' })) // the app went down in the middle of the turn
+  script(x, [TOOL(), { drops: BOOKED, tool: true }])
+  x.ctx.loop.resume()
+  await waitFor(() => !!get(x))
+  await idle(x.ctx, x.main)
+  await tick(x.ctx, x.clock.t)
+  assert.equal(get(x)!.asked?.messageId, undefined)
+  assert.match(summaryOn(x, get(x)!.id), CHECK)
+})
+
+for (const by of ['the owner', 'Tabs'] as const) for (const then of ['', 'NO_REPLY']) t(`${by} runs it again, the Bot puts a question to them on a card, and the connection drops after that (${then || 'nothing'} follows): the question is the reply, so the card is done`, async (x) => {
+  on(x, by === 'Tabs')
+  await failTurn(x, overloaded())
+  await tick(x.ctx, x.clock.t)
+  script(x, [QUESTION()[0]!, { drops: 'I will' }, then ? [text(then)] : []])
+  await rerun(x, by)
+  assert.deepEqual([get(x)!.status, openCards(x)], ['resolved', []])
+})
+
+// ---- a server that is stopping ----
+
+t('a server that is stopping runs nothing again: the owner\'s tap is refused and its card stays, and Tabs\' own retry waits for the next start', async (x) => {
+  const i = await failTurn(x, overloaded())
+  await tick(x.ctx, x.clock.t)
+  x.st.fail = undefined
+  const n = x.claude.calls.length, before = get(x)!
+  x.ctx.boot.quiet = true
+  await assert.rejects(act(x.ctx, i.id, 'retry'), (e: { status?: number }) => e.status === 503)
+  assert.equal(x.ctx.loop.retryUnanswered({ agentId: x.main, sessionId: x.sid, source: 'user', history: before.history! }), undefined)
+  on(x)
+  issues(x.ctx).put({ ...before, noAuto: undefined, retryAt: x.clock.t })
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual([x.claude.calls.length, get(x)!.status, get(x)!.retryAt, openCards(x)], [n, 'open', x.clock.t, [cardId(i.id)]])
+  x.ctx.boot.quiet = false
+  await tick(x.ctx, x.clock.t)
+  await waitFor(() => get(x)?.status === 'resolved')
+})
+
 t('the Bot had already gone on to something else when the second turn failed: Tabs\' own retry leaves the card to the owner, who is told to look at the reply first', async (x) => {
   await bothFail(x, 'a worker is done', true)
   on(x)

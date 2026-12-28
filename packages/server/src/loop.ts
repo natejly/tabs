@@ -1568,13 +1568,13 @@ export class Loop {
    * message and is exactly as long as when it failed (`history`), so nothing has happened in it since. Only the model call is made again: finished tools are never
    * re-run, and every gate, approval and Stop check applies as on any turn. An owner turn runs as a task turn unless the owner asked (`by`): nobody is at the keyboard.
    * What the failed turn had read is still in front of the model, so the run starts with everything this chat has read from outside. `scripted`: as it was on the failed turn.
-   * Returns the run's end, or undefined when nothing was started (busy, Stop all, answered, or the chat moved on).
+   * Returns the run's end, or undefined when nothing was started (busy, Stop all, answered, the chat moved on, or the server is stopping: a retry is not stored, so it could not wait for the next start).
    */
   retryUnanswered(o: { agentId: string; sessionId: string; source: Initiator; history: number; scripted?: boolean; by?: 'owner' }): Promise<void> | undefined {
     const { ctx } = this
     const { agentId, sessionId, source, by } = o
     const agent = ctx.agents.get(agentId)
-    if (!agent || agent.kind !== 'bot' || agent.currentSessionId !== sessionId || ctx.settings.get().halted || this.isBusy(agentId) || this.runs.has(sessionId)) return undefined
+    if (!agent || agent.kind !== 'bot' || agent.currentSessionId !== sessionId || ctx.settings.get().halted || ctx.boot.quiet || this.isBusy(agentId) || this.runs.has(sessionId)) return undefined
     const msgs = ctx.msgs.load(sessionId)
     if (msgs.length !== o.history || msgs[msgs.length - 1]?.role !== 'user') return undefined
     const run = new Run(agentId, sessionId)
