@@ -29,7 +29,7 @@ test('the session list and a session tab stay still while nothing happens, and s
   await put('700px'); await wide(false)
   await put(''); await wide(now)
 
-  await list.locator('[data-session="s1"]').click()
+  await list.locator('[data-session="s1"]').dispatchEvent('click') // in a small window the chat can lie over the row
   await expect(page.getByTestId('ct-composer')).toBeVisible()
   await expect.poll(inTwoSeconds, { timeout: 20_000 }).toBeLessThan(5)
 })
