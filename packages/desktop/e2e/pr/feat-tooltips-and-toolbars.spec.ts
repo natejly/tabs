@@ -9,7 +9,7 @@ import { openSettingsPage } from '../settingsNav'
 import { shownChat, SHOWN_CHAT } from '../shownChat'
 import { openSessionTab, openStagePanel, showChat } from '../stage'
 
-// Hovering is answered everywhere: quick labels, a toolbar that keeps off the words, a pleased Bot, a card that peeks.
+// Hovering is answered everywhere: quick labels, a toolbar that keeps off the words, a Bot that notices you, a card that peeks.
 const SHOTS = process.env.SHOTS
 const shot = async (page: Page, name: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${test.info().project.name}.png` }) }
 const tipText = (page: Page) => page.locator('.ui-tip')
@@ -200,17 +200,17 @@ test('a message\'s toolbar keeps off its words and can be reached', async ({ pag
   await undo()
 })
 
-test('a Bot under the mouse looks pleased', async ({ page }) => {
+test('a Bot under the mouse notices it', async ({ page }) => {
   await openChat(page)
   const tile = page.locator('.rail .rail-bot').nth(3), face = tile.locator('svg.crewmate').first()
   await page.mouse.move(700, 300)
   await expect(face).toHaveAttribute('data-mood', 'idle')
   const label = await face.getAttribute('aria-label')
   await tile.hover()
-  await expect(face).toHaveAttribute('data-mood', 'happy')
+  await expect(face).toHaveAttribute('data-mood', 'notice')
   await expect(face).toHaveAttribute('aria-label', label!) // the words for its state do not change
   await page.waitForTimeout(400)
-  await shot(page, 'bot-pleased')
+  await shot(page, 'bot-notices')
   await page.mouse.move(700, 300)
   await expect(face).toHaveAttribute('data-mood', 'idle')
   await page.emulateMedia({ reducedMotion: 'reduce' })

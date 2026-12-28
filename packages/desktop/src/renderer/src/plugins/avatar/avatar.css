@@ -1,4 +1,4 @@
-/* Sidebar Crewmates (plugins/avatar). The character animates itself through the shared ticker (components/crewmate); CSS only places it and does the one-shot bounce (the hover lean is in components/rail-bots.css), on the wrapper's compositor properties. */
+/* Sidebar Crewmates (plugins/avatar). The character animates itself through the shared ticker (components/crewmate); CSS only places it and does the one-shot bounce (the hover step closer is in components/rail-bots.css), on the wrapper's compositor properties. */
 .ava-rail { position: relative; display: block; flex: none; width: var(--rail-av, 48px); height: var(--rail-av, 48px); transform-origin: 50% 90%; transition: transform var(--dur-spring) var(--spring-bouncy); }
 .ava-rail[data-bounce="1"] { animation: rail-bounce-a .62s cubic-bezier(.3, 1.2, .5, 1); }
 .ava-rail[data-bounce="2"] { animation: rail-bounce-b .62s cubic-bezier(.3, 1.2, .5, 1); }
