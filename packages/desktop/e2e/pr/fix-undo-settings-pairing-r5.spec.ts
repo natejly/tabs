@@ -117,7 +117,7 @@ test('phone pairing: Turn on access reports progress and a plain error; no devic
     await page.getByRole('button', { name: 'Add a phone' }).click()
     await expect(page.getByText(/Nothing is opened to the public internet/)).toBeVisible()
     await page.keyboard.press('Escape')
-    await openSettingsPage(page, 'General') // phone alerts
+    await openSettingsPage(page, 'Notifications') // phone alerts
     await expect(page.getByText(/real notification through/)).toBeVisible()
     const remove = page.getByRole('button', { name: 'Remove address' })
     await remove.scrollIntoViewIfNeeded()

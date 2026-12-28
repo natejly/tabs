@@ -27,6 +27,7 @@ import { allowRepoWidget } from './allowrepo.js'
 import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
 import { gitBacked, NO_GIT_SESSION, offHint, withCoding } from './gate.js'
+import { continueSession, noteStop, sessionFacts } from './continue.js'
 import { botsOf, rehome } from './control.js'
 import { importWidget } from './importcard.js'
 import { linkMachineWidget } from './linkmachine.js'
@@ -107,6 +108,12 @@ const plugin: PluginManifest = {
   context: (ctx, a, has) => { if (!has('code')) return offHint(ctx, a); const c = codeContext(ctx, a.id); return c ? `${c} ${ORCHESTRATE}` : undefined }, // the guidance rides only with a repo or a running session, so a Bot with no coding setup carries no extra line
   turnAgent: (ctx, a) => withCoding(ctx, a), // a Bot that takes part in an open session gets the tools for that turn; nothing stored changes
   denyTool: (ctx, t, def) => (def.name === 'code_pr' && !gitBacked(ctx, t.agent) ? NO_GIT_SESSION : undefined),
+  // What another plugin may ask about one session; through ctx.plugins.call, so the runner runs with this plugin's ctx and its own checks (continue.ts).
+  async serve(ctx, name, id, by) {
+    if (name === 'sessionState') return sessionFacts(ctx, String(id))
+    if (name === 'continueSession') return continueSession(ctx, String(id), by === 'owner' ? 'owner' : undefined)
+    throw new Error(`claude-code serves no ${name}`)
+  },
   contextOrder: 50,
   widgets: {
     'claude-code.allow_repo': allowRepoWidget,
@@ -116,7 +123,7 @@ const plugin: PluginManifest = {
     'claude-code.session': {
       parse: parseCard,
       actions: {
-        stop: { run: act(async (ctx, w) => { await stop(ctx, sid(w), true); stoppedByOwner(ctx, sid(w)) }, 'Stopped') },
+        stop: { run: act(async (ctx, w) => { await stop(ctx, sid(w), true); noteStop(ctx, sid(w)); stoppedByOwner(ctx, sid(w)) }, 'Stopped') },
         steer: { input: { text: { type: 'string', max: 4000 } }, run: act((ctx, w, i) => steer(ctx, sid(w), String(i.text ?? '')), 'Sent') },
         approve: { input: { approvalId: { type: 'string', max: 200 } }, run: answer('allow-once', 'Approved') },
         deny: { input: { approvalId: { type: 'string', max: 200 } }, run: answer('deny', 'Denied') },
@@ -133,7 +140,7 @@ const plugin: PluginManifest = {
     syncCodeConfig(ctx)
     migrateAutoPermissions(ctx)
     ensureSearch(ctx) // optional: a SQLite without FTS5 only turns session search off
-    pending = recoverQuick(ctx) // local state only: git facts for a dozen old worktrees took over 30 s and held boot, so they run from `start`
+    ctx.boot.afterHold(() => { pending = recoverQuick(ctx) }) // it ends sessions a restart cut off. Local state only: git facts for a dozen old worktrees took over 30 s and held boot, so they run from `start`
   },
   start: (ctx) => {
     let sweeping = false

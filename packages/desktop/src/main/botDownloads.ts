@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { downloadName } from './webGuard'
 import { BLOCKED, BotNotes, downloadNote } from '../shared/botNotes'
-import { serverToken, serverUrl } from './server'
+import { checkedToken, serverUrl } from './server'
 import { hasRoom } from './saveStream'
 import { MAX_PENDING_PROMPTS, addBotDownload, capBotDownload, botDownloadPrompt, type BotDownload } from '../shared/botDownloads'
 import { t } from '../shared/i18n'
@@ -86,7 +86,7 @@ export function offerBotDownload(item: DownloadItem, agentId: string, wc: WebCon
 /** The owner's yes: a card in the Bot's chat (server), or, when the server cannot be reached, the native Save/Cancel box. Any error or a timeout is no. */
 async function askOwner(agentId: string, name: string, host: string, total: number, wc: WebContents | undefined): Promise<boolean> {
   try {
-    const r = await fetch(`${serverUrl()}/api/boathouse-browser/download`, { method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' }, body: JSON.stringify({ agentId, name, host, size: total }), signal: AbortSignal.timeout(125_000) })
+    const r = await fetch(`${serverUrl()}/api/boathouse-browser/download`, { method: 'POST', headers: { authorization: `Bearer ${await checkedToken()}`, 'content-type': 'application/json' }, body: JSON.stringify({ agentId, name, host, size: total }), signal: AbortSignal.timeout(125_000) })
     if (r.ok) return ((await r.json().catch(() => null)) as { allow?: unknown } | null)?.allow === true
   } catch { /* no server: ask here */ }
   const { message, detail } = botDownloadPrompt(name, host, total)

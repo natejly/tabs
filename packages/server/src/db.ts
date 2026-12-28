@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 // agents, routines, tasks, machines, approvals: JSON docs via Coll.
 export const COLLS = ['agents', 'routines', 'tasks', 'machines', 'approvals', 'skills', 'suggestions']
 
-export const corrupt = (e: unknown) => /^SQLITE_(CORRUPT|NOTADB)/.test((e as { code?: string })?.code ?? '')
+/** SQLite says the file itself is damaged. */
+export const corrupt = (e: unknown): boolean => /^SQLITE_(CORRUPT|NOTADB)/.test((e as { code?: string })?.code ?? '')
 const hasBytes = (file: string): boolean => fs.existsSync(file) && fs.statSync(file).size > 0
 const diskFull = (e: unknown) => ['ENOSPC', 'EDQUOT', 'SQLITE_FULL'].includes((e as { code?: string })?.code ?? '')
 
@@ -112,30 +113,72 @@ function restoreFromBackup(dataRoot: string, cause?: unknown): void {
   log.error('db', `[db] server.db was ${kept ? 'damaged' : 'missing'}${cause ? ` (${errMsg(cause)})` : ''}. Restored from backups/${used.n}; changes since that backup are lost.${kept ? ` The damaged file is kept at ${kept}.` : ''}`)
 }
 
-/** Opens server.db. A missing (or 0-byte) file is a first run only when nothing in the folder says there was a database before. The first start of a new build keeps a copy, unless the data was just restored from one. */
-export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] } = { colls: [], schema: [] }, build = buildId(buildInfo())): DB {
+/** For a server nobody is watching: stop, where the desktop app starts empty or puts a copy in place by itself. Both off by default. */
+export interface OpenRules {
+  /** A folder without a database is a mistake (a wrong folder, a disk that is not mounted), never a first run. */
+  required?: boolean
+  /** A damaged database ends the start with every file as it was. The copy from before a new version changes the data counts too: it is checked in full (`refuseDamaged` leaves out whether indexes match their tables), and what is wrong with it is wrong with the database. */
+  stopOnDamage?: boolean
+}
+const putBack = (dataRoot: string): string => {
+  const n = newestFirst(path.join(dataRoot, 'backups'), dbCopies(dataRoot))[0]?.n
+  return n ? `The newest copy is ${path.join(dataRoot, 'backups', n)}. To use it, move every file whose name starts with server.db out of ${dataRoot}, save the copy as ${path.join(dataRoot, 'server.db')}, and start Tabs again.` : `If you have a good copy, save it as ${path.join(dataRoot, 'server.db')} and start Tabs again.`
+}
+export const damagedError = (dataRoot: string, cause: unknown): Error =>
+  new Error(`Tabs did not start: its database is damaged (${typeof cause === 'string' ? cause : errMsg(cause)}), and this server is set to stop instead of putting a copy in place (TABS_DB_CORRUPT=stop). No file was moved or replaced. ${putBack(dataRoot)}`, typeof cause === 'string' ? undefined : { cause })
+const missingError = (dataRoot: string, why: string): Error =>
+  new Error(`Tabs did not start: there is no database in ${dataRoot}, and this server is set to ${why}. Nothing was changed. Check that this is the right folder and that its disk is mounted. ${putBack(dataRoot)}`)
+
+/** Reads the whole database before anything writes to it. Read-only: a connection that may write folds the -wal into the damaged file when it closes. */
+function refuseDamaged(dataRoot: string): void {
+  const file = path.join(dataRoot, 'server.db'), wal = `${file}-wal`, hadWal = fs.existsSync(wal)
+  let db: DB | undefined
+  let damage: Error | undefined
+  try {
+    db = new Database(file, { readonly: true })
+    const found = db.pragma('quick_check(1)', { simple: true }) as string
+    if (found !== 'ok') damage = damagedError(dataRoot, found.replace(/^\*\*\* in database \w+ \*\*\*/, '').replace(/\s+/g, ' ').trim())
+  } catch (e) {
+    if (corrupt(e)) damage = damagedError(dataRoot, e)
+    else log.warn('db', '[db] could not check the database before opening it:', { extra: errMsg(e) }) // busy, or a journal only a writer may replay: opening it will tell
+  } finally { db?.close() }
+  if (!hadWal && !hasBytes(wal)) for (const x of [wal, `${file}-shm`]) fs.rmSync(x, { force: true }) // a read-only connection makes both and leaves them
+  if (damage) throw damage
+}
+
+/**
+ * Opens server.db. A missing (or 0-byte) file is a first run only when nothing in the folder says there was a database before. The first start of a new build keeps a copy, unless the data was just
+ * restored from one.
+ */
+export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] } = { colls: [], schema: [] }, build = buildId(buildInfo()), rules: OpenRules = {}): DB {
   if (dataRoot === ':memory:') return openDbOnce(dataRoot, extra)
-  const missing = !hasBytes(path.join(dataRoot, 'server.db')) && (damagedDbs(dataRoot).length || dbCopies(dataRoot).length)
-  if (missing) restoreFromBackup(dataRoot)
+  const missing = !hasBytes(path.join(dataRoot, 'server.db')), lost = missing && (damagedDbs(dataRoot).length > 0 || dbCopies(dataRoot).length > 0)
+  if (missing && rules.required) throw missingError(dataRoot, 'never start with an empty one (TABS_REQUIRE_DATA=1)')
+  if (lost && rules.stopOnDamage) throw missingError(dataRoot, 'stop instead of putting a copy in place (TABS_DB_CORRUPT=stop)')
+  if (lost) restoreFromBackup(dataRoot)
+  else if (!missing && rules.stopOnDamage) refuseDamaged(dataRoot)
   let restored = false
   try {
-    return openDbOnce(dataRoot, extra, { id: build, copy: !missing }, (e) => { if (corrupt(e)) { restoreFromBackup(dataRoot, e); restored = true } })
-  } catch (e) { if (!restored) throw e }
+    return openDbOnce(dataRoot, extra, { id: build, copy: !lost, stopOnDamage: rules.stopOnDamage }, (e) => { if (corrupt(e) && !rules.stopOnDamage) { restoreFromBackup(dataRoot, e); restored = true } })
+  } catch (e) {
+    if (rules.stopOnDamage && corrupt(e)) throw damagedError(dataRoot, e)
+    if (!restored) throw e
+  }
   return openDbOnce(dataRoot, extra, { id: build, copy: false })
 }
 
-function openDbOnce(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] }, build: { id?: string; copy?: boolean } = {}, onFail?: (e: unknown) => void): DB {
+function openDbOnce(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] }, build: { id?: string; copy?: boolean; stopOnDamage?: boolean } = {}, onFail?: (e: unknown) => void): DB {
   const file = dataRoot === ':memory:' ? undefined : path.join(dataRoot, 'server.db')
   const hadData = !!file && hasBytes(file)
   const db = new Database(file ?? dataRoot)
   try {
     db.pragma('journal_mode = WAL')
     db.pragma('busy_timeout = 5000') // a second connection (backup, tool, helper) waits for the write lock instead of throwing SQLITE_BUSY
-    if (file && hadData && build.id && build.copy) copyForBuild(db, dataRoot, build.id)
+    if (file && hadData && build.id && build.copy) copyForBuild(db, dataRoot, build.id, build.stopOnDamage)
     db.exec(SCHEMA)
     for (const t of [...COLLS, ...extra.colls]) db.exec(`CREATE TABLE IF NOT EXISTS ${t}(id TEXT PRIMARY KEY, agent_id TEXT, data TEXT NOT NULL)`)
     for (const s of extra.schema) db.exec(s)
-    migrate(db, hadData ? file : undefined)
+    migrate(db, hadData ? file : undefined, MIGRATIONS, build.stopOnDamage)
     if (build.id) addBuild(db, build.id)
   } catch (e) {
     // onFail first: closing a database that is still in its place deletes its -wal, which belongs with the damaged file it moves aside.
@@ -167,8 +210,8 @@ CREATE INDEX IF NOT EXISTS approval_resume_state ON approval_resume(state);`)
   db.exec(`UPDATE agents SET data = json_set(data, '$.name', 'Tabby') WHERE json_extract(data, '$.isMain') = 1 AND json_extract(data, '$.name') = 'Boathouse'`)
 }]
 
-/** Runs pending migrations, each in its own transaction with the version bump. `file` = existing data to snapshot first. */
-export function migrate(db: DB, file?: string, migrations = MIGRATIONS): void {
+/** Runs pending migrations, each in its own transaction with the version bump. `file` = existing data to snapshot first; `check`: a snapshot with damage in it ends the start. */
+export function migrate(db: DB, file?: string, migrations = MIGRATIONS, check = false): void {
   const cur = db.pragma('user_version', { simple: true }) as number
   if (cur > migrations.length) throw new Error(`database schema v${cur} is newer than this app supports (v${migrations.length}); update the app`)
   if (cur === migrations.length) return
@@ -181,7 +224,7 @@ export function migrate(db: DB, file?: string, migrations = MIGRATIONS): void {
   try {
     if (root) {
       showProgress(root, { step: 1, of })
-      backupDb(db, root, `pre-v${migrations.length}`)
+      backupDb(db, root, `pre-v${migrations.length}`, check)
     }
     for (let v = cur; v < migrations.length; v++) {
       if (root) showProgress(root, { step: v - cur + 1, of })
@@ -213,9 +256,9 @@ function addBuild(db: DB, id: string): void {
 
 /**
  * The first start of a build this database has not seen: keeps a copy from before that build changes anything, because plugin migrations rewrite data without one. One try per build, also when an older
- * build ran in between. Never a reason not to start: when there is no room, or the copy fails, the log says so and the start goes on. None here when a schema step is due: `migrate` makes its own.
+ * build ran in between. Never a reason not to start, except damage with `stopOnDamage`: when there is no room, or the copy fails, the log says so and the start goes on. None here when a schema step is due: `migrate` makes its own.
  */
-function copyForBuild(db: DB, dataRoot: string, id: string): void {
+function copyForBuild(db: DB, dataRoot: string, id: string, stopOnDamage = false): void {
   try {
     if (db.pragma('user_version', { simple: true }) !== MIGRATIONS.length) return
     const ran = builds(db), dir = path.join(dataRoot, 'backups')
@@ -231,7 +274,10 @@ function copyForBuild(db: DB, dataRoot: string, id: string): void {
       log.info('backup', `[backup] first start of Tabs ${id}: the database as it was before is backups/${path.basename(made)}`)
       pruneBackups(dir, 3, preBuild)
     }
-  } catch (e) { log.error('backup', `[backup] could not copy the database before Tabs ${id} changes it, so Tabs starts without that copy:`, { extra: errMsg(e) }) } finally { showProgress(dataRoot) }
+  } catch (e) {
+    if (stopOnDamage && corrupt(e)) throw e // openDb says it
+    log.error('backup', `[backup] could not copy the database before Tabs ${id} changes it, so Tabs starts without that copy:`, { extra: errMsg(e) })
+  } finally { showProgress(dataRoot) }
   addBuild(db, id) // now, not once it has started: a build that cannot start is tried again and again, and must not fill the three places
 }
 
@@ -253,7 +299,7 @@ export function backupDb(db: DB, dataRoot: string, tag: string, check = false): 
   try {
     db.prepare('VACUUM INTO ?').run(part) // fails on most damage, but copies an index as it is
     const damage = check && checkDb(part)
-    if (damage) throw new Error(damage)
+    if (damage) throw Object.assign(new Error(damage), { code: 'SQLITE_CORRUPT' })
     fs.renameSync(part, out)
   } catch (e) { fs.rmSync(part, { force: true }); throw e }
   return out

@@ -11,8 +11,8 @@ export interface CrashDeps {
 
 const realDeps: CrashDeps = {
   async post(body) { // dynamic: server.ts imports this module, and unit tests can't load it
-    const { serverToken, serverUrl } = await import('./server')
-    const res = await fetch(`${serverUrl()}/api/errors`, { method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(3000) })
+    const { checkedToken, serverUrl } = await import('./server')
+    const res = await fetch(`${serverUrl()}/api/errors`, { method: 'POST', headers: { authorization: `Bearer ${await checkedToken()}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(3000) })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
   },
   async append(line) {

@@ -64,7 +64,7 @@ export function publishFailed(ctx: Ctx): void {
   ctx.inbox.publish({
     id: ITEM, pluginId: 'backup', agentId: main.id, kind: 'info', href: `chat/${main.id}`, revision: String(failed.at),
     title: 'Tabs opened your earlier data',
-    summary: `It could not open ${failed.root}: ${failed.why} Your earlier data is unchanged. To try again, see Backups in Settings > Safety.`,
+    summary: `It could not open ${failed.root}: ${failed.why} Your earlier data is unchanged. To try again, see Backups in Settings > Backup & storage.`,
     actionable: true, actions: [{ id: READ, label: 'Got it', style: 'primary' }],
   })
 }

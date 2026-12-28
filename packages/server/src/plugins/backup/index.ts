@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import { log } from '../../log.js';
 import { denyNonOwner } from '../../auth.js'
 import crypto from 'node:crypto'
@@ -190,7 +191,7 @@ export const localBackups = (ctx: Ctx): { enabled: boolean; mode: Mode; repoId?:
 /** The object files a snapshot needs and their size on disk; throws when it cannot be read with this computer's saved key. */
 export async function snapshotNeeds(ctx: Ctx, repoId: string, snapshot: string): Promise<{ object: string; bytes: number }[]> {
   const key = await keysOf(ctx).get(`${repoId}.passphrase`)
-  if (!key) throw new Error('The backup passphrase is not saved on this computer: enter it again in Settings > Backups')
+  if (!key) throw new Error(`The backup passphrase is not saved on this computer: enter it again in ${SETTINGS_PATHS.backups}`)
   return readSnapshot(path.join(localBackups(ctx).dir, repoId), key, snapshot).map((e) => ({ object: e.object, bytes: e.size + 28 }))
 }
 
@@ -348,7 +349,7 @@ const manifest: PluginManifest = {
   tools: [], hot: [], outbound: [], defaultEnabled: false,
   // No `suggestable: false`: that would hide it from Settings > Apps. With no tools the Bot is never offered it anyway.
   collections: ['backup_config'],
-  status: (ctx) => (config(ctx).enabled ? { state: 'ready' } : { state: 'needs_connection', hint: 'Turn on backups on this app\'s page.' }),
+  status: (ctx) => (config(ctx).enabled ? { state: 'ready' } : { state: 'needs_connection', hint: `Turn on backups in ${SETTINGS_PATHS.backups}.` }),
   routes,
   booted: publishFailed,
   inbox: { act: async (_ctx, _item, action) => readFailed(action) },

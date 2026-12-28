@@ -32,12 +32,12 @@ import { talkMainPlugin } from './talkPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
 import { runScreenshots } from './screenshot'
 import { dataFile, logsDir, repoRoot } from './paths'
-import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
+import { checkedToken, ensureServer, serverUrl, setPortTakenPrompt, stopSpawnedServer } from './server'
 import { finishRestart, installWorkspace } from './workspaceMain'
 import { lifecycle, state } from './state'
 import { confirmQuitRunning, holdToQuit } from './windowLifecycle'
 import { hideWindow } from './windowLifecycleLogic'
-import { showSplashWhenSlow, showStartupFailure } from './startupWindow'
+import { askPortTaken, showSplashWhenSlow, showStartupFailure } from './startupWindow'
 import { createTray } from './tray'
 import { applyActivationPolicy } from './activation'
 import { installSystemLook } from './systemPrefs'
@@ -100,7 +100,7 @@ const meetingsSlot: { overlay: Overlay | null; onClose: () => Promise<boolean> }
 
 async function syncDesktopPlugins() {
   try {
-    const r = await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${serverToken()}` } })
+    const r = await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${await checkedToken()}` } })
     if (!r.ok) return
     const s = (await r.json()) as { disabledPlugins?: string[] }
     desktopPlugins.sync(enabledDesktopIds(desktopPlugins.ids(), s.disabledPlugins ?? []))
@@ -122,7 +122,7 @@ async function serveCanvas(url: string): Promise<Response> {
   if (f) {
     try {
       // ponytail: the version in the URL only busts the cache; the current text is served.
-      const res = await fetch(`${serverUrl()}/api/files/${f.id}`, { headers: { authorization: `Bearer ${serverToken()}` } })
+      const res = await fetch(`${serverUrl()}/api/files/${f.id}`, { headers: { authorization: `Bearer ${await checkedToken()}` } })
       if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })
       const { text } = (await res.json()) as { text?: unknown }
       if (typeof text !== 'string') return new Response('Bad file', { status: 502 })
@@ -133,7 +133,7 @@ async function serveCanvas(url: string): Promise<Response> {
   if (!c) return new Response('Not found', { status: 404 })
   try {
     const res = await fetch(`${serverUrl()}/api/canvases/${c.id}/versions/${c.version}`, {
-      headers: { authorization: `Bearer ${serverToken()}` },
+      headers: { authorization: `Bearer ${await checkedToken()}` },
     })
     if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })
     const { html, format, js } = (await res.json()) as { html?: unknown; format?: unknown; js?: unknown }
@@ -283,6 +283,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     installWorkspace(() => mainWindow) // before ensureServer: it may need to ask
+    setPortTakenPrompt(askPortTaken)
     const ready = ensureServer()
     ready.catch((e) => { console.error('[desktop] server:', e); if (!e2e && !lifecycle.isQuitting) void showStartupFailure(e) })
     if (!e2e) showSplashWhenSlow(ready)

@@ -1,10 +1,11 @@
 import type { CodePermissions } from '@tabs/protocol'
 import { msg } from '../../../../shared/i18n'
 
+/** What runs without a card in every session; the session's own permission (its Auto reviews commands) decides the rest, so none of these promises that a command asks. */
 export const MODES: { value: CodePermissions['mode']; label: string; hint: string }[] = [
-  { value: 'ask', label: 'Ask', hint: msg('Ask before anything but reading') },
-  { value: 'auto', label: 'Auto', hint: msg('Edits in the session folder run; shell and web ask') },
-  { value: 'allowed', label: 'Allowed tools', hint: msg('Run the tools you list; ask for the rest') },
+  { value: 'ask', label: msg('Ask'), hint: msg('Reading runs; the session\'s own permission decides the rest') },
+  { value: 'auto', label: msg('Allow edits'), hint: msg('Edits in the session folder run; the session\'s own permission decides the rest') },
+  { value: 'allowed', label: msg('Allowed tools'), hint: msg('The tools you list run; the session\'s own permission decides the rest') },
 ]
 export const TOOL_SUGGESTIONS = ['git', 'gh', 'pnpm', 'npm test', 'pnpm test', 'Edit', 'Write', 'WebFetch', 'WebSearch']
 

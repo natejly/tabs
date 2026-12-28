@@ -4,12 +4,14 @@ import type { WorkspaceInfo } from '@tabs/protocol'
 import { dataRootId, lastingRoot } from '@tabs/protocol/dataroot'
 import { IN_USE_EXIT, lockHolder } from '@tabs/protocol/datalock'
 import { rememberSecret } from '@tabs/protocol/redact'
+import { whoAnswers, type Answerer } from '@tabs/protocol/serverproof'
 import { getBackendState, getRemoteOnly, getRemoteServer, touchBackend } from './local-settings'
-import { attachDecision, folderInUse, silentSince, isServerCommand, pidAlive, rotateLog, rotateLogInPlace, sseBackoffMs } from './logic'
+import { folderInUse, portTaken, silentSince, isServerCommand, pidAlive, rotateLog, rotateLogInPlace, sseBackoffMs, type PortHolder } from './logic'
 import { app } from 'electron'
 import { hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 import { dataFile, dataRoot, forkPackaged, launchSpec, serverLog, startRoot } from './paths'
+import { listenerOn, listening } from './portOwner'
 import { sealedSpawn } from './spawnGuard'
 import { KEEPS_EXITING } from './windowLifecycleLogic'
 import { LOCAL_URL, resolveServer, type RemoteServer } from './remote'
@@ -49,39 +51,73 @@ function otherServer(): boolean {
   return isServer(startedPid()) || (holder?.port === localPort() && isServer(holder.pid))
 }
 
-/** True when a server answers /health and is ours; throws when the port is held by a Tabs server on another data folder (a stray dev/test server would 401 every call). */
-async function healthy(): Promise<boolean> {
-  let res: Response
+/** Something other than our server has the port. */
+class PortTaken extends Error { constructor(readonly who: PortHolder) { super(who) } }
+/** What answers on this computer's own port. */
+export const localAnswerer = (timeoutMs?: number): Promise<Answerer> => whoAnswers(LOCAL_URL, dataRoot(), { timeoutMs })
+const PATIENT_MS = 5000 // how long a server that is known to run gets to answer: it may be busy
+let proved = false // the last answer on this computer's port was the proof that it is this data folder's server
+let held = false // the event stream to that server is open. It ends the moment the server does, so until then no other program can have the port
+/** events.ts: the event stream opened or ended. After it ends, whatever is on the port has to prove itself before it gets the key again. */
+export function streamOpen(on: boolean): void {
+  held = on && !remoteServer()
+  if (!on) proved = false
+}
+let checking: Promise<boolean> | undefined
+/** Is it this computer's own server that a request sent to its port now would reach? */
+const localIsOurs = async (): Promise<boolean> => held || (checking ??= localAnswerer(PATIENT_MS).then((who) => who === 'ours').finally(() => { checking = undefined }))
+
+/** True when this run's server answers. The local one must also prove that it is this data folder's (nothing secret is sent to find out); anything else on its port throws PortTaken. */
+async function healthy(timeoutMs?: number): Promise<boolean> {
+  if (!remoteServer()) {
+    const who = await localAnswerer(timeoutMs)
+    proved = who === 'ours'
+    if (who === 'ours') return true
+    if (who !== 'nobody') throw new PortTaken(who)
+    if (failures && !spawned && !inUseSince && (await listening(localPort()))) throw new PortTaken('silent') // ours just ended, and yet something is there
+    return false
+  }
   try {
-    // Remote links get an adaptive timeout (4-10 s); loopback keeps a short one so a dead local server is noticed fast.
-    res = await fetch(`${serverUrl()}/health`, { signal: AbortSignal.timeout(remoteServer() ? probeFor(serverUrl()).timeoutMs() : 1500) })
+    // Remote links get an adaptive timeout (4-10 s).
+    const res = await fetch(`${serverUrl()}/health`, { signal: AbortSignal.timeout(probeFor(serverUrl()).timeoutMs()) })
     if (remoteServer()) probeFor(serverUrl()).record({ ok: res.ok, rttMs: 0, ...(res.ok ? {} : { reason: 'other' as const }) })
+    return res.ok
   } catch (e) {
     if (remoteServer()) probeFor(serverUrl()).record({ ok: false, reason: classifyProbeError(e), rttMs: 0 })
     return false
   }
-  if (!res.ok || remoteServer()) return res.ok // a remote server has its own data folder
-  const served = ((await res.json().catch(() => null)) as { dataRootId?: unknown } | null)?.dataRootId
-  const verdict = attachDecision(dataRootId(dataRoot()), typeof served === 'string' ? served : undefined)
-  if (verdict === 'refuse') {
-    const msg = `port ${new URL(serverUrl()).port} is held by another Tabs server using a different data folder. Quit it, or free the port, then restart the app.`
-    console.error('[desktop]', msg)
-    throw new Error(msg[0]!.toUpperCase() + msg.slice(1))
-  }
-  if (verdict === 'attach-unverified' && !warnedUnverified) (warnedUnverified = true, console.warn('[desktop] attached to a server that does not report its data folder (older build)'))
-  return true
 }
-let warnedUnverified = false
+
+/** A server of ours that is stopping (the app was just updated) still answers for up to 3 s: only what stays longer is worth a question. */
+const STOPPING_MS = 4000
+/** healthy(), with the owner asked to free the port for as long as something else has it. `again`: the app was connected before. */
+async function answers(again = false): Promise<boolean> {
+  for (let since = Date.now(); ; ) {
+    try { return await healthy(again ? PATIENT_MS : undefined) } catch (e) {
+      if (!(e instanceof PortTaken) || lifecycle.isQuitting) throw e
+      if (e.who !== 'silent' && Date.now() - since < STOPPING_MS) { await sleep(400); continue }
+      const by = await listenerOn(localPort(), spawned?.pid)
+      const why = portTaken(localPort(), e.who === 'bare' && by && isServer(by.pid) ? 'older' : e.who, by)
+      console.error('[desktop]', why)
+      if (!(await askPortTaken(why, again))) throw new Error(why)
+      failures = 0 // ours ended because of it
+      since = Date.now()
+    }
+  }
+}
+/** Set by index.ts: tells the owner what has the port. True: try again. */
+let askPortTaken: (why: string, again: boolean) => Promise<boolean> = async () => false
+export function setPortTakenPrompt(fn: typeof askPortTaken): void { askPortTaken = fn }
 
 /** Resolves once the server answers /health; spawns and supervises it if it is down (rejects only on a crash loop or quit). Remote mode never spawns: it retries with backoff until the app quits. E2E never spawns either: Playwright already started the server, and a second one would boot on the same data dir and mark live sessions idle. */
 export async function ensureServer(): Promise<void> {
   await decideWorkspace()
   try { touchBackend(runningBackendId()) } catch { /* last-used is cosmetic */ }
-  if (await healthy()) return
+  if (await answers()) return
   if (process.env.TABS_E2E === '1' && !sealedSpawn(process.env, dataRoot())) {
     const deadline = Date.now() + 20_000
     while (Date.now() < deadline) {
-      if (await healthy()) return
+      if (await answers()) return
       await sleep(400)
     }
     throw new Error('E2E server did not become healthy within 20 s')
@@ -100,7 +136,7 @@ export async function ensureServer(): Promise<void> {
   else supervise(env)
   // ponytail: waits until healthy; only a crash loop (5 quick exits) gives up. No overall deadline, a slow migration is fine.
   while (!lifecycle.isQuitting) {
-    if (await healthy()) return
+    if (await answers()) return
     if (failures >= 5) throw new Error(KEEPS_EXITING)
     const holder = inUseSince ? lockHolder(dataRoot()) : undefined
     inUseSince = silentSince(inUseSince, existsSync(dataFile('upgrade-progress.json')), Date.now())
@@ -138,7 +174,10 @@ function supervise(env: Record<string, string>): void {
   const onExit = (code: number | null, signal: string | null) => {
     clearInterval(cap)
     inUseSince = code === IN_USE_EXIT ? inUseSince || Date.now() : 0
-    if (!inUseSince) reportServerExit(code, signal, stopping || lifecycle.isQuitting)
+    if (!inUseSince) {
+      streamOpen(false)
+      reportServerExit(code, signal, stopping || lifecycle.isQuitting)
+    }
     if (spawned?.pid === pid) spawned = null
     for (const f of pidFiles) try { if (startedPid(f) === pid) rmSync(f) } catch { /* already gone */ }
     if (stopping || lifecycle.isQuitting) return
@@ -182,6 +221,27 @@ export function readLocalToken(): string {
   return raw.token
 }
 
+/** May a request of the app's windows to this computer's own port go out? Also when the home server is reached at that very address (a tunnel): the window then holds that server's token, not this computer's. */
+export const windowMayAsk = async (): Promise<boolean> => {
+  const home = remoteServer()
+  return (!!home && new URL(home.url).origin === new URL(LOCAL_URL).origin) || localIsOurs()
+}
+
+/** The owner token for a call to this computer's own server, whichever server the run is on: only while the program on the port is that server. */
+export async function localToken(): Promise<string> {
+  if (!(await localIsOurs())) throw new Error("This computer's own server is not running")
+  return readLocalToken()
+}
+/** The token for any single call. The event stream can be closed for seconds, or for as long as the owner is asked about the port, while the server is there: then the server is asked to prove itself. */
+export const checkedToken = async (): Promise<string> => (remoteServer() ? serverToken() : localToken())
+/** The token for a new event stream. Always a fresh proof: how long ago the last one was says nothing about what has the port now. The owner is told when it is another program. */
+export async function streamToken(): Promise<string> {
+  if (!remoteServer() && !(await answers(true))) throw new Error('The Tabs server is not running')
+  return serverToken()
+}
+/** The token for the app's own windows. They keep it while the server is away: window.ts lets their requests through only to the real one. */
+export const windowToken = (): string => (remoteServer() ? serverToken() : remember({ url: LOCAL_URL, token: readLocalToken() }).token)
+
 // The configured home server, read once per run: saving a new server in Settings only takes effect after a restart.
 let remote: RemoteServer | null | undefined
 let homeId = 'local' // the active backend when `remote` was read: what a 'home' run is connected to
@@ -202,6 +262,7 @@ export const runsOnHome = (): boolean => run === 'home'
 const remember = (r: RemoteServer): RemoteServer => (rememberSecret(r.token), r) // local token is read after the server is up
 let resolved: RemoteServer | undefined
 const current = () => {
+  if (!remoteServer() && !held && !proved) throw new Error('Not connected to the Tabs server') // whatever is on the port, it gets no token
   if (resolved) return resolved
   const r = remember(resolveServer(remoteServer(), readLocalToken))
   return run === undefined ? r : (resolved = r) // before the decision the token may be the home one: never cache it
@@ -215,6 +276,7 @@ export function adoptRemoteToken(token: string): void {
   if (resolved) resolved = remote
 }
 export const serverUrl = () => remoteServer()?.url ?? LOCAL_URL
+/** For the event stream and what it reads as it opens: throws while the stream to this computer's own server is closed. Everything else: checkedToken(). */
 export const serverToken = () => current().token
 
 const probes = new Map<string, AdaptiveProbe>()

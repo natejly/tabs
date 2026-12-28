@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@tabs/protocol'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -27,8 +28,8 @@ export const settle = (ctx: Ctx): Promise<unknown> => lock(ctx, async () => {})
 /** Why backups cannot be copied, or undefined. */
 export function notReady(ctx: Ctx): string | undefined {
   const b = localBackups(ctx)
-  if (!b.enabled) return 'Turn on backups in Settings > Backups first.'
-  if (b.mode !== 'passphrase') return 'Copies to Tabs Cloud need backups that use a passphrase: a keychain key cannot open them on another computer. Change it in Settings > Backups.'
+  if (!b.enabled) return `Turn on backups in ${SETTINGS_PATHS.backups} first.`
+  if (b.mode !== 'passphrase') return `Copies to Tabs Cloud need backups that use a passphrase: a keychain key cannot open them on another computer. Change it in ${SETTINGS_PATHS.backups}.`
 }
 
 const fileOf = (repo: string, key: string): string | undefined => {
@@ -54,11 +55,11 @@ async function copyUp(ctx: Ctx, l: Live, force: boolean): Promise<void> {
   const id = b.repoId
   const repo = id && REPO.test(id) ? path.join(b.dir, id) : undefined
   const head = repo ? readJson<{ mode?: string; check?: string }>(path.join(repo, 'repo.json')) : undefined
-  if (!id || !repo || !head?.check) throw new Error('No local backup to copy yet. Run one in Settings > Backups.')
+  if (!id || !repo || !head?.check) throw new Error(`No local backup to copy yet. Run one in ${SETTINGS_PATHS.backups}.`)
   if (head.mode !== 'passphrase') throw new Error('This backup was made with a keychain key, which cannot open it on another computer, so it is not copied.')
   const snaps = snapshots(repo)
   const newest = snaps[0]
-  if (!newest) throw new Error('No local snapshot to copy yet. Run a backup in Settings > Backups.') // and nothing is ever removed for an empty repo
+  if (!newest) throw new Error(`No local snapshot to copy yet. Run a backup in ${SETTINGS_PATHS.backups}.`) // and nothing is ever removed for an empty repo
   const sig = crypto.createHash('sha256').update(JSON.stringify([head.check, snaps])).digest('hex')
   // Listing the whole copy each minute would spend the free daily reads: an unchanged repo is left alone, and a failed pass waits an hour.
   const last = getRow<{ sig: string; at: number; done?: boolean }>(ctx, 'mirror')
@@ -95,7 +96,7 @@ async function copyUp(ctx: Ctx, l: Live, force: boolean): Promise<void> {
   const seen = new Set(readJson<{ url?: string; keys?: string[] }>(path.join(repo, SEEN))?.url === l.url ? readJson<{ keys: string[] }>(path.join(repo, SEEN))!.keys : [])
   const needs = await snapshotNeeds(ctx, id, newest)
   const whole = sent.has(`${id}:s:${newest}`) && needs.every((n) => sent.has(`${id}:o:${n.object}`) && sizeOf(fileOf(repo, `${id}:o:${n.object}`)!) === n.bytes)
-  if (!whole) throw new Error('The newest local backup is incomplete, so nothing old was removed from Tabs Cloud. Check it in Settings > Backups.')
+  if (!whole) throw new Error(`The newest local backup is incomplete, so nothing old was removed from Tabs Cloud. Check it in ${SETTINGS_PATHS.backups}.`)
   const gone = [...cloud.keys()].filter((k) => seen.has(k) && KEY.test(k) && !k.endsWith(':repo') && !fs.existsSync(fileOf(repo, k)!))
   gone.sort((a, z) => Number(z.includes(':s:')) - Number(a.includes(':s:'))) // snapshots first: none may be left pointing at a removed object
   for (const k of gone) {
@@ -159,7 +160,7 @@ function placeNew(file: string, data: Buffer): void {
   } finally { fs.rmSync(tmp, { force: true }) }
 }
 
-/** Writes a cloud repo into the local backups folder, where Settings > Backups lists and restores it. */
+/** Writes a cloud repo into the local backups folder, where Settings > Backup & storage > Backups lists and restores it. */
 export function download(ctx: Ctx, id: string): Promise<{ files: number }> {
   return lock(ctx, async () => {
     const l = need(ctx)

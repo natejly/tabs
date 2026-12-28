@@ -515,9 +515,11 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   /**
    * The Bot drives the box browser's GUI, so keep it from opening the cookie DB or the profile as a page (file://, view-source:, DevTools). A root-owned
    * managed policy (Debian's path) that the chrome user cannot edit; rewritten on every start, a failure fails the provision. CDP over the pipe is unaffected.
+   * No file dialogs either, to open or to save: the Bot is told to attach files with boathouse_browser's upload (library files only, with its own card). The setting covers dialogs and
+   * nothing else. A page's own downloads and DOM.setFileInputFiles need no dialog, and a Chromium that is already running rereads the policy by itself (both checked on Chrome 159).
    */
   const POLICY_FILE = '/etc/chromium/policies/managed/boathouse.json'
-  const POLICY = JSON.stringify({ URLBlocklist: ['file://*', 'devtools://*', 'chrome://settings/*', 'chrome://password-manager/*'] }) // not DeveloperToolsAvailability: it blocks our own CDP (Target.attachToTarget)
+  const POLICY = JSON.stringify({ URLBlocklist: ['file://*', 'devtools://*', 'chrome://settings/*', 'chrome://password-manager/*'], AllowFileSelectionDialogs: false }) // not DeveloperToolsAvailability: it blocks our own CDP (Target.attachToTarget)
   const POLICY_CMD = `install -d -m 755 -o root -g root /etc/chromium/policies/managed && printf '%s' '${POLICY}' > ${POLICY_FILE}.tmp && chown root:root ${POLICY_FILE}.tmp && chmod 644 ${POLICY_FILE}.tmp && mv -f ${POLICY_FILE}.tmp ${POLICY_FILE}`
   /** Chown /home/box ourselves (mount points pruned) before box-provision: images in the wild chown host-folder mounts, which Apple containers refuse. */
   const PROVISION = String.raw`command -v box-provision >/dev/null || exit 3; [ -e /root/.box-owned ] || { find /home/box -xdev -mindepth 1 -type d -exec mountpoint -q {} \; -prune -o -exec chown -h box:box {} + ; touch /root/.box-owned; }; box-provision && ${RAMSTORE} && ${POLICY_CMD} && echo isolated`

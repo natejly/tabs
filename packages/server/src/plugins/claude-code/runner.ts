@@ -117,7 +117,7 @@ export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: strin
 export const HALTED = 'Tabs is stopped. Resume in Settings.'
 export const assertRunning = (ctx: Ctx): void => { if (ctx.settings.get().halted) throw new HttpError(409, HALTED) }
 
-export const CLI_MISSING = `Claude Code CLI not found. Install it with \`curl -fsSL https://claude.ai/install.sh | bash\` (or \`npm i -g @anthropic-ai/claude-code\`), then run \`claude\` once to sign in, or set the CLI path in ${SETTINGS_PATHS.claudeCode}.`
+export const CLI_MISSING = `Claude Code CLI not found. Install it with \`curl -fsSL https://claude.ai/install.sh | bash\` (or \`npm i -g @anthropic-ai/claude-code\`), then run \`claude\` once to sign in, or set the CLI path in ${SETTINGS_PATHS.engineSetup}.`
 /** The SDK\'s "native binary not found" error becomes an actionable repair message. */
 export const cliError = (e: unknown): string => (/Native CLI binary .* not found/s.test(errMsg(e)) ? CLI_MISSING : errMsg(e))
 
@@ -276,6 +276,7 @@ function beginTurn(ctx: Ctx, s: Rec, text: string, command = false): string {
   s.turnAt = clock.now()
   s.lastBrief = text
   delete s.suggestion // it was for the turn before
+  delete s.error // same: an idle session that has one reads as failed (continue.ts)
   if (command) return text // a command must reach the CLI as typed: a note or a goal line in front would turn it into chat
   const undone = takeUndoNote(s.id) // the owner undid the last turn: the worker is told once
   const body = pinnedGoal(s, text) // a goal the engine does not hold itself rides every turn
@@ -786,6 +787,11 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
   }
   endResult(ctx, l, err, byOwner)
 }
+/** The turn ended in an error and the process stays up: the job's row stays open, and whoever follows it hears that this turn failed. */
+function turnFailed(ctx: Ctx, s: Rec, err: string): void {
+  try { ctx.tasks.turnFailed(`claude-code:${s.id}`, err, `${s.turnId ?? ''}@${s.turnAt ?? s.turns}`) } catch { /* not registered */ }
+  env.report(ctx, s, `failed: ${err}`)
+}
 function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean): void {
   const s = l.rec
   l.over = true
@@ -811,8 +817,8 @@ function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean)
   sealThen(ctx, l, () => {
     setState(ctx, s, 'idle')
     const more = flushQueued(ctx, l)
-    if (!byOwner) { if (!more) env.report(ctx, s, err ? `failed: ${err}` : 'finished its turn') }
-    else void measure(ctx, s, true)
+    if (byOwner) void measure(ctx, s, true)
+    else if (!more) { if (err) turnFailed(ctx, s, err); else env.report(ctx, s, 'finished its turn') }
   })
 }
 
@@ -1136,7 +1142,7 @@ function recoverLive(ctx: Ctx, l: Live, err: string): boolean {
 /** The rewind point is gone: drop it and start a fresh conversation that carries the written history up to that point, then the same message. */
 function pinLost(ctx: Ctx, l: Live, err: string): boolean {
   const s = l.rec, p = l.pinned
-  if (!p || l.done || !PIN_LOST.test(err)) return false
+  if (!p || l.done || !PIN_LOST.test(err) || ctx.settings.get().halted) return false
   const history = snapshotContext(s.title, s.prompt, keptHistory(events(ctx, s.id, 0, 5000)), 'the written history of this session up to the point it was rewound to')
   dropInCli(ctx, l, false)
   denyWaiting(ctx, s)
@@ -1376,7 +1382,7 @@ function shut(l: Live): void {
 // ---- admission ----
 /** Below this free-memory percentage a start needs the owner's explicit confirmation. */
 export const LOW_MEMORY_PCT = 20
-const OFF = `Claude Code is off. Turn it on from ${SETTINGS_PATHS.apps}`
+const OFF = `Claude Code is off. Turn it on from ${SETTINGS_PATHS.connections}`
 /** E17: denied at every settings level, so a repo's own allow rules or hooks cannot re-allow them. */
 export const DENY_RULES = ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(git push * --force*)', 'Bash(git reset --hard*)', 'Bash(sendmail*)', 'Bash(msmtp*)', 'Bash(swaks*)', 'Bash(stripe*)']
 export const TAINTED_ISOLATED = 'This session read untrusted content, so it runs without your Claude Code settings, hooks and MCP servers'
@@ -1397,7 +1403,13 @@ export function admit(ctx: Ctx, confirm?: boolean): CodeNeedsConfirm | undefined
   if (level < LOW_MEMORY_PCT && !confirm) return { needsConfirmation: true, freeMemoryPct: Math.round(level) }
 }
 
+/** Why the last start of a session failed before anything ran (its folder, account or CLI is gone), by session. No task hears about such an end, so whoever waits for the session asks for it (continue.ts). */
+const startErrors = new Map<string, string>()
+/** Tabs' own words, so never what the session said; undefined when it is not what the session failed on last. */
+export const startError = (s: Rec): string | undefined => (s.state === 'failed' && s.error && startErrors.get(s.id) === s.error ? s.error : undefined)
+
 function failNow(ctx: Ctx, s: Rec, msg: string): void {
+  startErrors.set(s.id, msg)
   s.live = false
   s.error = msg
   s.endedAt = clock.now()
@@ -1409,11 +1421,43 @@ function failNow(ctx: Ctx, s: Rec, msg: string): void {
 const ridersOf = (s: Rec): string => [s.nextCtx, ...(s.bashCtx ?? [])].filter(Boolean).map((x) => `\n\n${x}`).join('')
 const takeRiders = (s: Rec): string => { const t = ridersOf(s) + (s.cutOff ? `\n\n${cutNote(s.cutOff)}` : ''); delete s.bashCtx; delete s.nextCtx; delete s.cutOff; return t }
 
+/** Why a start that had to wait (for its folder, the browser host, a secret) may not go ahead: Stop all, a Stop on the session, or the session is gone. Asked right before the process starts. */
+function endedMeanwhile(ctx: Ctx, s: Rec): string | undefined {
+  if (ctx.settings.get().halted) return HALTED
+  const cur = sessions(ctx).get(s.id)
+  if (!cur || (cur.archivedAt && !s.archivedAt) || (cur.discardedAt && !s.discardedAt)) return 'That session is gone'
+  const stoppable = s.state === 'queued' || !!s.limitWait || !!s.sleepingAt // with no process, stop() marks only these; on any other, `stopped` is a late write of the process before
+  return cur.stopAsked || (stoppable && cur.state === 'stopped') ? 'The session was stopped before it started' : undefined
+}
+/** Starts that wait for the password manager, by session (the value tells one wait from the next). */
+const readingSecret = new Map<string, object>()
+/**
+ * A start that needs a secret read first, which can take a while. It stays a start until then (startBuf): words sent meanwhile are held behind it, a second start is refused,
+ * and a Stop or Stop all pressed meanwhile ends it. The owner's words of a start that did not happen wait for Resume.
+ */
+async function startAfter(ctx: Ctx, s: Rec, read: Promise<unknown>, go: () => void, first: string, by?: By, extra?: Extra): Promise<void> {
+  const mine = {}
+  readingSecret.set(s.id, mine)
+  if (!startBuf.has(s.id)) startBuf.set(s.id, [])
+  try {
+    let no: string | undefined
+    try { await read; no = endedMeanwhile(ctx, s); if (!no) go() } catch (e) { failNow(ctx, s, errMsg(e)) }
+    if (livesOf(ctx).has(s.id) || readingSecret.get(s.id) !== mine) return // it runs, or it waits for the next secret
+    const cur = sessions(ctx).get(s.id)
+    if (no) closeBrowserMcp(ctx, s.id)
+    if (no && cur) { sayLog(ctx, cur, `Not started: ${no}`); if (cur.state === 'queued') failNow(ctx, cur, no) } // a new session never stays queued behind a start that is over
+    if (cur && !by?.quiet) keepRefused(ctx, cur, first, by, extra)
+  } catch { /* the server is closing */ } finally {
+    if (readingSecret.get(s.id) === mine) { readingSecret.delete(s.id); try { drainStart(ctx, s.id) } catch { /* same */ } }
+  }
+}
+
 /** Every start and resume ends here. Throws before touching the SDK or the record's state.
  *  `by`: who sent `first` (the row the tab shows). undefined = the session's origin (a start); null = no row (the card's Resume re-sends the stored brief). */
 function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | null, extra?: Extra, taken?: RemoteProcess): void {
   const c = config(ctx)
   const eng = engineFor(s)
+  const again = (read: Promise<unknown>): void => void startAfter(ctx, s, read, () => spawn(ctx, s, first, addDirs, by, extra, taken), first, by ?? undefined, extra)
   if (s.engine && s.engine !== 'claude-code' && !eng) return failNow(ctx, s, knownEngine(s.engine) ? `The ${engineLabel(s)} engine is not available` : `The ${engineLabel(s)} engine was removed, so this session is read-only. Start a new one on Claude Code or Codex.`)
   const remote = !!s.remote // runs on another computer: its folder and its `claude` are there, not here
   if (!remote && !fs.existsSync(s.cwd)) return failNow(ctx, s, `Folder not found: ${s.cwd}`)
@@ -1425,12 +1469,12 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   try { const pe = remote ? undefined : profileEnv(ctx, s); if (pe && !eng) Object.assign(sdkEnv, pe) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let launch: Launch = { env: {}, args: [] } // the owner's environment, arguments and CLI path for this engine and account (enginelaunch.ts)
   try { if (!remote) { launch = launchOf(ctx, s); Object.assign(sdkEnv, launch.env) } } catch (e) {
-    if (e instanceof RefsNeeded) { void warmLaunch(ctx, s).then(() => spawn(ctx, s, first, addDirs, by, extra, taken), (er) => failNow(ctx, s, errMsg(er))); return } // a secret-provider reference: read it, then start again
+    if (e instanceof RefsNeeded) return again(warmLaunch(ctx, s)) // a secret-provider reference: read it, then start again
     return failNow(ctx, s, errMsg(e))
   }
   // A worker never holds a GitHub token: its Bash can print it, and the model's history would keep it. The repo's chosen gh login (ghacct.ts) acts only inside the server's own gated calls (code_pr, the Pulls page).
   for (const k of Object.keys(sdkEnv)) if (/^(GH|GITHUB)_(ENTERPRISE_)?TOKEN$/i.test(k)) delete sdkEnv[k]
-  if (!remote && !(eng && s.engine !== 'codex') && codeMcpRefsCold(ctx)) { void warmCodeMcpRefs(ctx).then(() => spawn(ctx, s, first, addDirs, by, extra, taken), (er) => failNow(ctx, s, errMsg(er))); return } // a shared MCP server's secret-provider reference: read it, then start again
+  if (!remote && !(eng && s.engine !== 'codex') && codeMcpRefsCold(ctx)) return again(warmCodeMcpRefs(ctx)) // a shared MCP server's secret-provider reference: read it, then start again
   let cli: string | undefined
   if (!eng && !remote) try { cli = launch.bin ?? env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   const goal = extra?.goal && !goalDelivered(s, extra.goal.id) ? extra.goal : undefined // a goal change that woke a closed session: the engine's own command as the first message, claimed once the process answers (init)
@@ -1635,7 +1679,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     delete s.step
     delete l.toolSince
     l.idleAt = clock.now()
-    sealThen(ctx, l, () => { setState(ctx, s, 'idle'); env.report(ctx, s, `failed: ${s.error}`) })
+    sealThen(ctx, l, () => { setState(ctx, s, 'idle'); turnFailed(ctx, s, s.error ?? err) })
   } else if (ev === 'SubagentStart' || ev === 'SubagentStop') note(ctx, s, `Subagent${typeof h.agent_type === 'string' && h.agent_type ? ` ${h.agent_type}` : ''} ${ev === 'SubagentStart' ? 'started' : 'finished'}`)
   else if (ev === 'PreCompact') { s.step = 'Compacting the conversation'; save(ctx, s, true) }
   else if (ev === 'PostCompact') note(ctx, s, `Conversation compacted${typeof h.trigger === 'string' ? ` (${h.trigger})` : ''}`)
@@ -1759,16 +1803,19 @@ export const startSession = async (ctx: Ctx, rec: Rec, first: string = rec.promp
   startBuf.set(rec.id, [])
   try {
     await ensureBrowserMcp(ctx, rec) // spawn is sync and needs the host's url
-    try { spawn(ctx, rec, first, undefined, by, extra) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused: leave no queued record behind
+    try { assertRunning(ctx); if (!endedMeanwhile(ctx, rec)) spawn(ctx, rec, first, undefined, by, extra) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused: leave no queued record behind. Stopped meanwhile: it stays as stopped
   } finally { drainStart(ctx, rec.id) }
 }
 
 /** Messages sent while a session is still starting (before its process exists): held here, then queued behind the first turn. A start or resume registers its id; `steer` appends. */
 type Held = HeldMsg
 const startBuf = new Map<string, Held[]>()
+/** Being started (its folder, the browser host, a secret), with no process yet: a Stop has nothing to end and is noted for the start instead (continue.ts noteStop). */
+export const isStarting = (id: string): boolean => startBuf.has(id)
 /** Messages the server holds for a session right now: queued behind its turn plus held while it starts. */
 export const queuedCount = (ctx: Ctx, id: string): number => ((livesOf(ctx).get(id)?.rec ?? sessions(ctx).get(id))?.held?.filter((m) => !m.goal).length ?? 0) + (startBuf.get(id)?.length ?? 0) + (livesOf(ctx).get(id)?.inCli?.length ?? 0) // a session whose process is gone still holds what was saved with it
 function drainStart(ctx: Ctx, id: string): void {
+  if (readingSecret.has(id)) return // the start goes on: startAfter ends it
   const held = startBuf.get(id)
   startBuf.delete(id)
   keepStarting(ctx, id, undefined)
@@ -2306,12 +2353,15 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   if (why) throw new HttpError(409, `Not resumed: ${why}.`)
   const away = s.remote && s.machineId && !ctx.bridge.isOnline(s.machineId) ? machineLabel(ctx, s.machineId) : undefined
   if (away) { setNotice(ctx, s, { kind: 'offline', text: `Waiting for ${away} to come online`, machine: away }); ctx.audit.log('claude_code_offline_resume', s.agentId, { sessionId: s.id, machine: away }) } // never a crash: the start below fails fast and the session waits (waitForMachine), the restart budget untouched
+  if (s.stopAsked) { delete s.stopAsked; sessions(ctx).put(s) } // this start answers an earlier Stop; one pressed from here on is seen below
   startBuf.set(id, [])
   try {
     const bad = await ensureFolder(ctx, s, (t) => note(ctx, s, t)) // the folder was removed behind our back: rebuild it from the branch
     if (bad) { failNow(ctx, s, bad); return void keepRefused(ctx, s, prompt, by, extra) }
     await ensureBrowserMcp(ctx, s)
     if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message') // a second resume raced the host start
+    const no = endedMeanwhile(ctx, s)
+    if (no) { closeBrowserMcp(ctx, id); throw new HttpError(409, no) } // Stop or Stop all pressed during the waits above
     const lost = by?.from === 'system' && by.quiet && prompt?.trim() ? lostWords(s) : [] // an automatic continuation: what the owner had just sent goes with it
     delete s.error
     spawn(ctx, s, lost.length ? withLost(ctx, s, s.sdkSessionId ? prompt!.trim() : '', lost) : prompt?.trim() || (queue ? '' : s.sdkSessionId ? 'Continue.' : s.prompt), addDirs, prompt?.trim() || queue ? by : null, extra ?? lostExtra(ctx, s, lost))

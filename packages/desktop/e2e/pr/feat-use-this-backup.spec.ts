@@ -34,7 +34,7 @@ async function backups(page: Page, folder?: Folder, checked?: Promise<void>) {
   })
   await page.reload() // the stub is in place from the next load
   await page.locator('.rail').waitFor()
-  await openSettingsPage(page, 'Safety')
+  await openSettingsPage(page, 'Backup & storage')
   const sec = section(page)
   await expect(sec.getByRole('listitem').first()).toBeVisible()
   return { sec, calls }
@@ -201,7 +201,7 @@ test('in the real app: restore, Use this backup, the app starts again on it, and
     await seen(a.page, ['before the backup', 'after the backup'], [])
     await expect.poll(() => copy(a.page)).toContain('after the backup')
     const stale = (await copy(a.page))!
-    await openSettingsPage(a.page, 'Safety')
+    await openSettingsPage(a.page, 'Backup & storage')
     await restore(section(a.page), dest, 'a long passphrase')
     await row(section(a.page), 'Backup from').getByRole('button', { name: 'Use this backup' }).click()
     const closed = app!.waitForEvent('close')
@@ -221,7 +221,7 @@ test('in the real app: restore, Use this backup, the app starts again on it, and
     await seen(b.page, ['before the backup'], ['after the backup'])
     await tell('on the backup', b)
     await seen(b.page, ['before the backup', 'on the backup'], ['after the backup'])
-    await openSettingsPage(b.page, 'Safety')
+    await openSettingsPage(b.page, 'Backup & storage')
     await expect(row(section(b.page), 'In use now')).toContainText(dest)
     const earlier = row(section(b.page), 'Your earlier data')
     await expect(earlier).toContainText(own)

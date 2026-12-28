@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { COMMANDS_SETTINGS, isTailnetBindHost, PLATFORMS } from '@tabs/protocol'
 import type { PairScope, CommandsSetting, Device, DeviceCommands, Machine, DeviceRefreshResponse, Entry, PairCompleteResponse, PairGrant, PairStartResponse, Platform, Principal } from '@tabs/protocol'
 import { bindView, listenExtra, writeExtraBind } from '../../bind.js'
-import { appOwner, fromSshRelay, clientKey, isCli, closeSessions, isLoopback, isTailnet, ownerOnly, tailscaleLogin } from '../../auth.js'
+import { appOwner, fromSshRelay, clientKey, isCli, closeSessions, isLoopback, isTailnet, isThisComputer, ownerOnly, tailscaleLogin } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, uid } from '../../util.js'
@@ -71,6 +71,11 @@ function newPhoneTopic(): string {
   for (let i = 0; i < bits.length; i += 5) out += B32[parseInt(bits.slice(i, i + 5).padEnd(5, '0'), 2)]
   return out
 }
+/** Everything a `runner` token may call: what its daemon needs to connect, to stay paired and to leave (daemon/src/servers.ts, cli.ts). A closed scope, so a new line here is the only way to widen it. */
+const RUNNER_ROUTES = ['POST /api/uc/credential', 'GET /api/instance', 'GET /api/devices/me', 'POST /api/devices/me/refresh', 'DELETE /api/devices/me']
+/** Under TABS_EXEC=strict, code that a Bot or a repository chose runs in other accounts of this computer, so no program here gets more than `runner`, whatever code it holds. */
+const runnersOnly = (ctx: Ctx, c: Context): boolean => ctx.cfg.exec === 'strict' && isThisComputer(c)
+
 const settings = (ctx: Ctx) => ctx.store<{ id: string; topicSealed?: string; origin?: string; on?: boolean }>('device_settings')
 export function serveOrigin(ctx: Ctx): string | undefined {
   return settings(ctx).get('serve')?.origin
@@ -200,8 +205,11 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     if (!p.allow(ip)) return c.json({ error: 'Too many attempts. Wait a minute and try again.' }, 429)
     if (!(c.req.header('content-type') ?? '').toLowerCase().startsWith('application/json')) return c.json({ error: 'Send JSON' }, 415) // text/plain is a no-preflight "simple" request any web page can fire
     const b = completeBody.parse(await c.req.json())
-    const replay = p.replayOf(b.code, { label: b.label, platform: b.platform, machineId: b.machineId, ip })
+    const tooWide = (scope?: PairScope) => scope !== 'runner' && !viaRelay && runnersOnly(ctx, c) // the SSH relay's caller is on the SSH host, not here
+    const HERE = { error: 'On this server, an account on the server itself can only be paired to run coding sessions (pair --runner). Pair your own computer or phone from that device, at this server\'s Tailscale address (http://100...).' }
+    const replay = p.replayOf<PairCompleteResponse>(b.code, { label: b.label, platform: b.platform, machineId: b.machineId, ip })
     if (replay) {
+      if (tooWide(replay.scope)) return c.json(HERE, 403)
       ctx.audit.log('device_pair_replayed', undefined, { deviceId: replay.deviceId }) // never the token or code
       return c.json(replay)
     }
@@ -215,6 +223,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const minted = p.minted()! // read before complete() burns the code; the redeemer never chooses it
     // `ios` is what grants phone powers (ownerOrPhone), and the redeemer says what it is: only a code minted as a phone code (the Settings > Serving code, `pnpm pair --phone`) may make one.
     if (b.platform === 'ios' && !minted.phone) return c.json({ error: 'That code cannot pair a phone. Show a pairing code in Settings > Serving, on the computer that runs the server.' }, 403)
+    if (tooWide(minted.scope)) return c.json(HERE, 403) // the code stays unspent
     p.complete(b.code, ip)
     const out = enroll(ctx, b, minted, login)
     p.remember(b.code, { label: b.label, platform: b.platform, machineId: b.machineId, ip }, out) // a lost response can be retried with the same request
@@ -224,7 +233,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
   const no = { error: 'This server does not pair without a code. Get a code on the computer that runs it.' }
   app.get('/pair/tailnet', (c) => (directTailnet(c) ? c.json({ on: autoPairOn(ctx) }) : c.json(no, 403)))
   app.post('/pair/tailnet', async (c) => {
-    if (!directTailnet(c) || !autoPairOn(ctx)) return c.json(no, 403)
+    if (!directTailnet(c) || !autoPairOn(ctx) || runnersOnly(ctx, c)) return c.json(no, 403)
     const ip = clientKey(c)
     if (!pairing(ctx).allow(ip)) return c.json({ error: 'Too many attempts. Wait a minute and try again.' }, 429)
     // A web page open on one of those computers must not be able to ask: no Origin, JSON only, and the Host is a tailnet address, not a name (DNS rebinding).
@@ -237,8 +246,10 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     if (who === 'unknown') return refuse('tailscale did not answer', 'That computer could not ask Tailscale who is calling. Open Tailscale there and try again, or use a code.', 503)
     if (who !== 'own') return refuse('not an own computer', no.error, 403)
     if (!autoPairOn(ctx)) return c.json(no, 403) // turned off while Tailscale was asked
-    const row = rows(ctx).get(b.machineId), gone = row ? row.revokedAt : removedBefore(ctx).some((x) => !x.computer && x.id === b.machineId)
-    const taken = gone ? 'That computer was removed from this server. Pair it with a code.' : refusePaired(ctx, b)
+    const known = rows(ctx).get(b.machineId), gone = known ? known.revokedAt : removedBefore(ctx).some((x) => !x.computer && x.id === b.machineId)
+    const taken = gone ? 'That computer was removed from this server. Pair it with a code.'
+      : known?.scope === 'runner' ? 'That computer was paired only to run coding sessions. Pair it with a code.' // an expired one must not come back as the owner
+      : refusePaired(ctx, b)
     if (taken) return refuse('already known or removed', taken, 409)
     return c.json(enroll(ctx, b, { grant: 'owner', secrets: false }, undefined, 'tailnet')) // the same power as an Add a computer code
   })
@@ -408,6 +419,7 @@ function routes(app: Hono, ctx: Ctx): void {
     const m = ctx.bridge.machines.get(id)
     if ((!d || d.revokedAt) && !m) throw new HttpError(404, 'No such device')
     if (d?.platform === 'ios') throw new HttpError(400, 'A phone does not run tasks')
+    if (on && d?.scope === 'runner') throw new HttpError(400, 'That computer only runs coding sessions, so it never gets saved secrets')
     ctx.bridge.setSecrets(id, on)
     const now = ctx.bridge.machines.get(id)
     return c.json({ id, label: d?.label ?? m!.label, secrets: now ? ctx.bridge.canReceiveSecrets(now) : on })
@@ -447,12 +459,13 @@ function routes(app: Hono, ctx: Ctx): void {
     return c.json({ topic, ntfyUrl: `ntfy://ntfy.sh/${topic}` })
   })
   app.post('/api/devices/pair/start', async (c) => {
-    const { url, grant, secrets, label, scope, phone } = z.object({ phone: z.boolean().optional(), url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false), scope: z.enum(['code', 'mesh', 'chat', 'files', 'settings']).optional(), label: z.string().trim().min(1).max(200).optional() }).parse(await c.req.json())
+    const { url, grant, secrets, label, scope, phone } = z.object({ phone: z.boolean().optional(), url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false), scope: z.enum(['code', 'mesh', 'chat', 'files', 'settings', 'runner']).optional(), label: z.string().trim().min(1).max(200).optional() }).parse(await c.req.json())
     // A secrets code is the real owner's alone. An owner-grant device (`via`) may mint a device or owner code; the device that redeems it is its child and goes when it goes.
     const p = c.get('principal' as never) as Principal | undefined
     if (secrets && isViaDevice(p)) return c.json({ error: 'Only the home device can mint a secrets code' }, 403)
     if (scope && !['code', 'mesh'].includes(scope) && secrets) return c.json({ error: 'An area-limited code carries no secrets' }, 400)
     if (scope === 'mesh' && (grant !== 'owner' || secrets)) return c.json({ error: 'A server-link code is an owner code and carries no secrets' }, 400)
+    if (scope === 'runner' && (grant === 'owner' || phone)) return c.json({ error: 'A code for running coding sessions carries nothing else: no full control, and no phone' }, 400)
     // The `tabs` command (a Bot's shell can run it) mints a code that stays inert until the owner approves it in the app: the command's token cannot approve.
     const needsApproval = isCli(p)
     const pr = pairing(ctx)
@@ -493,6 +506,7 @@ const devices: PluginManifest = {
   id: 'devices', name: 'Devices', icon: 'laptop', version: '1.0.0', description: 'Paired computers and phones',
   hidden: true, suggestable: false, defaultEnabled: false, tools: [], hot: [], outbound: [], collections: ['devices', 'device_settings', 'mesh_peers', 'mesh_outbox'],
   principalScopes: { mesh: ['/api/mesh/'], chat: ['/api/agents', '/api/attachments', '/api/send', '/api/approvals', '/api/memories', '/api/crews'], files: ['/api/files', '/api/library', '/api/documents', '/api/canvases'], settings: ['/api/settings', '/api/providers', '/api/plugins'] }, // per-area tokens (remote-devices-15); each reaches only its own prefixes // a link token reaches only the peer routes (plus SCOPE_BASE); each route also checks scope itself
+  closedScopes: { runner: RUNNER_ROUTES },
   upgrades: (ctx) => tunnelUpgrades(ctx),
   handOver: removed, takeOver: removeAgain,
   start: (ctx) => { const a = watchPhone(ctx), b = startMesh(ctx); return () => { a(); b(); closeForwards(ctx) } },

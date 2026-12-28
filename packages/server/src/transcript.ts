@@ -335,6 +335,13 @@ export function pruneImages(msgs: Msg[], keep = 2, isDocTool?: (toolName: string
   })
 }
 
+/** What the history holds for a turn that ended without words: an empty assistant message is not valid there. */
+export const EMPTY_REPLY = '(no reply)'
+/** Ends a reply that the owner's send-now cut, after the words they saw of it (there may be none). The turn goes on behind it. */
+export const STEP_CUT = '[The owner sent a message and cut this reply here; they saw the text above.]'
+/** The same when the connection to the model dropped: the turn asks it to go on, or ends there. */
+export const PARTIAL_FAILED = '[This reply was cut off here by a model connection error; the owner saw the text above.]'
+
 /**
  * A tool that reports the current state of something (`ToolDef.observation`: a page, a file) makes its older results stale once a
  * newer one for the same key exists. Replace the older ones with a short note; the newest per key stays whole. Pure and idempotent

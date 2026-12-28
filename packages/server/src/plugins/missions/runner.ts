@@ -17,7 +17,7 @@ import { viewPr } from '../claude-code/gh.js'
 import { expandWorkspace, workspaceProblem } from './workspace.js'
 import { checkSteps, checkValues, grantRequests, readySteps, stepsFromTool } from './plan.js'
 import { issueText } from '../workflows/agent.js'
-import { codingOf, createThread, crewOf, getMission, hasWork, isActive, live, missionOfSession, missions, note, save, threadExists, viewOf, workersOf } from './store.js'
+import { asked, codingOf, createThread, crewOf, getMission, hasWork, isActive, live, missionOfSession, missions, note, save, threadExists, viewOf, workersOf } from './store.js'
 
 /** Knobs the tests turn; production values otherwise. */
 export const tuning = { tickMs: 60_000, graceMs: 4000, leadGapMs: 10 * 60_000, sleepGapMs: 30 * 60_000, stallMs: 24 * 3_600_000, ladderMs: MISSION_RESUME_LADDER_MIN.map((n) => n * 60_000), mergePollMs: 60_000, parallel: 2, replansPerDay: 5, replansPerStep: 2 }
@@ -82,8 +82,8 @@ async function wakeLead(ctx: Ctx, mm: Mission, kind: 'draft' | 'replan' | 'check
       : kind === 'replan'
       ? `${head}${o.reason ?? 'The plan needs to change.'}\nCurrent plan:\n${planText(ctx, m)}\n${outputsText(m)}\nCall mission_plan once with the steps that should replace the pending and failed ones. Finished and in-progress steps are kept as they are and can be named in dependsOn. Crew members:\n${membersText(ctx, m)}\n${RULES}`
       : `${head}Every step is finished.\n${planText(ctx, m)}\n${outputsText(m)}\nCall mission_check_done: met is true only if the evidence for "Done when" exists, and evidence names the output file or recorded approval that shows it.`
-  try {
-    await ctx.loop.sendPrompt({ agentId: m.leadId, messageId: `mission|${m.id}|lead|${kind}|${uid()}`, text, initiator: 'user', scripted: true, sessionId: m.leadThreadId, queue: true, ...(m.plan.some((s) => s.output) && kind !== 'draft' ? { inheritSources: [STEP_SOURCE] } : {}) })
+  try { // resends: after a restart `recoverMissions` has a replan or a check asked again, not the first plan
+    await ctx.loop.sendPrompt({ agentId: m.leadId, messageId: `mission|${m.id}|lead|${kind}|${uid()}`, text, initiator: 'user', scripted: true, sessionId: m.leadThreadId, queue: true, resends: kind !== 'draft', ...(m.plan.some((s) => s.output) && kind !== 'draft' ? { inheritSources: [STEP_SOURCE] } : {}) })
   } catch (e) {
     const x = getMission(ctx, m.id)
     x.wakes = { ...x.wakes, pending: undefined }
@@ -187,7 +187,7 @@ async function startStep(ctx: Ctx, id: string, stepId: string): Promise<void> {
   save(ctx, m)
   try {
     await ctx.loop.sendPrompt({
-      agentId: agent.id, messageId: `mission|${m.id}|${s.id}|${s.attempts}|${uid()}`, text: stepText(ctx, m, s, issue), initiator: 'user', scripted: true, sessionId: tid, queue: true,
+      agentId: agent.id, messageId: `mission|${m.id}|${s.id}|${s.attempts}|${uid()}`, text: stepText(ctx, m, s, issue), initiator: 'user', scripted: true, sessionId: tid, queue: true, resends: true,
       ...(issue || s.dependsOn.some((d) => m.plan.find((x) => x.id === d)?.output) ? { inheritSources: [STEP_SOURCE] } : {}), // upstream output is colleague data: the turn starts tainted, so any send, spend or delete asks
     })
   } catch (e) {
@@ -282,7 +282,7 @@ async function tickOne(ctx: Ctx, id: string): Promise<void> {
   if (rev) { setNeed(ctx, m, { kind: 'review', stepId: rev.id, text: `"${rev.title}" is ready for your review: ${clip(rev.output?.summary, 160)}` }); save(ctx, m); return }
   // A step whose turn is gone without the call.
   let dirty = false
-  for (const s of m.plan) if (s.status === 'running' && s.sessionId && !live(ctx, s.assigneeId, s.sessionId) && !hasWork(ctx, s.sessionId) && Date.now() - (s.startedAt ?? 0) > tuning.graceMs) { endedWithoutCall(ctx, m, s, 'The turn ended without mission_step_done'); dirty = true }
+  for (const s of m.plan) if (s.status === 'running' && s.sessionId && !live(ctx, s.assigneeId, s.sessionId) && !hasWork(ctx, s.sessionId) && !ctx.loop.keptResult(s.sessionId) && Date.now() - (s.startedAt ?? 0) > tuning.graceMs) { endedWithoutCall(ctx, m, s, 'The turn ended without mission_step_done'); dirty = true }
   if (dirty) save(ctx, m)
   // Nothing moved in a day.
   const last = Math.max(m.startedAt ?? 0, ...m.plan.flatMap((s) => [s.startedAt ?? 0, s.endedAt ?? 0]), m.wakes.lastAt ?? 0)
@@ -732,19 +732,21 @@ export function recoverMissions(ctx: Ctx): void {
     }
     let inflight: { step: MissionStep; tool: string } | undefined
     for (const s of m.plan) {
-      if (s.status === 'waiting_bot') { s.status = 'pending'; continue }
+      if (s.status === 'waiting_bot') s.status = 'pending'
+      if (s.status === 'pending' && s.sessionId) ctx.loop.foldResults(s.sessionId) // its turn ended without the call, and the stop came before the next tick asked again
       if (s.status !== 'running' || !s.sessionId) continue
-      const moved = elsewhere(ctx, s)
-      if (live(ctx, s.assigneeId, s.sessionId)) {
-        if (!moved) continue
-        aborting.add(m.id) // its turn is picked up again with the other data's worktree: ended, so that the step starts with its own
+      const moved = elsewhere(ctx, s), again = asked(ctx, m, s.sessionId, s.id)
+      if (!moved && (again || ctx.loop.keptResult(s.sessionId))) continue
+      const tool = unfinishedEffect(ctx, s)
+      ctx.loop.foldResults(s.sessionId) // after that look: it settles the thread's open calls
+      if (moved && again) { // its turn would be picked up again in the other data's worktree: ended, so that the step starts in its own
+        aborting.add(m.id)
         try { ctx.loop.interrupt(s.assigneeId, undefined, s.sessionId) } finally { aborting.delete(m.id) }
       }
-      const tool = unfinishedEffect(ctx, s)
       if (tool && !inflight) { inflight = { step: s, tool }; s.status = 'failed'; s.error = `Interrupted by a restart while ${tool} was running; it may have gone out.`; s.endedAt = Date.now(); note(ctx, m, 'step_failed', `"${s.title}" was interrupted while ${tool} was running`, s.id) }
       else { s.status = 'pending'; s.attempts = Math.max(0, s.attempts - 1); note(ctx, m, 'step_retry', `"${s.title}" restarts after a restart`, s.id) }
     }
-    if (m.wakes.pending && !live(ctx, m.leadId, m.leadThreadId)) m.wakes = { ...m.wakes, pending: undefined, lastAt: 0 } // the lead's wake died too: a tick asks again
+    if (m.wakes.pending && !asked(ctx, m, m.leadThreadId, 'lead')) { m.wakes = { ...m.wakes, pending: undefined, lastAt: 0 }; ctx.loop.foldResults(m.leadThreadId) } // the lead's wake died too: a tick asks again
     if (inflight) setNeed(ctx, m, { kind: 'interrupted', stepId: inflight.step.id, text: `The app restarted while ${nameOf(ctx, inflight.step.assigneeId)} was running ${inflight.tool} in "${inflight.step.title}". Check whether it went out, then run it again or stop.` })
     save(ctx, m)
   }
