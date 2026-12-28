@@ -63,6 +63,8 @@ test('a typed-in id that a short name already stands for is that row, and its na
   const starred = arrangeModels(L, { custom: ['claude-opus-5-6'], favorites: ['claude-opus-5-6'] }) // the owner starred it: it stays, and is no other model
   assert.equal(starred[0]!.id, 'claude-opus-5-6')
   assert.deepEqual(rows(starred as typeof L).slice(0, 3), ['Opus 5.6', 'Default (Opus 5.6)', 'Opus 5.6'])
+  const own = arrangeModels(L, { custom: ['claude-opus-5-6'], hidden: ['opus'] }) // the short name is hidden: the typed-in one is how to pick it
+  assert.deepEqual(rows(own as typeof L), ['Default (Opus 5.6)', 'Sonnet 5.6', 'Opus 5.5', 'Opus 5.6'])
   const bedrock = arrangeModels(L, { custom: ['us.anthropic.claude-opus-5-6-v1:0'] }) // another way to the same model is another row, and the short name keeps its version
   assert.deepEqual(rows(bedrock as typeof L), ['Default (Opus 5.6)', 'Opus 5.6', 'Sonnet 5.6', 'Opus 5.5', 'Opus 5.6 (us.anthropic.claude-opus-5-6-v1:0)'])
 })

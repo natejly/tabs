@@ -98,6 +98,7 @@ import { refreshStatusLine } from './setup.js'
 import { BYPASS, auditMode, bypassProblem } from './bypass.js'
 import { keepImages } from './toolimages.js'
 import { claudeCodingModel } from './claudemodel.js'
+import { sessionDefault } from './defaultmodel.js'
 import { lowerSession } from './agentprio.js'
 
 /** Test seam: the SDK (a stub under TABS_FAKE_PROVIDER, like the model providers). */
@@ -460,6 +461,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     delete l.start
     if (l.toldCut) { delete s.cutOff; l.toldCut = false }
     if (s.notice?.kind === 'offline') clearNotice(s) // the computer is back and the process answered
+    if (s.remote && !s.engine && !s.model && !s.sdkSessionId && !claudeCodingModel(ctx, s) && !config(ctx).model) s.awayModel = m.model // asked for none: what Default is on that computer
     s.sdkSessionId = m.session_id
     if (!s.engine) l.keySource = (m as { apiKeySource?: string }).apiKeySource
     delete s.cleared
@@ -1498,7 +1500,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     const why = bypassProblem(ctx, s)
     if (why) { delete s.bypassPermissions; note(ctx, s, `Running in Normal mode, not bypass-permissions: ${why}`); auditMode(ctx, s, 'default', 'system', why) }
   }
-  const model = eng ? s.model : (s.model === 'default' ? undefined : s.model) ?? claudeCodingModel(ctx, s) ?? c.model // an engine session's model is the engine's to resolve (start, Bot coding model, Bot model, else its own default)
+  const model = !eng && s.model === 'default' ? sessionDefault(ctx, s, launch.env) ?? 'default' : s.model ?? (eng ? undefined : claudeCodingModel(ctx, s) ?? c.model) // an engine session's model is the engine's to resolve (start, Bot coding model, Bot model, else its own default)
   const interactive = !eng && !extra && c.interactive === true && c.auth === 'cli' && !remote && !ccForcesSdk(s.cc) ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
   let l = interactive
   if (!l) {
@@ -2328,7 +2330,7 @@ export function haltSessions(ctx: Ctx): number {
 export const livePid = (ctx: Ctx, id: string): number | undefined => livesOf(ctx).get(id)?.pty?.pid
 
 /** The running session's query, for a mid-session model switch (modelswitch.ts). */
-export const liveQuery = (ctx: Ctx, id: string): { query: Query; pty: boolean; rec: Rec; bypassOk: boolean } | undefined => { const l = livesOf(ctx).get(id); return l && { query: l.query, pty: !!l.pty, rec: l.rec, bypassOk: !!l.bypassOk } } // rec: the live record, the one the runner keeps writing
+export const liveQuery = (ctx: Ctx, id: string): { query: Query; pty: boolean; rec: Rec; bypassOk: boolean; launchEnv?: Record<string, string | undefined> } | undefined => { const l = livesOf(ctx).get(id); return l && { query: l.query, pty: !!l.pty, rec: l.rec, bypassOk: !!l.bypassOk, launchEnv: l.launchEnv } } // rec: the live record, the one the runner keeps writing
 
 /** The live terminal of a session, for controls typed as keys (sessionctl.ts). */
 export const livePty = (ctx: Ctx, id: string): PtyProc | undefined => livesOf(ctx).get(id)?.pty

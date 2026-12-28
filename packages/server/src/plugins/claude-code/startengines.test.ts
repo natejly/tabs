@@ -11,7 +11,7 @@ import { registerEngine, type EngineStatus } from './engines.js'
 import { FakeQuery, Gate, init } from './fakesdk.js'
 import { ownerEnv, probeLimit, setClaudeCliState } from './ownerstart.js'
 import { modelsOf } from './caps.js'
-import { defaultModel } from './defaultmodel.js'
+import { defaultModel, withDefault } from './defaultmodel.js'
 import { writeLaunch } from './enginelaunch.js'
 import { createProfile, profileDir } from './profiles.js'
 import { config, saveConfig } from './store.js'
@@ -172,14 +172,17 @@ test('Default follows Claude Code\'s own settings the way the CLI reads them: AN
     const at = (cwd: string, o: object = {}) => defaultModel(ctx, { cwd, ...o })
     assert.equal(at(wt), undefined)
     put(user, { model: 'opus' }); assert.equal(at(wt), 'opus')
-    assert.equal(at(wt, { user: false }), undefined)
-    assert.equal(at(wt, { away: true }), undefined)
+    assert.equal(at(wt, { sources: ['project', 'local'] }), undefined)
+    assert.equal(at(wt, { away: {} }), undefined)
     put(path.join(main, '.claude', 'settings.json'), { model: 'haiku' }); assert.equal(at(wt), 'opus') // the main checkout's project settings are not the worktree's
     put(path.join(wt, '.claude', 'settings.local.json'), { model: 'sonnet' }); assert.equal(at(wt), 'sonnet')
     put(path.join(main, '.claude', 'settings.local.json'), { model: 'fable' }); assert.equal(at(wt), 'fable')
     assert.equal(at(path.join(main, 'sub')), 'fable')
     process.env.ANTHROPIC_MODEL = 'claude-opus-5-5'; assert.equal(at(wt), 'claude-opus-5-5')
     writeLaunch(ctx, 'claude-code', 'default', { env: [{ key: 'ANTHROPIC_MODEL', value: 'claude-opus-4-8' }] }); assert.equal(at(wt), 'claude-opus-4-8')
+    writeLaunch(ctx, 'claude-code', 'default', { env: [{ key: 'ANTHROPIC_MODEL', value: '' }] }); assert.equal(at(wt), 'fable') // blank: the environment's is hidden, a settings file's model counts
+    writeLaunch(ctx, 'claude-code', 'default', { env: [{ key: 'ANTHROPIC_MODEL', value: 'sonnet', sensitive: true }] }); assert.equal(at(wt), null)
+    writeLaunch(ctx, 'claude-code', 'default', { env: [{ key: 'ANTHROPIC_MODEL', value: 'claude-opus-4-8' }] })
     put(user, { model: 'opus', env: { ANTHROPIC_MODEL: 'haiku' } }); assert.equal(at(wt), 'haiku')
     fs.writeFileSync(user, '{ not json'); assert.equal(at(wt), 'claude-opus-4-8')
     const p = createProfile(ctx, 'claude-code', 'Work') // another account has its own settings
@@ -187,6 +190,11 @@ test('Default follows Claude Code\'s own settings the way the CLI reads them: AN
     assert.equal(at(wt, { profile: { id: p.id, name: 'Work' } }), 'sonnet')
   } finally { ownerEnv.fake = fake; if (model !== undefined) process.env.ANTHROPIC_MODEL = model; else delete process.env.ANTHROPIC_MODEL; if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = was; fs.rmSync(dir, { recursive: true, force: true }) }
 }))
+
+test('Default names the exact model behind a short name, the 1M one too', () => {
+  const l = [{ id: 'default', resolved: 'claude-opus-5-6' }, { id: 'sonnet', resolved: 'claude-sonnet-5-6' }]
+  assert.deepEqual(['sonnet', 'sonnet[1m]', 'claude-haiku-5-5', undefined, null].map((r) => withDefault(l, r)[0]!.resolved), ['claude-sonnet-5-6', 'claude-sonnet-5-6[1m]', 'claude-haiku-5-5', 'claude-opus-5-6', undefined])
+})
 
 test('a row keeps the exact model its short name stands for', () => {
   const m = modelsOf([{ value: 'default', displayName: 'Default (recommended)', resolvedModel: 'claude-opus-5-6' }, { value: 'claude-opus-5-5', displayName: 'Opus 5.5', resolvedModel: 'claude-opus-5-5' }] as never)

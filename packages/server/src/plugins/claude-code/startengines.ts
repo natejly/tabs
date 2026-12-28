@@ -9,7 +9,7 @@ import { swr, type Swr } from '../../swr.js'
 import { forgetProbes } from './caps.js'
 import { onEngineChange } from './clistate.js'
 import { registeredEngines } from './engines.js'
-import { defaultModel } from './defaultmodel.js'
+import { defaultModel, withDefault } from './defaultmodel.js'
 import { engineView, engineViews, isShortList, ownerEnv, TOO_SLOW, type EngineView } from './ownerstart.js'
 import { isServerMachine } from './machines.js'
 import { peerForMachine, relayJson } from './peers.js'
@@ -70,9 +70,9 @@ export function invalidateStartEngines(ctx: Ctx): void { entries.get(ctx)?.cache
 function asSet(ctx: Ctx, e: EngineView): EngineView {
   if (e.id !== 'claude-code') return e
   const agentId = ctx.agents.list().find((a) => a.isMain)?.id // the Bot that hosts the owner's sessions
-  const own = e.models.find((m) => m.id === 'default')?.resolved, all = defaultModel(ctx, { agentId }) ?? own
-  const runs = config(ctx).repos.filter((r) => !r.machineId).flatMap((r) => { const m = defaultModel(ctx, { agentId, repoId: r.id, cwd: r.path }) ?? own; return m && m !== all ? [[r.path, m] as const] : [] })
-  return { ...e, ...(all ? { models: e.models.map((m) => (m.id === 'default' ? { ...m, resolved: all } : m)) } : {}), ...(runs.length ? { defaultIn: Object.fromEntries(runs) } : {}) }
+  const models = withDefault(e.models, defaultModel(ctx, { agentId })), all = models.find((m) => m.id === 'default')?.resolved
+  const runs = config(ctx).repos.filter((r) => !r.machineId).flatMap((r) => { const m = withDefault(e.models, defaultModel(ctx, { agentId, repoId: r.id, cwd: r.path })).find((x) => x.id === 'default')?.resolved; return m && m !== all ? [[r.path, m] as const] : [] })
+  return { ...e, models, ...(runs.length ? { defaultIn: Object.fromEntries(runs) } : {}) }
 }
 
 export async function startEngines(ctx: Ctx): Promise<StartEnginesRes> {

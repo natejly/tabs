@@ -112,7 +112,7 @@ export function parseCustom(line: string): { id: string; label: string } {
 /** The picker's list after the owner's choices: custom ids added (with their display names), hidden ones dropped (never the session's own model or Default), favorites first in the order the owner gave them. */
 export function arrangeModels<T extends { id: string; label: string }>(list: T[], p: { favorites?: string[]; hidden?: string[]; custom?: string[] }, current?: string): (T | { id: string; label: string; resolved?: string })[] {
   const seen = new Set(list.map((m) => m.id))
-  const stood = new Set(list.map((m) => (m.id !== 'default' && 'resolved' in m ? m.resolved : undefined))) // a typed-in id a short name already stands for would be the same row twice, unless the owner named or starred it
+  const stood = new Set(list.map((m) => (m.id !== 'default' && 'resolved' in m && (m.id === current || !p.hidden?.includes(m.id)) ? m.resolved : undefined))) // a typed-in id a short name already stands for would be the same row twice, unless the owner named or starred it
   const extra = (p.custom ?? []).map(parseCustom).filter((c) => c.id && !(stood.has(c.id) && c.label === c.id && !p.favorites?.includes(c.id)) && !seen.has(c.id) && seen.add(c.id))
   const all: { id: string; label: string; resolved?: string }[] = [...list, ...extra]
   const shown = all.filter((m) => !p.hidden?.includes(m.id) || m.id === current || m.id === 'default')

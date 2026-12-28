@@ -127,10 +127,10 @@ function rowsOf(ctx: Ctx, rec: Pick<Rec, 'engine' | 'profile'>): Stored[] {
   return ids.map((i) => coll(ctx).get(i)).filter((r): r is Stored => !!r)
 }
 
-/** One plain variable of a launch, the account's over the engine's. A sealed value or a secret's reference reads as unset: this is for showing. */
-export function plainVar(ctx: Ctx, rec: Pick<Rec, 'engine' | 'profile'>, key: string): string | undefined {
-  const v = rowsOf(ctx, rec).flatMap((r) => r.env).filter((e) => e.key === key).at(-1)?.value
-  return v && !SECRET_REF.test(v) && !LAUNCH_SECRET_REF.test(v) ? v : undefined
+/** One variable of a launch for showing, the account's over the engine's. undefined: not set. null: set to something only a start reads (sealed, or a secret's reference). */
+export function shownVar(ctx: Ctx, rec: Pick<Rec, 'engine' | 'profile'>, key: string): string | null | undefined {
+  const v = rowsOf(ctx, rec).flatMap((r) => r.env).filter((e) => e.key === key).at(-1)
+  return v && (v.sealed || [SECRET_REF, LAUNCH_SECRET_REF].some((r) => r.test(v.value ?? '')) ? null : v.value ?? '')
 }
 
 /** The launch of a session's engine and account: the engine's list, then the account's over it. A secret that cannot be read fails the start with a plain sentence. */
