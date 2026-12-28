@@ -3,6 +3,7 @@ import { engineLabel } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { windowFor } from './ctxcalc.js'
+import { sessionDefault } from './defaultmodel.js'
 import { liveQuery } from './runner.js'
 import { save } from './save.js'
 import type { Rec } from './store.js'
@@ -28,11 +29,12 @@ export async function switchModel(ctx: Ctx, s: Rec, want: { model?: string; effo
   if (!want.model && !want.effort && want.fast === undefined && want.ultrathink === undefined) throw new HttpError(400, 'Pick a model or an effort')
   const live = liveQuery(ctx, s.id)
   const q = live && !live.pty ? (live.query as Switchable) : undefined
+  const runs = want.model === 'default' && eng === 'claude-code' ? sessionDefault(ctx, s) : want.model === 'default' ? undefined : want.model // Default is what its row names: Claude Code asked for "no model" takes its built-in one, not the owner's
   let applied: SwitchRes['applied'] = 'next-turn'
   try {
     if (eng === 'codex') q?.setTurnConfig?.({ ...(want.model ? { model: want.model } : {}), ...(want.effort ? { effort: want.effort } : {}), ...(want.fast !== undefined ? { serviceTier: want.fast ? 'fast' : 'default' } : {}) })
     else if (q && typeof q.setModel === 'function') {
-      if (want.model) await q.setModel(want.model === 'default' ? undefined : want.model) // 'default' is the chip's Default entry: the engine's own pick
+      if (want.model) await q.setModel(runs)
       if (want.effort && typeof q.applyFlagSettings === 'function') await q.applyFlagSettings({ effortLevel: want.effort } as never)
       if (want.fast !== undefined && typeof q.applyFlagSettings === 'function') await q.applyFlagSettings({ fastMode: want.fast } as never)
       applied = 'now'
@@ -41,10 +43,15 @@ export async function switchModel(ctx: Ctx, s: Rec, want: { model?: string; effo
   const r = live?.rec ?? s // a live session's record is the runner's own object; writing a copy would be overwritten by its next save
   if (want.fast !== undefined) r.fast = want.fast
   if (want.ultrathink !== undefined) { if (want.ultrathink) r.ultrathink = true; else delete r.ultrathink }
-  if (want.model) { delete r.usingFallback; r.model = want.model; if (r.context && eng === 'claude-code' && want.model !== 'default') { const max = windowFor(undefined, undefined, want.model); r.context = { ...r.context, max, pct: Math.min(100, Math.round((r.context.tokens / max) * 100)) }; delete r.context.breakdown } } // the ring follows the new model's window at once
+  if (want.model) {
+    delete r.usingFallback
+    if (want.model === 'default' && eng === 'claude-code') delete r.model // unset, so a later start finds the owner's default again
+    else r.model = want.model
+    if (r.context && eng === 'claude-code' && runs) { const max = windowFor(undefined, undefined, runs); r.context = { ...r.context, max, pct: Math.min(100, Math.round((r.context.tokens / max) * 100)) }; delete r.context.breakdown } // the ring follows the new model's window at once
+  }
   if (want.effort) r.effort = want.effort
   save(ctx, r, true)
-  return { applied, ...(r.model ? { model: r.model } : {}), ...(r.effort ? { effort: r.effort } : {}), ...(r.fast !== undefined ? { fast: r.fast } : {}), ...(r.ultrathink ? { ultrathink: true } : {}) }
+  return { applied, ...(r.model ?? want.model ? { model: r.model ?? want.model } : {}), ...(r.effort ? { effort: r.effort } : {}), ...(r.fast !== undefined ? { fast: r.fast } : {}), ...(r.ultrathink ? { ultrathink: true } : {}) }
 }
 
 /** Other (ACP) agents: one of the settings the agent itself listed (model or thinking level), applied to the running session. */

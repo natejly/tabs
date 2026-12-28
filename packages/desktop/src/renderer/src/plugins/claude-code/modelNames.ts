@@ -24,7 +24,7 @@ const unknown = (engine: Engine): string => t('{family} (default)', { family: FA
 /** Every row's own name but Default's. A short name carries the version it stands for ("opus" -> "Opus 5.6"); an Other agent's "model" is the agent, whose name is its own. */
 const rowNames = (engine: Engine, models: readonly Listed[]): Map<string, string> => {
   const rows = models.filter((m) => !isDefault(m))
-  return engine.id === 'acp' ? new Map(rows.map((m) => [m.id, m.label])) : namesOf(rows, (m) => { const name = codeModel(m.id, m.label); return m.resolved && !/\d/.test(name) ? codeModel(m.resolved, name) : name })
+  return engine.id === 'acp' ? new Map(rows.map((m) => [m.id, m.label])) : namesOf(rows, (m) => { const name = codeModel(m.id, m.label); return m.resolved && !/\d/.test(name) ? codeModel(m.resolved, name) : name }, (m) => m.resolved ?? m.id)
 }
 /** An exact model id by its row's name; one no row stands for, in words. */
 function idIn(id: string, models: readonly Listed[], names: Map<string, string>): string {

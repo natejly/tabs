@@ -45,9 +45,12 @@ export const modelDisplay = (id: string, label?: string): string => codeModel(ow
 /** A listed name as it is, or the id in words when the provider gave no name. */
 export const listedName = (id: string, label: string): string => (unnamed(id, label) ? idName(own(id)) : label)
 
-/** The names of one list, by id. Two that would read the same go back to what they were listed as, so no row is taken for another. */
-export function namesOf<T extends { id: string; label: string }>(rows: readonly T[], name: (r: T) => string): Map<string, string> {
-  const nice = rows.map(name), once = (all: string[], x: string): boolean => all.indexOf(x) === all.lastIndexOf(x)
-  const labels = rows.map((r) => r.label)
-  return new Map(rows.map((r, i) => [r.id, once(nice, nice[i]!) ? nice[i]! : r.label !== r.id && once(labels, r.label) ? r.label : own(r.id)]))
+/** The names of one list, by id. Of two models that would read the same, one with only an id has it beside its name, and two with names go back to those. `is`: the model a row stands for, when its id is a short name. */
+export function namesOf<T extends { id: string; label: string }>(rows: readonly T[], name: (r: T) => string, is: (r: T) => string = (r) => r.id): Map<string, string> {
+  const all = rows.map((r) => ({ r, nice: name(r), bare: unnamed(r.id, r.label) }))
+  return new Map(all.map((a) => {
+    const others = all.filter((b) => b.nice === a.nice && is(b.r) !== is(a.r))
+    if (!others.length || (!a.bare && others.every((b) => b.bare))) return [a.r.id, a.nice]
+    return [a.r.id, !a.bare && !vague(a.r.label) && others.every((b) => b.r.label !== a.r.label) ? a.r.label : `${a.nice} (${own(a.r.id)})`]
+  }))
 }

@@ -58,7 +58,7 @@ export function ModelChip({ s }: { s: CodeSession }) {
   const switchable = (CAN_SWITCH.has(eng) || own.length > 0) && !!s.live
   const ownText = own.map((o) => o.values.find((v) => v.id === o.current)?.label).filter(Boolean).join(' · ')
   const engine = { id: eng, label: engineLabel(s) }
-  const modelText = ownText || modelName(engine, model, every)
+  const modelText = ownText || modelName(engine, model, list)
   const bars = settings.codeEffortDisplay === 'bars'
   const effortText = bars && effort ? effortBars(effort) : EFFORTS.find((e) => e.value === effort)?.label
   const text = [modelText, effortText].filter(Boolean).join(' · ')
@@ -87,12 +87,12 @@ export function ModelChip({ s }: { s: CodeSession }) {
   })
   const effortLabel = EFFORTS.find((e) => e.value === effort)?.label
   const items: MenuEntry[] = own.length ? own.map((o) => ({ label: `${o.name} \u00b7 ${o.values.find((v) => v.id === o.current)?.label ?? o.current}`, sub: o.values.map((v) => ({ label: v.label, checked: v.id === o.current, onSelect: () => void set({ option: { id: o.id, value: v.id } }) })) })) : [
-    { label: `Model \u00b7 ${now && now !== 'default' ? modelText : defaultName(engine, every)}`, shortcut: mac ? '⌘⇧K' : 'Ctrl+Shift+K', onSelect: () => setView('model'), keepOpen: true },
+    { label: `Model \u00b7 ${now && now !== 'default' ? modelText : defaultName(engine, list)}`, shortcut: mac ? '⌘⇧K' : 'Ctrl+Shift+K', onSelect: () => setView('model'), keepOpen: true },
     { label: `Effort \u00b7 ${effortLabel ?? 'Default'}`, sub: efforts.map((e) => ({ label: e.label, checked: e.value === effort, onSelect: () => { setPicked(e.value); void set({ effort: e.value }) } })) },
     ...(fastOk ? [{ label: `Speed \u00b7 ${s.fast ? 'Fast' : 'Standard'}`, sub: [{ label: t('Standard'), checked: !s.fast, onSelect: () => void set({ fast: false }) }, { label: eng === 'codex' ? 'Fast (priority tier)' : 'Fast mode', checked: !!s.fast, onSelect: () => void set({ fast: true }) }] }] : []),
     ...(eng === 'claude-code' && model && model !== 'default' ? [{ label: `Context window \u00b7 ${hasMillion(model) ? '1M' : 'Standard'}`, sub: [{ label: t('Standard'), checked: !hasMillion(model), onSelect: () => void set({ model: withContext(model, false) }) }, { label: t('1M tokens'), checked: hasMillion(model), onSelect: () => void set({ model: withContext(model, true) }) }] }] : []),
     ...(eng === 'claude-code' ? [{ label: t('Ultrathink'), checked: !!s.ultrathink, desc: t('Think harder on every message'), onSelect: () => void set({ ultrathink: !s.ultrathink }) }] : []),
-    ...(hiddenNow.length ? [{ label: `Hidden models (${hiddenNow.length})`, sub: hiddenNow.map((m) => ({ label: `Show ${m.label}`, onSelect: () => toggle('codeModelHidden', hid, m.id) })) }] : []),
+    ...(hiddenNow.length ? [{ label: `Hidden models (${hiddenNow.length})`, sub: hiddenNow.map((m) => ({ label: `Show ${modelName(engine, m.id, every)}`, onSelect: () => toggle('codeModelHidden', hid, m.id) })) }] : []),
     ...(eng === 'claude-code' || eng === 'codex' ? ['sep' as const, { label: t('Plan usage'), node: <Suspense fallback={null}><RouteMeter route={eng === 'codex' ? 'chatgpt' : 'claude-cli'} /></Suspense> }] : []),
   ]
   return (

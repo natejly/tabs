@@ -81,9 +81,10 @@ test('chat: names are whole, and the button stays when the Bot\'s own model is p
     await pop.getByRole('button', { name: 'My router' }).click()
     await pop.getByRole('button', { name: /^Older models/ }).click()
     await page.screenshot({ path: `${SHOTS}/chat-router-${size.width}.png` })
-    expect((await whole(page, '.mp-card .mp-opt-name')).map((n) => n.text)).toEqual(['Qwen3 14B Claude 4.5 Opus Distill', 'Opus 5.6', 'Sonnet 4.5', 'Sonnet 4', 'claude-opus-4-6', 'us.anthropic.claude-opus-4-6-v1:0'])
-    await pop.getByRole('option', { name: 'us.anthropic.claude-opus-4-6-v1:0' }).click()
-    await expect(chip).toContainText('us.anthropic.claude-opus-4-6-v1:0')
+    expect((await whole(page, '.mp-card .mp-opt-name')).map((n) => n.text)).toEqual(['Qwen3 14B Claude 4.5 Opus Distill', 'Opus 5.6', 'Sonnet 4.5', 'Sonnet 4', 'Opus 4.6 (claude-opus-4-6)', 'Opus 4.6 (us.anthropic.claude-opus-4-6-v1:0)'])
+    for (const n of await whole(page, '.mp-card .mp-opt-name')) expect.soft(n, n.text).toMatchObject({ cut: false })
+    await pop.getByRole('option', { name: 'Opus 4.6 (us.anthropic.claude-opus-4-6-v1:0)' }).click()
+    await expect(chip).toContainText('Opus 4.6 (us.anthropic.claude-opus-4-6-v1:0)')
     // a search lists every provider: the name keeps the line, whose it is stands under it
     await chip.click()
     await pop.getByRole('combobox', { name: 'Search models' }).fill('o')

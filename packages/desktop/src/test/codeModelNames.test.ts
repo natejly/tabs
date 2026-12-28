@@ -50,8 +50,21 @@ test('the owner\'s typed-in models are their own rows, by their own names', () =
   const all = arrangeModels(L, { custom: ['claude-opus-5-5[1m]', 'us.anthropic.claude-opus-5-5-v1:0', 'claude-opus-5-6 | Work Opus', 'glm-4.7:cloud', 'qwen3-coder:latest'] })
   assert.equal(rowOf(all, 'claude-opus-5-5[1m]')?.id, 'claude-opus-5-5[1m]')
   assert.equal(modelName(claude, 'claude-opus-5-6', all), 'Work Opus')
-  assert.deepEqual(rows(all as typeof L).slice(3), ['Opus 5.5', 'Opus 5.5 (1M)', 'us.anthropic.claude-opus-5-5-v1:0', 'Work Opus', 'GLM 4.7 Cloud', 'Qwen3 Coder'])
+  assert.deepEqual(rows(all as typeof L).slice(3), ['Opus 5.5', 'Opus 5.5 (1M)', 'Opus 5.5 (us.anthropic.claude-opus-5-5-v1:0)', 'Work Opus', 'GLM 4.7 Cloud', 'Qwen3 Coder'])
   assert.equal(new Set(rows(all as typeof L)).size, all.length)
+})
+
+test('a typed-in id that a short name already stands for is that row, and its name stays', () => {
+  const mine = arrangeModels(L, { custom: ['claude-opus-5-6'] })
+  assert.deepEqual(rows(mine as typeof L), rows(L))
+  assert.equal(modelName(claude, 'claude-opus-5-6', mine), 'Opus 5.6')
+  assert.equal(modelName(claude, 'claude-opus-5-6[1m]', mine), 'Opus 5.6 (1M)')
+  assert.equal(modelName(claude, 'default', mine), 'Opus 5.6')
+  const starred = arrangeModels(L, { custom: ['claude-opus-5-6'], favorites: ['claude-opus-5-6'] }) // the owner starred it: it stays, and is no other model
+  assert.equal(starred[0]!.id, 'claude-opus-5-6')
+  assert.deepEqual(rows(starred as typeof L).slice(0, 3), ['Opus 5.6', 'Default (Opus 5.6)', 'Opus 5.6'])
+  const bedrock = arrangeModels(L, { custom: ['us.anthropic.claude-opus-5-6-v1:0'] }) // another way to the same model is another row, and the short name keeps its version
+  assert.deepEqual(rows(bedrock as typeof L), ['Default (Opus 5.6)', 'Opus 5.6', 'Sonnet 5.6', 'Opus 5.5', 'Opus 5.6 (us.anthropic.claude-opus-5-6-v1:0)'])
 })
 
 test('ids in the list read as names, an Other agent keeps its own', () => {

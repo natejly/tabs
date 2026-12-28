@@ -69,6 +69,6 @@ test('a short label gives way to the version in the id, an own name does not', (
 
 test('two of one list that would read the same are told apart', () => {
   const names = (rows: { id: string; label: string }[]) => [...namesOf(rows, (r) => listedName(r.id, r.label)).values()]
-  assert.deepEqual(names([{ id: 'x:claude-opus-5-5', label: 'claude-opus-5-5' }, { id: 'x:us.anthropic.claude-opus-5-5-v1:0', label: 'us.anthropic.claude-opus-5-5-v1:0' }, { id: 'x:gpt-5.5', label: 'gpt-5.5' }]), ['claude-opus-5-5', 'us.anthropic.claude-opus-5-5-v1:0', 'GPT-5.5'])
-  assert.deepEqual(names([{ id: 'x:a-1', label: 'Same' }, { id: 'x:a-2', label: 'Same' }]), ['a-1', 'a-2'])
+  assert.deepEqual(names([{ id: 'x:claude-opus-5-5', label: 'claude-opus-5-5' }, { id: 'x:us.anthropic.claude-opus-5-5-v1:0', label: 'us.anthropic.claude-opus-5-5-v1:0' }, { id: 'x:gpt-5.5', label: 'gpt-5.5' }]), ['Opus 5.5 (claude-opus-5-5)', 'Opus 5.5 (us.anthropic.claude-opus-5-5-v1:0)', 'GPT-5.5'])
+  assert.deepEqual(names([{ id: 'x:a-1', label: 'Same' }, { id: 'x:a-2', label: 'Same' }]), ['Same (a-1)', 'Same (a-2)'])
 })

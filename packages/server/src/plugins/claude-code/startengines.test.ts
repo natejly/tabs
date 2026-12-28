@@ -11,6 +11,9 @@ import { registerEngine, type EngineStatus } from './engines.js'
 import { FakeQuery, Gate, init } from './fakesdk.js'
 import { ownerEnv, probeLimit, setClaudeCliState } from './ownerstart.js'
 import { modelsOf } from './caps.js'
+import { defaultModel } from './defaultmodel.js'
+import { writeLaunch } from './enginelaunch.js'
+import { createProfile, profileDir } from './profiles.js'
 import { config, saveConfig } from './store.js'
 import { checkStartEngines, startEngines, startEnginesRoutes, watchStartEngines } from './startengines.js'
 
@@ -156,6 +159,33 @@ test('Default names the model a start on it runs, in the runner\'s order, and a 
     assert.deepEqual([await def(), (await claude()).defaultIn], [own, undefined])
     assert.equal(S.calls, n, 'nothing was probed again')
   } finally { ownerEnv.fake = fake; if (model !== undefined) process.env.ANTHROPIC_MODEL = model; if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = was; fs.rmSync(dir, { recursive: true, force: true }) }
+}))
+
+test('Default follows Claude Code\'s own settings the way the CLI reads them: ANTHROPIC_MODEL before a model, the main checkout for a worktree, the session\'s account', () => world(async (ctx) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-setup-')), was = process.env.CLAUDE_CONFIG_DIR, model = process.env.ANTHROPIC_MODEL, fake = ownerEnv.fake
+  const main = path.join(dir, 'app'), wt = path.join(dir, 'wt'), user = path.join(dir, 'user', 'settings.json')
+  const put = (at: string, j: unknown) => { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, typeof j === 'string' ? j : JSON.stringify(j)) }
+  process.env.CLAUDE_CONFIG_DIR = path.dirname(user); delete process.env.ANTHROPIC_MODEL; ownerEnv.fake = false
+  try {
+    fs.mkdirSync(path.join(main, '.git', 'worktrees', 'wt'), { recursive: true })
+    put(path.join(wt, '.git'), `gitdir: ${path.join(main, '.git', 'worktrees', 'wt')}\n`)
+    const at = (cwd: string, o: object = {}) => defaultModel(ctx, { cwd, ...o })
+    assert.equal(at(wt), undefined)
+    put(user, { model: 'opus' }); assert.equal(at(wt), 'opus')
+    assert.equal(at(wt, { user: false }), undefined)
+    assert.equal(at(wt, { away: true }), undefined)
+    put(path.join(main, '.claude', 'settings.json'), { model: 'haiku' }); assert.equal(at(wt), 'opus') // the main checkout's project settings are not the worktree's
+    put(path.join(wt, '.claude', 'settings.local.json'), { model: 'sonnet' }); assert.equal(at(wt), 'sonnet')
+    put(path.join(main, '.claude', 'settings.local.json'), { model: 'fable' }); assert.equal(at(wt), 'fable')
+    assert.equal(at(path.join(main, 'sub')), 'fable')
+    process.env.ANTHROPIC_MODEL = 'claude-opus-5-5'; assert.equal(at(wt), 'claude-opus-5-5')
+    writeLaunch(ctx, 'claude-code', 'default', { env: [{ key: 'ANTHROPIC_MODEL', value: 'claude-opus-4-8' }] }); assert.equal(at(wt), 'claude-opus-4-8')
+    put(user, { model: 'opus', env: { ANTHROPIC_MODEL: 'haiku' } }); assert.equal(at(wt), 'haiku')
+    fs.writeFileSync(user, '{ not json'); assert.equal(at(wt), 'claude-opus-4-8')
+    const p = createProfile(ctx, 'claude-code', 'Work') // another account has its own settings
+    put(path.join(profileDir(ctx, { id: p.id, engine: 'claude-code' }), 'settings.json'), { env: { ANTHROPIC_MODEL: 'sonnet' } })
+    assert.equal(at(wt, { profile: { id: p.id, name: 'Work' } }), 'sonnet')
+  } finally { ownerEnv.fake = fake; if (model !== undefined) process.env.ANTHROPIC_MODEL = model; else delete process.env.ANTHROPIC_MODEL; if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = was; fs.rmSync(dir, { recursive: true, force: true }) }
 }))
 
 test('a row keeps the exact model its short name stands for', () => {

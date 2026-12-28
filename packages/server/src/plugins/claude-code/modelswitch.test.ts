@@ -6,7 +6,7 @@ import { Gate, done, init, installFake, newRec, say, setup, type Step } from './
 import { mem } from './memory.js'
 import { switchModel } from './modelswitch.js'
 import { liveQuery, startSession, stop } from './runner.js'
-import { sessions, type Rec } from './store.js'
+import { config, saveConfig, sessions, type Rec } from './store.js'
 
 function t(name: string, scripts: Step[][], fn: (x: { ctx: Ctx; fakes: ReturnType<typeof installFake>['fakes']; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec }) => Promise<void>): void {
   test(name, async () => {
@@ -49,6 +49,27 @@ t('Claude: effort alone does not call setModel; a session that is not running ta
   const r = await switchModel(x.ctx, x.get(id), { model: 'claude-haiku-4-5' })
   assert.equal(r.applied, 'next-turn')
   assert.equal(x.get(id).model, 'claude-haiku-4-5')
+})
+
+t('Claude: picking Default runs the owner\'s default, not Claude Code\'s own, and leaves the session without a model of its own', [[init(), done(), { wait: new Gate().promise }], [init(), done(), { wait: new Gate().promise }]], async (x) => {
+  saveConfig(x.ctx, { ...config(x.ctx), model: 'sonnet' })
+  const id = await x.start({ model: 'haiku' })
+  await waitFor(() => x.get(id).sdkSessionId === 'sdk-1')
+  assert.deepEqual(await switchModel(x.ctx, x.get(id), { model: 'default' }), { applied: 'now', model: 'default' })
+  assert.deepEqual(x.fakes[0]!.models, ['sonnet'])
+  assert.equal(x.get(id).model, undefined)
+  x.ctx.agents.update(x.get(id).agentId, { codingModel: 'fable' }) // the Bot's before the Coding settings', as at a start
+  await switchModel(x.ctx, x.get(id), { model: 'default' })
+  assert.deepEqual(x.fakes[0]!.models, ['sonnet', 'fable'])
+  x.ctx.agents.update(x.get(id).agentId, { codingModel: '' }); saveConfig(x.ctx, { ...config(x.ctx), model: undefined })
+  await switchModel(x.ctx, x.get(id), { model: 'default' })
+  assert.deepEqual(x.fakes[0]!.models, ['sonnet', 'fable', undefined]) // nobody set one: Claude Code's own
+})
+
+t('Claude: a session saved with the word "default" starts on the owner\'s default', [[init(), done()]], async (x) => {
+  saveConfig(x.ctx, { ...config(x.ctx), model: 'sonnet' })
+  await x.start({ model: 'default' })
+  assert.equal(x.fakes[0]!.options.model, 'sonnet')
 })
 
 t('an empty request is refused', [], async (x) => {
