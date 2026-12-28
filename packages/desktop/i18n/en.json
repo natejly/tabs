@@ -1547,6 +1547,7 @@
   "Export your passwords as a CSV file from Chrome, 1Password, Bitwarden, LastPass or iCloud Keychain, then choose it here. You see the sites first and pick which to save.": "Export your passwords as a CSV file from Chrome, 1Password, Bitwarden, LastPass or iCloud Keychain, then choose it here. You see the sites first and pick which to save.",
   "Export {name}": "Export {name}",
   "External drive": "External drive",
+  "Extra Claude Code and Codex accounts are not in a backup. Sign in to them again after the switch.": "Extra Claude Code and Codex accounts are not in a backup. Sign in to them again after the switch.",
   "Extra coding models": "Extra coding models",
   "Extra deny rules": "Extra deny rules",
   "Extra folders": "Extra folders",

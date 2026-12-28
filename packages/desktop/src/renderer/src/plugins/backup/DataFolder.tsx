@@ -35,6 +35,7 @@ function points(f: DataFolderState, o: Other): string[] {
     t('Your current data is not changed or deleted. It stays in {folder}, and you can go back to it on this page.', { folder: f.root }),
     t('Phones and computers paired after that time have to be paired again. Any you removed stay removed.'),
     t('Bots and routines carry on from that time, so they may repeat something they have already done.'),
+    ...(o.used ? [] : [t('Extra Claude Code and Codex accounts are not in a backup. Sign in to them again after the switch.')]),
     o.away ? t('{folder} is on another drive. Connect it before you start Tabs, or Tabs opens your earlier data.', { folder: o.root }) : t('Tabs keeps its data in {folder} from then on, so do not move or delete it.', { folder: o.root }),
   ]
 }

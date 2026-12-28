@@ -58,7 +58,7 @@ test('after a restore the backup can be chosen; the question says what happens, 
   await expect(r).toContainText(RESTORED)
   await r.getByRole('button', { name: 'Use this backup' }).click()
   const ask = page.getByRole('dialog').filter({ hasText: 'Use the backup from' })
-  for (const line of ['Nothing changes until the Tabs server is restarted.', 'Anything newer is not in it.', `Your current data is not changed or deleted. It stays in ${HOME}`, 'have to be paired again. Any you removed stay removed.', 'may repeat something', `Tabs keeps its data in ${RESTORED}`]) await expect(ask.getByText(line)).toBeVisible()
+  for (const line of ['Nothing changes until the Tabs server is restarted.', 'Anything newer is not in it.', `Your current data is not changed or deleted. It stays in ${HOME}`, 'have to be paired again. Any you removed stay removed.', 'may repeat something', 'Extra Claude Code and Codex accounts are not in a backup. Sign in to them again after the switch.', `Tabs keeps its data in ${RESTORED}`]) await expect(ask.getByText(line)).toBeVisible()
   await page.waitForTimeout(400) // the dialog's fade
   await shot(page, info, 'question')
   await ask.getByRole('button', { name: 'Cancel' }).click()
@@ -85,6 +85,7 @@ test('on a restored backup the page names the earlier data and the way back; a d
   await expect(ask.getByText('Tabs restarts now, and work in progress stops.')).toBeVisible()
   await expect(ask.getByText('You get your data as it was when you left it. What was added since then is not in it.')).toBeVisible()
   await expect(ask.getByText(`It stays in ${RESTORED}`)).toBeVisible()
+  await expect(ask.getByText('Extra Claude Code and Codex accounts'), 'data used before has its sign-ins').toHaveCount(0)
   await expect(ask.getByRole('button', { name: 'Restart and go back' })).toBeVisible()
   await ask.getByRole('button', { name: 'Cancel' }).click()
   await far.getByRole('button', { name: 'Use this backup' }).click()

@@ -24,7 +24,8 @@ Local backups are separate: **Settings > Safety > Backups**, off by default, enc
 - If the restored folder cannot be opened, Tabs starts on the data you had, and says why on that page and in your main Bot's chat.
 - Tabs keeps its data in the restored folder from then on, so do not move or delete it. If it is on an external drive, connect the drive before you start Tabs.
 - Phones and computers paired after the backup was made have to be paired again. Ones you have removed since then stay removed. Routines carry on from that time, so one may repeat something it has already done.
-- What is not in the data folder is the same on both: your project folders, and what a Bot's Linux computer keeps outside its files folder. Start that computer again after you switch, and it has the files of the data you use now.
+- The sign-ins of extra Claude Code and Codex accounts are never in a backup. The accounts are listed after the switch, but coding sessions that use them do not work until you sign in to them again.
+- What is not in the data folder is the same on both: your project folders, and what a Bot's Linux computer keeps outside its files folder. Start that computer again after you switch, and it has the files of the data you use now. If you delete a Bot, or a coding session in a scratch folder, its computer or folder is gone from both. **Clean up unused storage** removes nothing once you have used a backup: what looks unused may belong to a Bot in the other data.
 - This works only on the computer Tabs runs on, not from a phone or a linked computer. If you set `TABS_DATA_ROOT` yourself, set it to the restored folder instead.
 
 ## Moving to a new Mac
