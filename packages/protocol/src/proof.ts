@@ -1,8 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { dataRootId } from './dataroot.js'
 import { serverAt } from './datalock.js'
+import { healthProof, readCliToken } from './serverproof.js'
 // Who answers at an address, asked before a token goes there: an address is only a hint (a number moves to another computer, a port to another program or a tunnel). Node only.
 
 const bare = (url: string): string => url.replace(/\/+$/, '')
@@ -61,11 +60,6 @@ export async function provenAddress(urls: readonly string[], token: string, now?
   return urls[0]!
 }
 
-/** The `tabs` command's token in `<dataRoot>/cli.json`, made by the server that uses that folder. */
-export function cliToken(dataRoot: string): string | undefined {
-  try { const t = (JSON.parse(readFileSync(join(dataRoot, 'cli.json'), 'utf8')) as { token?: unknown }).token; return typeof t === 'string' && t.length >= 32 ? t : undefined } catch { return undefined }
-}
-
 /** `unknown`: it names this data folder and gives no proof (a server from before the proof). `stranger`: anything else that answers, another program included. `down`: no answer. */
 export type OwnProof = 'proved' | 'stranger' | 'unknown' | 'down'
 
@@ -80,9 +74,9 @@ export async function ownServerProof(url: string, dataRoot: string, f: typeof fe
   if (r.status >= 500) return 'down' // a proxy with nothing behind it, or a server that is stopping
   const theirs = (await r.json().catch(() => null)) as { dataRootId?: unknown; proof?: unknown } | null
   if (!theirs || (theirs.dataRootId !== dataRootId(dataRoot) && theirs.dataRootId !== (serverAt(dataRoot)?.id ?? ''))) return 'stranger' // the server of this very folder may name it by another path; it wrote down how
-  const token = cliToken(dataRoot) // read after the answer: a server that just started has written it by then
+  const token = readCliToken(dataRoot) // read after the answer: a server that just started has written it by then
   if (theirs.proof === undefined) return 'unknown'
   if (!token) return 'stranger' // a server that proves itself has written cli.json into its own folder
   const u = new URL(url)
-  return sameHex(theirs.proof, createHmac('sha256', token).update(`tabs-health:${u.port || (u.protocol === 'https:' ? '443' : '80')}:${nonce}`).digest('hex')) ? 'proved' : 'stranger'
+  return sameHex(theirs.proof, healthProof(token, u.port || (u.protocol === 'https:' ? '443' : '80'), nonce)) ? 'proved' : 'stranger'
 }

@@ -12,7 +12,7 @@ import { getBackendState } from './local-settings'
 import { buildServers, sameServers, standing, startCredential, touchRemotes } from './mesh'
 import { desktopEntries, refreshHandoff, standaloneOwner, writeHandoff } from './handoff'
 import { LOCAL_URL } from './remote'
-import { ownServerToken, runningBackendId, serverUrl } from './server'
+import { localToken, runningBackendId, serverUrl } from './server'
 import { lifecycle } from './state'
 
 export function machineId(): string {
@@ -39,7 +39,7 @@ let sent: DaemonServer[] = [], told = '' // what the running daemon was last tol
 const refused = new Set<string>() // servers whose owner removed this computer there
 const minted = new Map<string, string>() // credentials by backend; a mint replaces the server's copy, so each is made once
 let saidBefore = new Set<string>(), said = new Set<string>() // this runs every 30 s: a server that stays away is logged once
-const mintDeps = (stale?: ReadonlySet<string>) => { saidBefore = said; said = new Set(); return { backends: getBackendState().backends, latest: () => getBackendState().backends, localToken: ownServerToken, machineId: machineId(), label: hostname(), fetch, cache: minted, refused, via: { id: runningBackendId(), url: serverUrl() }, ...(stale ? { stale } : {}), log: (m: string) => { said.add(m); if (!saidBefore.has(m)) console.warn('[desktop]', m) } } }
+const mintDeps = (stale?: ReadonlySet<string>) => { saidBefore = said; said = new Set(); return { backends: getBackendState().backends, latest: () => getBackendState().backends, localToken, machineId: machineId(), label: hostname(), fetch, cache: minted, refused, via: { id: runningBackendId(), url: serverUrl() }, ...(stale ? { stale } : {}), log: (m: string) => { said.add(m); if (!saidBefore.has(m)) console.warn('[desktop]', m) } } }
 
 /** The daemon serves every server in the list. Call after a server is added or removed (and with `stale` when one rejected its credential): it mints what is missing and tells the daemon, which connects or drops without a restart. */
 export async function syncDaemonServers(stale?: ReadonlySet<string>): Promise<void> {

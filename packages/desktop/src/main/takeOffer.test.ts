@@ -10,7 +10,7 @@ let removed: string[][] = [], asked = 0
 const added: { url: string; token: string }[] = [], here = (p: string) => new URL(p, import.meta.url).href
 mock.module('electron', { defaultExport: {}, namedExports: { app: { on() {} }, BrowserWindow: { getFocusedWindow: () => null }, dialog: { showMessageBox: async () => { asked++; return { response: 1 } } } } })
 mock.module(here('./daemon.ts'), { namedExports: { machineId: () => 'm1', syncDaemonServers: async () => {} } })
-mock.module(here('./server.ts'), { namedExports: { ownServerToken: async () => 'owner', serverToken: () => 'owner', serverUrl: () => 'http://localhost:1' } })
+mock.module(here('./server.ts'), { namedExports: { localToken: async () => 'owner', checkedToken: async () => 'owner', serverUrl: () => 'http://localhost:1' } })
 mock.module(here('./paths.ts'), { namedExports: { dataRoot: () => root } })
 mock.module(here('./notify.ts'), { namedExports: { nativeNote: () => ({ show() {} }) } })
 mock.module(here('./workspaceMain.ts'), { namedExports: { switchBackend() {}, removeBackendAndSwitch: async () => ({ ok: true }) } })

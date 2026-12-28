@@ -10,7 +10,7 @@ import { encodeJoin } from '@tabs/protocol/joinlink'
 import { endAccess } from './localserving'
 
 // The owner's computers pairing by themselves, end to end: a real server each, on its own port and data folder, and the app's real pairing code against them. Only Tailscale, native windows and the
-// addresses are stand-ins: every computer is 100.64.0.x:4000 to the others and localhost:4000 to itself. Needs --experimental-test-module-mocks.
+// addresses are stand-ins: every computer is 100.64.0.x:4000 to the others and 127.0.0.1:4000 to itself. Needs --experimental-test-module-mocks.
 interface Pc { id: string; /** The machine id in its data folder: a copy of that folder has the same. */ mid: string; ip: string; root: string; port: number; token: string; ctx: any; app: any; ls: any; notes: string[]; /** What each note said below its title. */ bodies: string[]; open: boolean; asks: string[]; dropAnswer?: boolean; lag?: boolean; starts: number
   /** Its answer to a question of the app; the default says yes to pairing by hand, and no to the rest. */
   answer?: (message: string) => { response: number; checkboxChecked?: boolean } | Promise<{ response: number; checkboxChecked?: boolean }>
@@ -26,7 +26,7 @@ const server = (p: string): Promise<any> => import(here(`../../../server/src/${p
 
 mock.module('electron', { defaultExport: {}, namedExports: { app: { on() {} }, BrowserWindow: { getFocusedWindow: () => null }, dialog: { showMessageBox: async (q: { message: string }) => on().answer?.(q.message) ?? { response: q.message.startsWith('Pair this computer') ? 0 : 1 } } } })
 mock.module(here('./daemon.ts'), { namedExports: { machineId: () => on().mid, syncDaemonServers: async () => {} } })
-mock.module(here('./server.ts'), { namedExports: { ownServerToken: async () => on().token, serverToken: () => on().token, serverUrl: () => 'http://localhost:4000' } })
+mock.module(here('./server.ts'), { namedExports: { localToken: async () => on().token, checkedToken: async () => on().token, serverUrl: () => 'http://127.0.0.1:4000' } })
 mock.module(here('./paths.ts'), { namedExports: { dataRoot: () => on().root, dataFile: (n: string) => join(on().root, n) } })
 mock.module(here('./notify.ts'), { namedExports: { nativeNote: (n: { title: string; body: string }) => ({ show() { on().notes.push(n.title); on().bodies.push(n.body) } }) } })
 mock.module(here('./workspaceMain.ts'), { namedExports: { switchBackend() {}, removeBackendAndSwitch: async (id: string, last: () => Promise<unknown>) => { const ok = on().ls.removeBackend(id); await last(); return { ok } } } })
@@ -36,7 +36,7 @@ mock.module(here('./tailscale.ts'), { namedExports: { ...realTailscale, computer
 
 const wire = globalThis.fetch
 mock.method(globalThis, 'fetch', async (input: string, init: RequestInit = {}) => {
-  const from = on(), u = new URL(input), own = u.hostname === 'localhost', to = own ? from : net.find((p) => p.ip === u.hostname)
+  const from = on(), u = new URL(input), own = u.hostname === '127.0.0.1' || u.hostname === 'localhost', to = own ? from : net.find((p) => p.ip === u.hostname)
   if (to?.fake && u.pathname === '/pair/vouch') return Response.json({ machineId: to.fake })
   if (own && from.stuck && init.method === 'DELETE') throw new TypeError('fetch failed')
   if (own && from.deaf && String(init.body).includes('"seen"')) throw new TypeError('fetch failed')
@@ -78,7 +78,7 @@ const devices = (pc: Pc): { id: string; revokedAt?: number; grant?: string }[] =
 /** Which computer the server at `b` takes this sign-in for. */
 const works = (pc: Pc, b: Backend) => me.run(pc, async () => ((await (await fetch(`${b.url}/api/devices/me`, { headers: { authorization: `Bearer ${b.token}` } })).json()) as { deviceId?: string }).deviceId)
 const post = (from: Pc, to: Pc, body: object) => me.run(from, () => fetch(`http://${to.ip}:4000/pair/tailnet`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label: 'x', platform: 'linux', machineId: from.mid, ...body }) }))
-const code = async (pc: Pc) => ((await (await me.run(pc, () => fetch('http://localhost:4000/api/devices/pair/start', { method: 'POST', headers: { authorization: `Bearer ${pc.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ url: `http://${pc.ip}:4000`, grant: 'owner' }) }))).json()) as { code: string }).code
+const code = async (pc: Pc) => ((await (await me.run(pc, () => fetch('http://127.0.0.1:4000/api/devices/pair/start', { method: 'POST', headers: { authorization: `Bearer ${pc.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ url: `http://${pc.ip}:4000`, grant: 'owner' }) }))).json()) as { code: string }).code
 const live = (pc: Pc) => devices(pc).filter((d) => !d.revokedAt).map((d) => d.id)
 const remove = (pc: Pc, end = false) => me.run(pc, () => pc.app.removeServer(list(pc)[0]!.id, end))
 /** The owner presses Pair on `a` (with a code made on `b`), and says yes to what the app on `b` then asks. */

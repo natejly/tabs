@@ -4,7 +4,7 @@ import type { Backend, JoinResult, PairBack, PairBackOffer, PairGrant, TailnetCo
 import { machineId, syncDaemonServers } from './daemon'
 import { addBackend, addRemovedComputer, getBackendState, getRemovedComputers, keepOutLists, renameBackend, setBackendMachine, setBackendRoutes } from './local-settings'
 import { mintJoinBundle, parseJoin, phoneThatPaired, type PhoneWatch } from './join'
-import { ownServerToken, serverToken, serverUrl } from './server'
+import { checkedToken, localToken, serverUrl } from './server'
 import { dropDeadJoin, heldPairing, joinedInTerminal, reusablePairing } from './handoff'
 import { dataRoot } from './paths'
 import { AutoPair, type Answer, type At } from './autopair'
@@ -34,7 +34,7 @@ export async function confirmServerSwitch(url: string): Promise<boolean> {
 async function taken(url: string, said?: string): Promise<string> {
   const ips = Object.values(networkInterfaces()).flatMap((l) => l ?? []).map((a) => a.address)
   const { serveUrl } = await tailscale.status().catch(() => ({ serveUrl: undefined }))
-  const mine = isOwnAddress(url, { localUrl: LOCAL_URL, ips, ...(serveUrl ? { serveUrl } : {}) }) && (await ownServerToken().then(() => true, () => false)) // a tunnel can hold the port
+  const mine = isOwnAddress(url, { localUrl: LOCAL_URL, ips, ...(serveUrl ? { serveUrl } : {}) }) && (await localToken().then(() => true, () => false)) // a tunnel can hold the port
   return alreadyPaired(said, mine)
 }
 
@@ -137,7 +137,7 @@ async function nameOf(url: string, token: string): Promise<string> {
 }
 
 /** This computer's own server, whichever one is active. */
-export const serving: ServingDeps = { localUrl: LOCAL_URL, localToken: ownServerToken, fetch, tailscaleIp: tailscale.tailscaleIp, reachable: (ip) => tailscale.reachable(ip, new URL(LOCAL_URL).port || String(process.env.PORT ?? 4000)) }
+export const serving: ServingDeps = { localUrl: LOCAL_URL, localToken, fetch, tailscaleIp: tailscale.tailscaleIp, reachable: (ip) => tailscale.reachable(ip, new URL(LOCAL_URL).port || String(process.env.PORT ?? 4000)) }
 
 /** "Pair both ways" pressed on a paired computer: it hands over full control of this one's server, so main asks. (Pairing by code asked already, and calls letItUseThis itself.) */
 export async function askPairBack(backendId: string): Promise<PairBack | 'cancelled'> {
@@ -309,7 +309,7 @@ async function offerSwitch(name: string, backendId: string): Promise<void> {
 
 /** "Add a phone" QR content: a code for every node this computer can reach. Tokens stay here. */
 const watch: PhoneWatch = { servers: new Map(), told: null }
-export const mintJoin = (first = false) => { if (first) { watch.servers = new Map(); watch.told = null } return mintJoinBundle({ watch, backends: getBackendState().backends, localUrl: LOCAL_URL, localToken: ownServerToken, fetch, serveUrl: async () => { const s = await tailscale.status(); return s.funnel ? undefined : s.serveUrl } }) }
+export const mintJoin = (first = false) => { if (first) { watch.servers = new Map(); watch.told = null } return mintJoinBundle({ watch, backends: getBackendState().backends, localUrl: LOCAL_URL, localToken, fetch, serveUrl: async () => { const s = await tailscale.status(); return s.funnel ? undefined : s.serveUrl } }) }
 export const phonePaired = () => phoneThatPaired(watch, fetch)
 
 /** What a server in a join link may do here before the question: run commands (`yes`), the same because it was joined with `tabs-daemon join` (`terminal`: the box cannot change that), or nothing. */
@@ -385,5 +385,5 @@ export async function askPairRequest(raw: unknown): Promise<void> {
   const opts = { type: 'warning' as const, ...t, buttons: ['Approve', 'Deny'], defaultId: 1, cancelId: 1 }
   const win = BrowserWindow.getFocusedWindow()
   const yes = (await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))).response === 0
-  try { await fetch(`${serverUrl()}/api/devices/pair/requests/${r.requestId}`, { method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' }, body: JSON.stringify({ approve: yes }), signal: AbortSignal.timeout(10_000) }) } catch { /* expired or the server went away: the code was never usable */ }
+  try { await fetch(`${serverUrl()}/api/devices/pair/requests/${r.requestId}`, { method: 'POST', headers: { authorization: `Bearer ${await checkedToken()}`, 'content-type': 'application/json' }, body: JSON.stringify({ approve: yes }), signal: AbortSignal.timeout(10_000) }) } catch { /* expired or the server went away: the code was never usable */ }
 }

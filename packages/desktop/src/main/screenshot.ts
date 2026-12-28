@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dataFile } from './paths'
+import { LOCAL_URL } from './remote'
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import { THEMES } from '@tabs/protocol'
@@ -699,7 +700,7 @@ async function filesStep(wc: BrowserWindow['webContents'], dir: string, setTheme
     console.log(file)
   }
   const token = (JSON.parse(readFileSync(dataFile('server.json'), 'utf8')) as { token: string }).token
-  const base = process.env.TABS_SCREENSHOT_SERVER ?? `http://localhost:${process.env.PORT ?? 4000}`
+  const base = process.env.TABS_SCREENSHOT_SERVER ?? LOCAL_URL
   const call = async (method: string, path: string, body?: unknown) => (await fetch(base + path, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })).json() as Promise<any>
   const agents = (await call('GET', '/api/agents')) as Array<{ id: string; kind: string; isMain?: boolean }>
   const bot = (agents.find((a) => a.isMain) ?? agents.find((a) => a.kind === 'bot'))!

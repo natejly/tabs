@@ -17,9 +17,9 @@ import { askPairBack, autoPairNow, canUseThis, joinNodes, mintJoin, nearby, pair
 import { enableServing, endAccess, localComputers, mintComputerCode, servingStatus, setAutoPair } from './localserving'
 import * as tailscale from './tailscale'
 import { refreshDeviceToken } from './authRefresh'
-import { adoptRemoteToken, homeAnswers, ownServerToken, remoteServer, runningBackendId, serverToken, serverUrl, workspace } from './server'
+import { adoptRemoteToken, checkedToken, homeAnswers, localAnswerer, readLocalToken, remoteServer, runningBackendId, serverUrl, windowToken, workspace } from './server'
 import { toViews, cleanRoutes } from './backends'
-import { checkAddresses, deviceProof, diagnose, raceRoutes, verifyDevice } from './connection'
+import { checkAddresses, defaultProbe, deviceProof, diagnose, raceRoutes, verifyDevice, type Probe } from './connection'
 import { LOCAL_URL } from './remote'
 import { relaunchInto, retryHomeNow, switchBackend, tryHomeAgain } from './workspaceMain'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
@@ -118,7 +118,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     const target = serverUrl() // read now: the run may go local while this waits
     if (remoteServer()) await Promise.race([ready, new Promise<void>((_, rej) => setTimeout(() => rej(new Error(`Can't reach ${target} — retrying…`)), 3000))])
     else await ready
-    return { url: serverUrl(), token: serverToken(), workspace: workspace() }
+    return { url: serverUrl(), token: windowToken(), workspace: workspace() }
   })
   handle('desktop:tryHome', () => tryHomeAgain())
   handle('desktop:retryHomeNow', () => retryHomeNow())
@@ -155,7 +155,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
       set: async (k) => writeFileAtomic(keyFile(), await sealer.seal(k)),
     },
     post: async (path, body) => {
-      const r = await fetch(`${serverUrl()}${path}`, { method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) })
+      const r = await fetch(`${serverUrl()}${path}`, { method: 'POST', headers: { authorization: `Bearer ${await checkedToken()}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) })
       return { ok: r.ok, status: r.status, json: await r.json().catch(() => null) }
     },
   })
@@ -199,8 +199,11 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (!b) throw new Error('Unknown server')
     const local = b.kind === 'local'
     const url = local ? LOCAL_URL : b.url
-    const token = local ? await ownServerToken().catch(() => '') : b.token // the report then says the sign-in was rejected there
+    const token = local ? readLocalToken() : b.token
+    // Another program may have this computer's port: that is not the server, and it gets no token.
+    const probe: Probe = async (u, o) => { const who = local ? await localAnswerer() : 'ours'; return who === 'ours' ? defaultProbe(u, o) : { ok: false, reason: who === 'nobody' ? 'refused' : 'other', rttMs: 0 } }
     return diagnose({ name: b.name, url, token }, {
+      probe,
       tailscale: tailscale.status,
       devices: async (u, t) => { const r = await fetch(`${u}/api/devices`, { headers: { authorization: `Bearer ${t}` }, signal: AbortSignal.timeout(4000) }); return r.ok ? { list: (await r.json()) as { kind?: string; online?: boolean }[] } : { status: r.status } },
     })
@@ -290,7 +293,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
       return r.canceled ? undefined : r.filePath
     },
     write: async (file, data) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, data) },
-    fetch: async (file, from) => { await fetchToFile(file, serverUrl(), serverToken(), from) },
+    fetch: async (file, from) => { await fetchToFile(file, serverUrl(), checkedToken(), from) },
     exists: existsSync,
     reveal: (file) => shell.showItemInFolder(file),
     scratchDir: () => path.join(app.getPath('userData'), 'Delivered'),

@@ -17,7 +17,7 @@ mock.module('electron', { defaultExport: { app, powerMonitor }, namedExports: { 
 const here = (p: string) => new URL(p, import.meta.url).href
 mock.module(here('./paths.ts'), { namedExports: { dataFile: (f: string) => join(root, f), dataRoot: () => root, logsDir: () => root, launchSpec: () => { throw new Error('not packaged') }, forkPackaged: () => Object.assign(new EventEmitter(), { pid: 1, kill() {}, postMessage: (m: never) => posted.push(m) }) } })
 mock.module(here('./local-settings.ts'), { namedExports: { getBackendState: () => ({ activeId: 'local', backends: list }) } })
-mock.module(here('./server.ts'), { namedExports: { ownServerToken: async () => 'owner', runningBackendId: () => 'local', serverUrl: () => 'http://localhost:1' } })
+mock.module(here('./server.ts'), { namedExports: { localToken: async () => 'owner', runningBackendId: () => 'local', serverUrl: () => 'http://localhost:1' } })
 mock.method(globalThis, 'fetch', async (url: string) => { if (!url.startsWith('http://localhost:1/')) throw new TypeError('fetch failed'); return Response.json({ credential: 'own' }) })
 
 test('removing a server that is off, or saying no to it, reaches the running daemon at once: a session of it may still run here', async () => {

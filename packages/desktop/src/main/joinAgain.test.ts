@@ -14,7 +14,7 @@ type Question = { checkboxChecked?: boolean; checkboxLabel?: string; detail: str
 let list: Backend[] = [], asked: Question[] = [], box: (q: Question) => boolean = (q) => !!q.checkboxChecked
 mock.module('electron', { defaultExport: {}, namedExports: { app: { on() {} }, BrowserWindow: { getFocusedWindow: () => null }, dialog: { showMessageBox: async (q: Question) => { if (!q.checkboxLabel) return { response: 1 }; asked.push(q); return { response: 0, checkboxChecked: box(q) } } } } })
 mock.module(here('./daemon.ts'), { namedExports: { machineId: () => 'm1', syncDaemonServers: async () => {} } })
-mock.module(here('./server.ts'), { namedExports: { ownServerToken: async () => 'owner', serverToken: () => 'owner', serverUrl: () => 'http://localhost:1' } })
+mock.module(here('./server.ts'), { namedExports: { localToken: async () => 'owner', checkedToken: async () => 'owner', serverUrl: () => 'http://localhost:1' } })
 mock.module(here('./paths.ts'), { namedExports: { dataRoot: () => root } })
 mock.module(here('./notify.ts'), { namedExports: { nativeNote: () => ({ show() {} }) } })
 mock.module(here('./workspaceMain.ts'), { namedExports: { switchBackend() {}, removeBackendAndSwitch: async () => ({ ok: true }) } })
