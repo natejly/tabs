@@ -5,7 +5,7 @@ import type { Ctx } from '../../ctx.js'
 import { kvSet } from '../../db.js'
 import { ProviderError } from '../../providers/wire.js'
 import { text, toolUse, waitFor } from '../../testutil.js'
-import { STEP_CUT } from '../../transcript.js'
+import { PARTIAL_FAILED, STEP_CUT } from '../../transcript.js'
 import { act, POLICY, tick } from './engine.js'
 import failures from './index.js'
 import { cardId, issues, turnId } from './store.js'
@@ -185,6 +185,77 @@ for (const [seen, words] of [['', AGAIN], ['Looking at the', CHECK]] as const) t
 for (const seen of ['', 'Looking at the']) t(`the same${seen ? ', part way' : ''}, and the Bot answers what they sent: the card is done`, async (x) => {
   await cutAgain(x, seen, [text('Booked, a window seat.')])
   assert.deepEqual([get(x)!.status, openCards(x)], ['resolved', []])
+})
+
+type Step = Block[] | { drops: string; /** A tool call had begun, so the loop does not go on after the drop. */ tool?: true }
+/** What the model does call by call: an answer, or a connection that drops after some words. The last one repeats when it is a drop. */
+function script(x: X, steps: Step[]): void {
+  x.st.fail = undefined
+  const left = [...steps]
+  x.claude.stream = async (req, h) => {
+    const s = left.length > 1 ? left.shift()! : left[0]!
+    if (Array.isArray(s)) { x.claude.calls.push(req); const one = flaky(); one.st.script = [s]; return one.claude.stream(req, h) }
+    x.claude.calls.push(req)
+    if (s.drops) { h.start('text'); h.delta('text', s.drops) }
+    if (s.tool) h.tool?.('count_it')
+    throw overloaded()
+  }
+}
+const TOOL = (): Block[] => [toolUse('w1', 'count_it', {})]
+const BOOKED = 'Booked: seat 4A. I will save that to my notes.'
+/** Try again, or Tabs' own retry, up to the end of that run and one pass. */
+async function rerun(x: X, by: 'the owner' | 'Tabs'): Promise<void> {
+  const n = x.claude.calls.length
+  if (by === 'Tabs') await retryNow(x)
+  else await act(x.ctx, get(x)!.id, 'retry')
+  await waitFor(() => x.claude.calls.length > n)
+  await idle(x.ctx, x.main)
+  await tick(x.ctx, x.clock.t)
+}
+
+for (const by of ['the owner', 'Tabs'] as const) t(`${by} runs the failed message again, the connection drops after the first words and going on brings nothing: half a sentence is no answer, so the card stays`, async (x) => {
+  on(x, by === 'Tabs')
+  await failTurn(x, overloaded())
+  await tick(x.ctx, x.clock.t)
+  script(x, [{ drops: 'Looking at the' }, []])
+  await rerun(x, by)
+  assert.ok(JSON.stringify(x.ctx.msgs.load(x.sid)).includes(PARTIAL_FAILED))
+  assert.deepEqual([get(x)!.status, openCards(x), x.pushes.length], ['open', [cardId(get(x)!.id)], 1])
+  assert.match(summaryOn(x, get(x)!.id), CHECK)
+})
+
+t('the same, and the Bot finishes the sentence: the card is done', async (x) => {
+  await failTurn(x, overloaded())
+  await tick(x.ctx, x.clock.t)
+  script(x, [{ drops: 'Looking at the' }, [text(' seats: 4A is booked.')]])
+  await rerun(x, 'the owner')
+  assert.deepEqual([get(x)!.status, openCards(x)], ['resolved', []])
+})
+
+// Work done in a turn that then failed counts too: the owner would otherwise be told to ask for it again.
+t('the first turn ran a tool and wrote words before the connection dropped: the first card and its push say to check first', async (x) => {
+  script(x, [TOOL(), { drops: BOOKED, tool: true }])
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm1', text: 'book the flight' })
+  await waitFor(() => !!get(x))
+  await idle(x.ctx, x.main)
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual([get(x)!.failures, failedButtons(x).includes('retry'), x.pushes.length], [1, false, 1])
+  assert.match(summaryOn(x, get(x)!.id), CHECK)
+  assert.match(x.pushes[0]!.message, CHECK)
+})
+
+for (const by of ['the owner', 'Tabs'] as const) t(`${by} runs it again, a tool runs and the next model call fails: after a silent background turn the card says to check first`, async (x) => {
+  on(x, by === 'Tabs')
+  await failTurn(x, overloaded())
+  await tick(x.ctx, x.clock.t)
+  script(x, [[text(BOOKED), ...TOOL()], { drops: '' }])
+  await rerun(x, by)
+  assert.equal(get(x)!.failures, 2)
+  script(x, [[text('NO_REPLY')]])
+  await background(x, 'they react to a message')
+  await tick(x.ctx, x.clock.t)
+  assert.deepEqual([get(x)!.status, openCards(x), failedButtons(x)], ['open', [cardId(get(x)!.id)], ['snooze', 'snooze-day', 'dismiss']])
+  assert.match(summaryOn(x, get(x)!.id), CHECK)
 })
 
 t('the Bot had already gone on to something else when the second turn failed: Tabs\' own retry leaves the card to the owner, who is told to look at the reply first', async (x) => {

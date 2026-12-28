@@ -6,7 +6,7 @@ import { wakeFailed, wakeLimitedUntil, wakeRuns } from '../../errors.js'
 import { clean } from '../../inbox.js'
 import { log } from '../../log.js'
 import { redactSecrets } from '../../redact.js'
-import { EMPTY_REPLY, STEP_CUT } from '../../transcript.js'
+import { EMPTY_REPLY, PARTIAL_FAILED, STEP_CUT } from '../../transcript.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { clear as clearPush, push } from '../notify/push.js'
 import { diagnoseTask, diagnosisOf, type Diagnosis } from './classify.js'
@@ -253,10 +253,12 @@ export function settledBy(ctx: Ctx, asked: NonNullable<Issue['asked']>, id?: str
 const blocks = (m: Msg) => (Array.isArray(m.content) ? m.content : [{ type: 'text' as const, text: m.content }])
 /** It calls a tool. */
 const calls = (m: Msg): boolean => blocks(m).some((b) => b.type === 'tool_use')
-/** The Bot's message that ends a turn: not a step that calls a tool, nor one the owner's Send now cut (the turn went on with what they sent). */
-const isReply = (m: Msg): boolean => m.role === 'assistant' && !calls(m) && !blocks(m).some((b) => b.type === 'text' && b.text === STEP_CUT)
+/** The loop's own note that a message stops part way: the owner's Send now cut it, or the connection dropped. */
+const isCut = (text: string): boolean => text === STEP_CUT || text === PARTIAL_FAILED
+/** The Bot's message that ends a turn: not a step that calls a tool, nor one that was cut (the turn went on after it). */
+const isReply = (m: Msg): boolean => m.role === 'assistant' && !calls(m) && !blocks(m).some((b) => b.type === 'text' && isCut(b.text))
 /** The text blocks with something in them that the Bot wrote, not the loop. None: the model came back with nothing, which is not the same as a NO_REPLY it wrote on purpose. */
-const words = (m: Msg): string[] => blocks(m).flatMap((b) => (b.type === 'text' && b.text.trim() && b.text.trim() !== EMPTY_REPLY && b.text !== STEP_CUT ? [b.text] : []))
+const words = (m: Msg): string[] => blocks(m).flatMap((b) => (b.type === 'text' && b.text.trim() && b.text.trim() !== EMPTY_REPLY && !isCut(b.text) ? [b.text] : []))
 /** Words for the owner, not just NO_REPLY. */
 const says = (m: Msg): boolean => words(m).some((w) => !!stripNoReply(w).trim())
 /** The turn ended on a question card, which is the reply: the loop takes silence after it as right too (`ToolDef.awaitsOwner`). */
@@ -275,8 +277,13 @@ const speaks = (ctx: Ctx, msgs: Msg[], at: number): boolean => says(msgs[at]!) |
 const isParallel = (m?: Msg): boolean => !!m && m.role === 'user' && blocks(m).some((b) => b.type === 'text' && b.text.startsWith('<parallel>'))
 /** Where the chat's own replies are in its history, from `from` on. */
 const replies = (msgs: Msg[], from: number): number[] => msgs.flatMap((m, k) => (k >= from && isReply(m) && !isParallel(msgs[k - 1]) ? [k] : []))
-/** Since the owner's message failed the Bot wrote something in the chat or ran a tool, in any step. It had that message in front of it, so it may have dealt with it even when the turn then ended without a reply. */
-const actedSince = (i: Issue, msgs: Msg[]): boolean => i.asked?.at !== undefined && msgs.some((m, k) => k >= i.asked!.at! && m.role === 'assistant' && !isParallel(msgs[k - 1]) && (calls(m) || says(m)))
+/** Since the owner's message came the Bot wrote something in the chat or ran a tool, in any step, also in a turn that then failed. It had that message in front of it, so it may have dealt with it even when no turn ended with a reply. */
+function actedSince(i: Issue, msgs: Msg[]): boolean {
+  if (i.asked?.at === undefined) return false
+  const own = i.asked.messageId ? msgs.findIndex((m) => startId(m) === i.asked!.messageId) : -1
+  const from = own < 0 ? i.asked.at : own // no row of its own, such as words typed into a running turn: from the failure on
+  return msgs.some((m, k) => k >= from && m.role === 'assistant' && !isParallel(msgs[k - 1]) && (calls(m) || says(m)))
+}
 /** The id of the message a turn started with. What comes in during a turn (tool results, the loop's own nudge, words typed into it) has none. */
 const startId = (m: Msg): string | undefined => blocks(m).map((b) => (b.type === 'text' ? /^<msg id="([^"]+)"\/>$/.exec(b.text)?.[1] : undefined)).find(Boolean)
 /** Where the reply is of the turn that goes on at `from`; none when it was cut off. After an empty reply the loop asks once more, so that one is looked past, and so is one that was cut. */

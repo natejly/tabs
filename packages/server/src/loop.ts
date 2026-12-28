@@ -24,7 +24,7 @@ import { scrubByPlugins } from './plugins/scrubhooks.js'
 import { unattendedAgent } from './providers/background.js'
 import { providerOf, warmable } from './providers/models.js'
 import { capsOf } from './providers/caps.js'
-import { afterFresh, EMPTY_REPLY, pruneImages, STEP_CUT, stubImages, stubSuperseded } from './transcript.js'
+import { afterFresh, EMPTY_REPLY, PARTIAL_FAILED, pruneImages, STEP_CUT, stubImages, stubSuperseded } from './transcript.js'
 import { forgetCleared, guardContext, isContextOverflow, trimOldTurns } from './contextguard.js'
 import { contextWindow } from './context.js'
 import { buildSnapshot, buildSystem, taintFromResult, type Snapshot } from './snapshot.js'
@@ -206,7 +206,6 @@ const CUTOFF_TOOL = 'Not run: this call was cut off at the output length limit, 
 const INTERRUPTED_RAN = 'Interrupted: the owner stopped this turn while the call was running. It may have partially run; check the current state before retrying.'
 const INTERRUPTED_NOT_RUN = 'Not run: the owner interrupted this turn before the call started.'
 const PARTIAL_INTERRUPTED = '[The owner interrupted this reply here; they saw the text above.]'
-const PARTIAL_FAILED = '[This reply was cut off here by a model connection error; the owner saw the text above.]'
 
 type TurnEndReason = 'text' | 'round_limit' | 'loop_detected' | 'denials_stop' | 'max_tokens' | 'refusal' | 'aborted' | 'ends_turn' | 'error'
 /** What converse() leaves behind for runConversation: the turn, and how the run ended (traced once). */
