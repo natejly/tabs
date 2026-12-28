@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, Menu, nativeImage, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { t } from '../shared/i18n'
 import { searchUrl, setSearchTemplate } from '../shared/webUrl'
-import { serverToken, serverUrl } from './server'
+import { checkedToken, serverUrl } from './server'
 import { fetchMedia, isFetchableMedia } from './mediaFetch'
 import { appTextItems, transformText, devKeyAction, fileNameOf, highlightUrl, isPrintKey, mailOf, safeDecode, webMenuItems, type MenuItem, type WebDev } from './webMenuLogic'
 import { hostOf, tabOf } from './popups'
@@ -14,7 +14,7 @@ import { getProfiles, profileKnown, profileOfSession } from './webProfiles'
 /** The engine the Open box uses (Settings, Browser); Google when the server cannot be asked. */
 const engine = async (): Promise<string | undefined> => {
   try {
-    const s = (await (await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${serverToken()}` }, signal: AbortSignal.timeout(3000) })).json()) as { searchEngine?: string; searchTemplate?: string }
+    const s = (await (await fetch(`${serverUrl()}/api/settings`, { headers: { authorization: `Bearer ${await checkedToken()}` }, signal: AbortSignal.timeout(3000) })).json()) as { searchEngine?: string; searchTemplate?: string }
     setSearchTemplate(s.searchTemplate)
     return s.searchEngine
   } catch { return undefined }

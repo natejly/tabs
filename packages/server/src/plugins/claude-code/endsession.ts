@@ -1,6 +1,7 @@
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { ownerStop, stoppedByOwner } from './botwake.js'
+import { noteStop } from './continue.js'
 import { setNotice } from './notice.js'
 import { forgetPeerList, peerById, relayJson } from './peers.js'
 import { liveRec, sealingRec, stop } from './runner.js'
@@ -26,7 +27,10 @@ export async function endSession(ctx: Ctx, id: string, who: EndBy): Promise<{ wa
   const s = liveRec(ctx, id) ?? sessions(ctx).get(id) // the live one first, as `stop` picks: the late idle of a finished turn can overwrite the stored copy of a session a message has woken since
   if (!s) throw new HttpError(404, 'No such session')
   const was = wasOf(ctx, s)
-  if (was === 'ended' && s.state !== 'queued') return { was }
+  if (was === 'ended' && s.state !== 'queued') {
+    if (who.by === 'owner') noteStop(ctx, id)
+    return { was }
+  }
   await stop(ctx, id, who.by === 'owner')
   const now = sessions(ctx).get(id) ?? s
   if (who.by === 'owner') stoppedByOwner(ctx, id) // the host Bot reports it; its helpers stop with it

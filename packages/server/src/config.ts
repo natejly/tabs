@@ -15,8 +15,8 @@ export interface Config {
   /** Most desktops (running boxes) at once; unset means sized from the machine's memory. */
   maxBoxes?: number
 
-  // For a server that runs with nobody at the computer. All off unless set. Nothing obeys `exec`, `tls`, `tailnetIface` and `standby` yet: what each does is added separately.
-  /** TABS_EXEC=strict: no command that a Bot, a repository or a plugin chose runs without a sandbox. */
+  // For a server that runs with nobody at the computer. All off unless set. Nothing obeys `tls`, `tailnetIface` and `standby` yet: what each does is added separately.
+  /** TABS_EXEC=strict: no command that a Bot, a repository or a plugin chose runs without a sandbox. Obeyed so far by pairing only: a program on this computer can be paired as a `runner` and nothing else (plugins/devices). */
   exec?: 'strict'
   /** TABS_REQUIRE_DATA=1: a data folder without a server.db stops the start, instead of getting a new, empty one. */
   requireData?: boolean
