@@ -138,7 +138,7 @@ const STEPS = [
     [/^routine_restore$/, 'Restoring a routine', 'Restored a routine'],
     [/^routine_/, 'Setting up a routine', 'Set up a routine'],
     [/^reply_to$/, 'Replying to a message', 'Replied to a message'],
-    [/^react$/, 'Reacting to a message', 'Reacted to a message'],
+    [/^react$/, 'Considering a reaction', 'Considered a reaction'], // true either way: the Bot may find that words are owed instead
     [/^request_handoff$/, 'Asking you to take over', 'Asked you to take over'],
     [/^(log_capability_gap|improvement_ideas)$/, 'Noting an improvement idea', 'Noted an improvement idea'],
     [/^schedule_reminder$/, 'Setting a reminder', 'Set a reminder'],

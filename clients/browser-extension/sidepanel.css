@@ -226,6 +226,8 @@ footer{flex:none;display:flex;gap:8px;padding:6px 12px calc(6px + env(safe-area-
 .send:disabled{filter:grayscale(.5)}
 .stop{background:var(--surface);color:var(--bad);border:1.5px solid var(--bad)}
 .stop svg rect{fill:currentColor;stroke:none}
+.reactions{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.reactions span{padding:0 8px;border:1px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);font-size:13px;line-height:20px}
 .att-chips{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 .att-chip{display:flex;align-items:center;gap:8px;min-width:0;padding:4px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-size:12px;line-height:16px;text-decoration:none}
 .att-thumb{flex:none;width:28px;height:36px;object-fit:cover;border-radius:4px}

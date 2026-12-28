@@ -78,7 +78,7 @@ const BOOT_CALLS = 5 // model calls one boot may spend across all Bots
 const RUNNING_MS = 10 * 60_000 // a turn with no finished reply this young may still be running
 const mark = (agentId: string) => `memcap:${agentId}`
 
-interface Turn { id: string; seq: number; at: number; session: string; owner: string; reply: string; clean: boolean; running: boolean }
+interface Turn { id: string; seq: number; at: number; session: string; owner: string; reply: string; clean: boolean; running: boolean; /** The Bot answered it with a reaction, which is a whole reply too. */ reacted: boolean }
 
 /**
  * Owner turns after `after` (a seq), oldest first, rebuilt from stored entries. Taint is recovered from what the loop persists:
@@ -93,7 +93,7 @@ function turnsAfter(ctx: Ctx, agentId: string, after: number): Turn[] {
     if (b.kind === 'notice' && b.fresh) { for (const t of out) if (t.session === e.sessionId) t.clean = false; continue } // Start fresh clears the chat latch, so turns above the divider can no longer prove they were clean
     if (b.kind === 'user_message') {
       if (b.steering) continue
-      const t: Turn = { id: e.entryId, seq: e.seq, at: e.createdAt, session: e.sessionId, owner: b.text.trim(), reply: '', running: false, clean: b.initiator === 'user' && !b.from && !e.authorAgentId && !JSON.parse(kvGet(ctx.db, `chattaint:${e.sessionId}`) || '[]').length }
+      const t: Turn = { id: e.entryId, seq: e.seq, at: e.createdAt, session: e.sessionId, owner: b.text.trim(), reply: '', running: false, reacted: !!b.reactions?.some((r) => r.by === 'bot'), clean: b.initiator === 'user' && !b.from && !e.authorAgentId && !JSON.parse(kvGet(ctx.db, `chattaint:${e.sessionId}`) || '[]').length }
       open.set(e.sessionId, t)
       if (e.createdAt >= cut) out.push(t)
       else out.push({ ...t, owner: '' }) // too old: skipped, but the mark still moves past it
@@ -173,9 +173,9 @@ export function capturePending(ctx: Ctx, agent: Agent, o: { live?: { messageId?:
       if (o.aborted?.()) break
       const live = o.live && (o.live.messageId ? t.id === o.live.messageId : t === turns.at(-1)) ? o.live : undefined
       const reply = t.reply || live?.reply || ''
-      if (!live && (t.running || !reply) && Date.now() - t.at < RUNNING_MS) break // maybe still running: look again at its own turn end
+      if (!live && (t.running || !(reply || t.reacted)) && Date.now() - t.at < RUNNING_MS) break // maybe still running: look again at its own turn end
       const clean = (live ? live.clean : t.clean) && !readsOnly(ctx, agent.id) // its reply, not only the owner's words, is what the facts are read from
-      if (clean && t.owner && reply && worthExtracting(t.owner)) {
+      if (clean && t.owner && (reply || t.reacted) && worthExtracting(t.owner)) {
         if (calls.left <= 0) { log.info('plugin', `[plugin memory] capture for ${agent.id}: call budget spent, rest waits`); break }
         calls.left--
         try { n += await extract(ctx, agent, t.owner, reply) } catch (e) {

@@ -367,6 +367,26 @@ test('9. tool continuation keeps one process even when earlier result content wa
   } finally { r.cleanup() }
 })
 
+test('9. a turn that ended without words on purpose does not restart the process for the next message', async () => {
+  const react = { blocks: [U('r1', 'react', { emoji: '👍' })] }
+  for (const silent of [T('NO_REPLY'), T('No_reply.'), T('👍'), T('👍 NO_REPLY'), { blocks: [] }]) {
+    const script = [[T('The plan is X.')], [react, silent], [T('Next is Y.')]]
+    const r = loopRig({ turns: script }, {})
+    const ask = async (t: string) => { await r.ask(t); await r.ctx.loop.idle(r.main.id) }
+    const texts = () => r.ctx.tx.page(r.main.id).flatMap((e) => (e.body.kind === 'assistant_text' ? [e.body.text] : []))
+    try {
+      await ask('what is the plan?')
+      await ask('thanks')
+      assert.deepEqual(texts(), ['The plan is X.'])
+      const chats = () => r.of('start').filter((e) => e.argv.includes('--input-format')).length // not the one-shot helpers
+      const before = chats()
+      await ask('and now?')
+      assert.deepEqual([texts().at(-1), chats()], ['Next is Y.', before], JSON.stringify(silent))
+      assert.doesNotMatch(JSON.stringify(r.of('stdin').at(-1)!.content), /"text":"<prior_conversation>[\s\S]*and now\?/)
+    } finally { r.cleanup() }
+  }
+})
+
 // 10 -----------------------------------------------------------------------------------------------------------------------------
 
 test('10. every source runs on the plan; a disabled backend is refused with no spawn', async () => {

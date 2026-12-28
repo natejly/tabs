@@ -10,6 +10,9 @@ type Body<K extends EntryBody['kind']> = Extract<EntryBody, { kind: K }>
 export type UserEntry = Entry & { body: Body<'user_message'> }
 const isOwner = (e: Entry): e is UserEntry => e.body.kind === 'user_message' && e.body.initiator === 'user'
 
+/** The Bot's reaction to this message, which is a whole reply when no words came. */
+const reactionTo = (e: UserEntry): string => (e.body.reactions ?? []).flatMap((r) => (r.by === 'bot' ? [r.emoji] : [])).join(' ')
+
 export interface Turn { user: UserEntry; entries: Entry[]; /** The whole chat page, oldest first, and where this turn starts in it. */ chat: Entry[]; at: number }
 
 /**
@@ -29,7 +32,7 @@ export function resolveTurn(ctx: Ctx, agentId: string, o: { at?: number; finishe
   const entries = chat.slice(idx, next < 0 ? undefined : next)
   if (o.finished) {
     const open = entries.some((e) => (e.body.kind === 'assistant_text' && e.body.streaming) || (e.body.kind === 'tool_call' && (e.body.status === 'running' || e.body.status === 'pending_approval')))
-    if (open || !entries.some((e) => e.body.kind === 'assistant_text')) throw new HttpError(409, 'The Bot has not finished replying to that yet')
+    if (open || !(entries.some((e) => e.body.kind === 'assistant_text') || reactionTo(entries[0] as UserEntry))) throw new HttpError(409, 'The Bot has not finished replying to that yet')
   }
   return { user: entries[0] as UserEntry, entries, chat, at: idx }
 }
@@ -56,7 +59,8 @@ export function buildCase(ctx: Ctx, t: Turn, m: { id: string; botId: string; not
   const steps = owners.slice(Math.max(0, upto - 5), upto + 1).map((start, k, all) => {
     const es = t.chat.slice(start, all[k + 1] ?? (upto + 1 < owners.length ? owners[upto + 1] : undefined))
     const u = es[0] as UserEntry
-    const replies = es.flatMap((e) => (e.body.kind === 'assistant_text' && !e.body.streaming ? [redactSecrets(e.body.text)] : []))
+    const written = es.flatMap((e) => (e.body.kind === 'assistant_text' && !e.body.streaming ? [redactSecrets(e.body.text)] : [])), only = reactionTo(u)
+    const replies = written.some((x) => x.trim()) || !only ? written : [`(reacted ${only})`]
     const calls = callsOf(es)
     const marked = start === t.at
     return {

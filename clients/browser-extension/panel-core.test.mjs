@@ -21,9 +21,9 @@ test('mergeEntry: streaming snapshots replace by entryId, stale ones are ignored
 test('toRows: user, streaming reply, tool line, error; held replies and nested tool calls are dropped', () => {
   const rows = toRows([
     e('1', 1, 1, { kind: 'user_message', text: 'go' }),
-    e('2', 2, 2, { kind: 'tool_call', name: 'chrome', input: { action: 'navigate' }, status: 'running' }),
+    e('2', 2, 2, { kind: 'tool_call', name: 'boathouse_browser', input: { action: 'navigate' }, status: 'running' }),
     e('3', 3, 3, { kind: 'tool_call', name: 'x', input: {}, status: 'error', via: 'p' }),
-    e('3b', 3, 3, { kind: 'tool_call', name: 'chrome', input: { action: 'navigate' }, status: 'error' }),
+    e('3b', 3, 3, { kind: 'tool_call', name: 'boathouse_browser', input: { action: 'navigate' }, status: 'error' }),
     e('3c', 3, 3, { kind: 'thinking', streaming: true }),
     e('4', 4, 4, { kind: 'assistant_text', text: 'secret', streaming: false, held: true }),
     e('5', 5, 5, text('on it', true)),
@@ -116,8 +116,8 @@ test('resolveTheme: system follows the OS, unknown ids fall back, swatches use t
   assert.equal(resolveTheme({ theme: 'system' }, true).id, 'dark');
   assert.equal(resolveTheme({}, false).id, 'light');
   assert.equal(resolveTheme({ theme: 'nope', accent: 'nope' }, true).id, 'dark');
-  // the server migrates stored themes to dark/light (migrateTheme), so a removed id never reaches the panel; if one did, it falls back like any unknown id
-  assert.equal(resolveTheme({ theme: 'nord' }, false).id, 'light');
+  assert.equal(resolveTheme({ theme: 'nope' }, false).id, 'light');
+  assert.equal(resolveTheme({ theme: 'nord' }, false).id, 'nord'); // a theme of its own, whatever the OS says
   assert.equal(resolveTheme({ theme: 'dark' }, false).id, 'dark');
   assert.equal(resolveTheme({ theme: 'light', accent: 'blue' }, true).accent, ACCENTS.blue.l);
   assert.equal(resolveTheme({ theme: 'dark', accent: 'blue' }, false).accent, ACCENTS.blue.d);
@@ -249,6 +249,24 @@ test('toRows: attachments become chips with kind and size or pages, not "(attach
   assert.deepEqual(r.files, [{ id: 'a1', name: 'deck.pptx', label: 'Slides · 12 p', office: true }, { id: 'a2', name: 'x.csv', label: 'CSV · 2.0 KB', office: false }]);
   const [im] = toRows([e('2', 2, 2, { kind: 'user_message', text: '', images: [{}] })]);
   assert.equal(im.text, '(attachment)');
+});
+
+test('toRows: a reaction shows on its message, since it can be the whole reply; a finished react step does not', () => {
+  const rows = toRows([
+    e('1', 1, 5, { kind: 'user_message', text: 'thanks', reactions: [{ emoji: '👍', by: 'bot', at: 1 }, { emoji: '👍', by: 'owner', at: 2 }, { emoji: '🎉', by: 'bot', at: 3 }] }),
+    e('2', 2, 2, { kind: 'tool_call', name: 'react', input: { emoji: '👍' }, status: 'done' }),
+    e('3', 3, 3, text('Hello.', false)),
+  ]);
+  assert.deepEqual(rows.map((r) => [r.type, r.reactions]), [['user', ['👍', '🎉']], ['agent', []]]);
+});
+
+test('toRows: a finished reply that was blanked draws no empty bubble, unless a reaction sits on it', () => {
+  const rows = toRows([
+    e('1', 1, 1, { kind: 'user_message', text: 'thanks' }),
+    e('2', 2, 2, text('', false)),
+    e('3', 3, 3, { kind: 'assistant_text', text: ' ', streaming: false, reactions: [{ emoji: '👍', by: 'owner', at: 1 }] }),
+  ]);
+  assert.deepEqual(rows.map((r) => r.id), ['1', '3']);
 });
 
 test('closeReason says plainly when another browser is connected', () => {

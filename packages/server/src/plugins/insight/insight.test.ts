@@ -96,6 +96,20 @@ test('marks: a turn that used tools is saved with its calls and replayable: fals
   } finally { r.cleanup() }
 })
 
+test('marks: a turn the Bot answered with only a reaction can be marked, and the case holds the reaction', async () => {
+  const r = rig([[toolUse('t1', 'react', { emoji: '👍' })], [text('')]])
+  try {
+    await r.say('the numbers in that report are off')
+    const m = await r.call('POST', '/api/insight/marks', { agentId: r.main.id })
+    assert.deepEqual([m.status, m.body.marked], [200, true])
+    const c = JSON.parse(fs.readFileSync(path.join(r.ctx.cfg.dataRoot, 'insight', 'cases', `${m.body.mark.id}.json`), 'utf8'))
+    assert.equal(c.steps[0].recorded, '(reacted 👍)')
+    const sid = r.ctx.agents.get(r.main.id)!.currentSessionId
+    r.ctx.tx.add(r.main.id, sid, { kind: 'user_message', text: 'next', initiator: 'user' }) // no reply of any kind yet
+    assert.equal((await r.call('POST', '/api/insight/marks', { agentId: r.main.id })).status, 409)
+  } finally { r.cleanup() }
+})
+
 test('marks: a turn whose tool input is over 4000 characters still saves, with the input cut and scrubbed', async () => {
   const r = rig([[toolUse('t1', 'memory_recall', { regex: 'a', pad: `sk-ant-api03-${'A'.repeat(40)} ${'x'.repeat(6000)}` })], [text('Found nothing.')]])
   try {

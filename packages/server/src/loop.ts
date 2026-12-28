@@ -24,7 +24,7 @@ import { scrubByPlugins } from './plugins/scrubhooks.js'
 import { unattendedAgent } from './providers/background.js'
 import { providerOf, warmable } from './providers/models.js'
 import { capsOf } from './providers/caps.js'
-import { afterFresh, EMPTY_REPLY, PARTIAL_FAILED, pruneImages, STEP_CUT, stubImages, stubSuperseded } from './transcript.js'
+import { afterFresh, EMPTY_REPLY, legible, PARTIAL_FAILED, pruneImages, QUIET_REPLY, STEP_CUT, stubImages, stubSuperseded } from './transcript.js'
 import { forgetCleared, guardContext, isContextOverflow, trimOldTurns } from './contextguard.js'
 import { contextWindow } from './context.js'
 import { buildSnapshot, buildSystem, taintFromResult, type Snapshot } from './snapshot.js'
@@ -129,6 +129,8 @@ interface Queued {
   turnModel?: string
   /** The plugin that supplied `turnModel` (audited as `<id>.escalated`). */
   turnModelBy?: string
+  /** A plugin's `turnRoute` did or refused something for this message that is still to be told. */
+  tell?: boolean
   /** Extra per-turn note from a plugin's `turnRoute`, rendered right after the preface. */
   note?: string
   /** Turn note for a reply that will be spoken. */
@@ -320,6 +322,8 @@ export interface ConversationOpts {
   messageId?: string
   /** The owner message tagged other Bots: they answer, so this Bot's announcement is not a stall. */
   mentions?: unknown[]
+  /** Something done for this message before the turn began is still to be told (a plugin's `notes` or `turnRoute` with `tell`): a call like a reaction (`ToolDef.quietAfter`) is no whole reply. */
+  owes?: boolean
 }
 
 /** A streamed tool input past this is no longer forwarded (the finished call still runs on all of it). */
@@ -356,8 +360,8 @@ export class BlockStreams implements StreamHandlers {
     if (!this.record || this.hold || !b || b.kind !== kind || (this.pro && kind === 'text')) return
     b.buf += text
     if (!b.entryId) {
-      // NO_REPLY never streams: text that could still become it is held back.
-      if ((kind === 'text' ? noReplyHoldback(b.buf) : b.buf).trim()) {
+      // NO_REPLY never streams: text that could still become it is held back. So is an emoji alone: a call may still make it one too many (`finish`).
+      if (kind === 'text' ? legible(b.buf, true) : b.buf.trim()) {
         b.entryId = this.ctx.tx.add(this.t.tAgentId, this.sess(), this.body(b, true), this.t.author).entryId
         b.live = true
         b.last = Date.now()
@@ -401,7 +405,7 @@ export class BlockStreams implements StreamHandlers {
   }
   /** The text the owner has seen stream so far (empty when held back, proactive or quiet). */
   seen(): string {
-    return this.blocks.flatMap((b) => (b.kind === 'text' && b.buf ? [stripNoReply(b.buf)] : [])).join('').trim()
+    return this.blocks.flatMap((b) => (b.kind === 'text' && b.entryId ? [noReplyHoldback(b.buf)] : [])).join('').trim()
   }
   /** The owner stopped the reply mid-stream: the entries closed next carry `stopped`. */
   private cut = false
@@ -413,8 +417,8 @@ export class BlockStreams implements StreamHandlers {
     this.endInputs()
     for (const b of this.blocks) if (b.live) this.flush(b, false)
   }
-  /** Replace streamed text with the authoritative final blocks; creates entries a non-streaming client never opened. */
-  finish(content: Block[]): void {
+  /** Replace streamed text with the authoritative final blocks; creates entries a non-streaming client never opened. `wordless`: text with nothing to read in it stays out of the chat. */
+  finish(content: Block[], wordless = false): void {
     this.endInputs()
     const used = new Set<(typeof this.blocks)[number]>()
     content.filter((b) => b.type === 'text' || b.type === 'thinking' || b.type === 'redacted_thinking').forEach((fb) => {
@@ -422,6 +426,7 @@ export class BlockStreams implements StreamHandlers {
       const kind = fb.type === 'text' ? 'text' : 'thinking'
       const b = this.blocks.find((x) => x.kind === kind && !used.has(x)) ?? (this.blocks[this.blocks.push({ kind, buf: '', last: 0 }) - 1]!)
       used.add(b)
+      if (wordless && fb.type === 'text' && !b.entryId && !legible(fb.text)) return
       if (b.entryId && fb.type === 'text' && isNoReply(fb.text)) { this.flush(b, false); return } // streamed, then the final said NO_REPLY: close what the owner already saw, no alarm, no blank row
       b.buf = fb.type === 'text' ? fb.text : fb.type === 'thinking' ? fb.thinking : ''
       if (this.hold) {
@@ -647,6 +652,7 @@ export class Loop {
       ...(turnModel ? { turnModel, turnModelBy: plugins[ti]!.id } : {}),
       ...(note !== undefined ? { note } : {}),
       ...(preface ? { preface } : {}),
+      ...(rt.some((r) => r?.tell) ? { tell: true } : {}),
       messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, ...(attachments ? { attachments } : {}), initiator, at: Date.now(),
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
       ...(req.from ? { from: req.from } : {}), ...(req.chain ? { chain: req.chain } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(initiator === 'user' || req.sessionId ? { sid: here } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.scripted ? { scripted: true } : {}), ...(req.plain ? { plain: true } : {}), ...(req.keepPlan ? { keepPlan: true } : {}), ...(req.reportsWork ? { reportsWork: true } : {}), ...(req.resends ? { resends: true } : {}),
@@ -793,16 +799,23 @@ export class Loop {
         if (!side.ac.signal.aborted) this.afterTurn(agent, q, final, this.takeSources(side.sid), side.sid)
       } finally {
         const user = ctx.msgs.load(side.sid)[seed.length]
+        const none = this.endedQuiet(side.sid) ? QUIET_REPLY : EMPTY_REPLY
         ctx.msgs.clear(side.sid)
         this.snapshots.delete(side.sid)
         set.delete(side)
         this.answering(agent.id, q.messageId, false)
         if (!set.size) this.sides.delete(agent.id)
-        if (user) this.fold({ sid: agent.currentSessionId, msgs: [user, { role: 'assistant', content: [{ type: 'text', text: final.trim() ? final : EMPTY_REPLY }] as never }] })
+        if (user) this.fold({ sid: agent.currentSessionId, msgs: [user, { role: 'assistant', content: [{ type: 'text', text: final.trim() ? final : none }] as never }] })
         this.steerRead(side.sid)
         if (!this.hasActiveRun(agent.id) && !this.sides.has(agent.id)) ctx.agents.setStatus(agent.id, 'idle')
       }
     })()
+  }
+
+  /** The session's last turn ended in silence behind a call (`ToolDef.quietAfter`), so nothing is owed for it. */
+  private endedQuiet(sid: string): boolean {
+    const [call, end] = this.ctx.msgs.load(sid).slice(-2).map((m) => (Array.isArray(m.content) ? m.content : []))
+    return !!end?.some((b) => b.type === 'text' && b.text === QUIET_REPLY) && call!.some((b) => b.type === 'tool_result')
   }
 
   /** Append a finished side exchange to the main history, or hold it while a main turn is executing. */
@@ -1372,7 +1385,7 @@ export class Loop {
    * `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). Returns the final text.
    */
   async runTurn(
-    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; note?: string; preface?: string; from?: BotFrom; chain?: number; inheritSources?: string[]; scripted?: boolean; mentions?: MentionChip[]; keepPlan?: boolean; rerun?: boolean; reportsWork?: boolean } | undefined,
+    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; note?: string; preface?: string; tell?: boolean; from?: BotFrom; chain?: number; inheritSources?: string[]; scripted?: boolean; mentions?: MentionChip[]; keepPlan?: boolean; rerun?: boolean; reportsWork?: boolean } | undefined,
     signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'model' | 'why' | 'plain' | 'hold' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'read' | 'chain' | 'inheritSources' | 'scripted'> = {},
   ): Promise<string> {
     const { ctx } = this
@@ -1382,6 +1395,7 @@ export class Loop {
     let system: SystemBlock[] | undefined
     let hint: string | undefined
     const noteItems: ManifestItem[] = []
+    let owes = !!m?.tell
     const ids = [...new Set([t.agent.id, t.tAgentId])]
     for (const id of ids) this.live.set(id, (this.live.get(id) ?? 0) + 1)
     try {
@@ -1426,7 +1440,7 @@ export class Loop {
         }
         const recalled = dropKnown(await recallP, system.map((b) => b.text).join('\n'))
         const noted: { text: string }[] = []
-        for (const n of notes) if (n) { noted.push({ text: n.text }); noteItems.push(...(n.items ?? [])) }
+        for (const n of notes) if (n) { noted.push({ text: n.text }); noteItems.push(...(n.items ?? [])); if ('tell' in n && n.tell) owes = true }
         if (recalled) noteItems.push(...recalled.items)
         const head: Content = [
           { type: 'text', text: contextLine(ctx.settings.timezone(), new Date(), loadMemo(ctx.db, t.mSessionId)?.updatedAt) },
@@ -1454,8 +1468,8 @@ export class Loop {
         if (att) native = { at: ctx.msgs.load(t.mSessionId).length - 1, content: [...head, ...att.native, ...tail] }
       } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user' && !ctx.approvals.replayFor(t.mSessionId)) return '' // an approved call to replay has no user turn last
       // H10/P5: routine payloads are untrusted data; a message from a tainted Bot turn carries its sources over.
-      const out = await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: this.takeUnread(t.mSessionId, m?.inheritSources), scripted: m?.scripted, chain: m?.from?.hop ?? m?.chain, noteItems, messageId: m?.messageId, mentions: m?.mentions, ...(source !== 'user' && m?.text ? { task: m.text.slice(0, 2000), taskAuthor: 'bot' as const } : {}), ...(!m || m.keepPlan ? { continuePlan: true } : {}), ...o, ...(system ? { system, hint } : {}) })
-      if (m && source === 'user' && t.mSessionId === t.agent.currentSessionId) this.rememberThread(t, m.text, out)
+      const out = await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: this.takeUnread(t.mSessionId, m?.inheritSources), scripted: m?.scripted, chain: m?.from?.hop ?? m?.chain, noteItems, messageId: m?.messageId, mentions: m?.mentions, owes, ...(source !== 'user' && m?.text ? { task: m.text.slice(0, 2000), taskAuthor: 'bot' as const } : {}), ...(!m || m.keepPlan ? { continuePlan: true } : {}), ...o, ...(system ? { system, hint } : {}) })
+      if (m && source === 'user' && t.mSessionId === t.agent.currentSessionId) this.rememberThread(t, out.trim() || !this.endedQuiet(t.mSessionId) ? m.text : '', out)
       // A4: a turn that ended on its own leaves no plan to "resume" at the next boot (this session's only; a side turn must not drop the main turn's).
       if (!signal.aborted && loadCheckpoint(ctx.db, t.agent.id)?.sessionId === t.mSessionId) clearCheckpoint(ctx.db, t.agent.id)
       return out
@@ -1710,6 +1724,13 @@ export class Loop {
     }
     let finalText = ''
     let superseded: string | undefined // a plan-nudged reply stays until a real follow-up replaces it, so a failed retry can't erase it
+    // Calls that take no reply behind them (`ToolDef.quietAfter`) since something else happened, and the words the owner was given beside them.
+    let quietCalls: { def: ToolDef; input: Record<string, unknown> }[] = [], beside = ''
+    let solo = !!answers && !o.owes // the turn did and said nothing else, for one message: silence is then a whole reply
+    const owed = () => { solo = false; quietCalls = []; beside = '' } // the owner or a nudge asked for more
+    // Picked up right behind a quiet call: what it would have shown went with the turn before, so words are owed.
+    const prev = answers || quiet || o.child ? undefined : ctx.msgs.load(t.mSessionId).at(-2)?.content
+    const lost = Array.isArray(prev) && prev.some((b) => b.type === 'tool_use' && snap.defs.find((d) => d.name === b.name)?.quietAfter)
     const persistence = loopCfg.persistence
     const turnStart = Date.now()
     const acc = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0, usd: 0, tools: 0 }
@@ -1718,6 +1739,7 @@ export class Loop {
     // `lead` blocks (tool results answering a cut-off call) ride in the same user message.
     const nudge = (kind: 'giveup' | 'recover' | 'promise' | 'plan' | 'verify' | 'cutoff' | 'empty', text: string | undefined, round: number, lead: Block[] = []) => {
       guard.nudges++
+      owed()
       ctx.trace.event({ type: 'nudge', kind, round, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child })
       this.put(signal, t.mSessionId, { role: 'user', content: [...lead, ...(text ? [{ type: 'text' as const, text }] : [])] as never })
     }
@@ -1802,6 +1824,7 @@ export class Loop {
           const seenText = streams.seen()
           this.put(signal, t.mSessionId, { role: 'assistant', content: [...(seenText ? [{ type: 'text' as const, text: seenText }] : []), { type: 'text' as const, text: STEP_CUT }] })
           this.put(signal, t.mSessionId, { role: 'user', content: (await o.steer?.('now')) ?? [{ type: 'text' as const, text: '(Continue.)' }] })
+          owed()
           continue
         }
         keepPartial(streams, PARTIAL_FAILED)
@@ -1831,13 +1854,17 @@ export class Loop {
         streams.turn = { model, inputTokens: acc.input, outputTokens: acc.output, cacheReadTokens: acc.cacheRead, cacheWriteTokens: acc.cacheWrite, usd: acc.usd, priced: billing === 'subscription' ? false : isPriced(model), billing, ...(paid?.reason ? { payReason: paid.reason } : {}), ms: Date.now() - turnStart, toolCalls: acc.tools, ...(manifest.length ? { manifest } : {}) }
       }
       if (signal.aborted) streams.close(true) // a provider that ends the stream quietly on Stop: the reply is still the owner-stopped one
-      if (!replayed) streams.finish(msg.content)
+      const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use')
+      finalText = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
+      const searched = msg.content.some((b) => b.type === 'server_tool_use')
+      const quietRound = uses.length > 0 && !searched && uses.every((u) => snap.defs.find((d) => d.name === u.name)?.quietAfter)
+      // Silence behind a quiet call: the turn ends as if that call had not been there.
+      const silent = !uses.length && !searched && quietCalls.length > 0 && (solo || !!beside) && !legible(finalText) && !signal.aborted
+      if (!replayed) streams.finish(msg.content, quietRound || silent)
       if (o.child) {
         const m = /^sub:([^:]+)/.exec(t.mSessionId)
         if (m) ctx.tasks.touchHandle(`sub:${m[1]}`)
       }
-      finalText = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
-      const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use')
       if (round > 0 && uses.length && isNarration(finalText)) this.blankText(t, finalText)
       if (superseded && !uses.length && stripNoReply(finalText).trim()) { this.blankText(t, superseded); superseded = undefined }
 
@@ -1865,23 +1892,26 @@ export class Loop {
         return carry + finalText
       }
 
-      // L2: an owner/task turn that ends on nothing after tool calls; an owner turn with no tools too if the owner's message is in the chat (a hidden reaction turn may end empty), unless the model said NO_REPLY on purpose. NO_REPLY is silent only for proactive turns, which `pro` marks.
-      const empty = !uses.length && (guard.toolCalls > 0 || (source === 'user' && !isNoReply(finalText) && !!answers && !!ctx.tx.get(answers))) && !pro && !o.hold && !quiet && !o.child && (source === 'user' || source === 'task') && !stripNoReply(finalText).trim() && !signal.aborted && msg.stop_reason !== 'pause_turn'
+      // L2: an owner/task turn that ends on nothing after tool calls; an owner turn with no tools too if the owner's message is in the chat (a hidden reaction turn may end empty), unless the model said NO_REPLY on purpose. Else NO_REPLY is silent only for proactive turns, which `pro` marks, and behind a quiet call.
+      const empty = !silent && !uses.length && (guard.toolCalls > 0 || lost || (source === 'user' && !isNoReply(finalText) && !!answers && !!ctx.tx.get(answers))) && !pro && !o.hold && !quiet && !o.child && (source === 'user' || source === 'task') && !stripNoReply(finalText).trim() && !signal.aborted && msg.stop_reason !== 'pause_turn'
       if (!replayed) { // a replayed message is already in the history, and its cards are already shown
-        this.put(signal, t.mSessionId, { role: 'assistant', content: empty ? [{ type: 'text', text: EMPTY_REPLY }] : msg.content }) // an empty assistant message is invalid history
+        this.put(signal, t.mSessionId, { role: 'assistant', content: silent || empty ? [{ type: 'text', text: silent ? QUIET_REPLY : EMPTY_REPLY }] : msg.content }) // an empty assistant message is invalid history
         this.serverToolEntries(t, msg.content, snap, turn)
       }
-      if (msg.stop_reason === 'pause_turn') continue
+      if (msg.stop_reason === 'pause_turn') { owed(); continue } // the provider is at work
       if (empty) {
         if (awaiting) return carry + finalText // the card is the reply; the answer arrives as the next message
         if (!guard.emptied) { guard.emptied = true; nudge('empty', EMPTY_NUDGE, round); continue }
         ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: guard.toolCalls ? 'The Bot finished without a reply. What it did is in the cards above; ask it to summarize.' : 'The Bot finished without a reply. Try sending your message again.' }, t.author)
         return carry + finalText
       }
+      if (silent && beside) finalText = beside // the words are the reply, checked below like any other
+      else if (silent) for (const q of quietCalls) try { q.def.quietEnd?.(q.input, { ctx, t, turn }) } catch (e) { log.error('loop', `[loop] ${q.def.name} quietEnd failed: ${errMsg(e)}`) }
       if (!uses.length) {
         // The owner spoke while this reply was being written: it reads that message before any nudge (a nudge would send the model on with the old plan).
         const late = signal.aborted ? undefined : await o.steer?.() // a stopped turn leaves a steered message queued (as below): it runs as the next turn
-        if (late?.length) { this.put(signal, t.mSessionId, { role: 'user', content: late }); continue }
+        if (late?.length) { owed(); this.put(signal, t.mSessionId, { role: 'user', content: late }); continue }
+        if (silent && !beside) return ''
         // Gave up with routes untried: send it back, bounded by persistence.
         if (!quiet && (source === 'user' || source === 'task') && !lastRound && guard.denied === 0 && guard.giveUps < GIVEUP_CONTINUES[persistence] && givesUp(finalText)) {
           const untried = untriedRoutes([...snap.defs.map((d) => d.name), ...snap.unloaded], guard.used)
@@ -1948,6 +1978,7 @@ export class Loop {
       const early = signal.aborted ? undefined : await o.steer?.('now') // only send-now: a plain message waits for this round's tool results
       if (early !== undefined) {
         awaiting = false // the owner spoke: a reply is owed again
+        owed()
         const skipped = uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: 'Not run: the owner sent a new message first.' }))
         for (const u of uses) { const e = openCall(ctx, t, { toolUseId: u.id, name: u.name, input: u.input }); closeCall(ctx, e, t.agent.id, { tool: u.name, input: u.input, source, status: 'cancelled', output: 'Not run: the owner sent a new message first.' }) }
         this.put(signal, t.mSessionId, { role: 'user', content: [...skipped, ...early] })
@@ -1977,6 +2008,10 @@ export class Loop {
       const atCall = { tainted: turn.tainted, sources: [...turn.sources], chat: [...(turn.chat ?? [])] } // what the model had read when it wrote this batch
       for (const u of uses) this.taint(snap, turn, u.name)
       if (uses.length > 1) for (const u of uses) if (risky(u) && !snap.untrusted.has(u.name)) { turn.tainted = true; turn.sources.add(snap.owner.get(u.name) ?? u.name) }
+      if (!quietRound) quietCalls = []
+      beside = quietRound ? beside + (legible(finalText) && !isNarration(finalText) ? finalText : '') : ''
+      if (!quietRound || legible(finalText) || (turn.read?.length ?? 0) > 1) solo = false
+      turn.soFar = beside ? 'words' : solo ? 'nothing' : undefined
       const results = await Promise.all(uses.map((u, i) => (replayed && !replay!.ids.has(u.id) ? this.settledCall(u) : stuck.calls[i]!.block ? this.blockedCall(o, t, u, source) : this.runTool(o, snap, turn, u, status, guard, soft.get(u)!, false, atCall))))
       uses.forEach((u, i) => {
         const p = stuck.calls[i]!
@@ -1987,6 +2022,8 @@ export class Loop {
       })
       const notes = !o.child && !quiet ? await this.stepBoundary(t, round, signal, turn.startedAt ?? Date.now()) : [] // plugins may hold here or add notes; the tool round is already over
       const steers = signal.aborted ? [] : (await o.steer?.()) ?? [] // a stopped turn leaves a steered message queued: it runs as the next turn instead of vanishing into this one
+      if (quietRound) uses.forEach((u, i) => { const def = snap.defs.find((d) => d.name === u.name)!; if (results[i]!.is_error) return; if (def.quietAfter!(textOf(results[i]!.content))) quietCalls.push({ def, input: (u.input ?? {}) as Record<string, unknown> }); else solo = false })
+      if (steers.length) owed()
       this.put(signal, t.mSessionId, { role: 'user', content: [...results, ...steers, ...notes] }) // the owner's steers and plugin notes ride in after the tool results
       awaiting = !steers.length && uses.some((u, i) => !results[i]!.is_error && snap.defs.find((d) => d.name === u.name)?.awaitsOwner?.(textOf(results[i]!.content)))
       ctx.msgs.pruneToolImages(t.mSessionId, 2, (n) => !!snap.defs.find((d) => d.name === n)?.keepImages)

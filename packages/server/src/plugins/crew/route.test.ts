@@ -38,6 +38,7 @@ test('router: a confident pick delegates through message_bot (card, exchange, au
   s.cast.pick = { id: s.budget.id, confidence: 0.9 }
   s.cast.say(s.budget.id, { text: 'You spent 312 on groceries.' })
   const n = await s.note('how much did I spend on groceries?')
+  assert.equal(n!.tell, true)
   assert.match(n!.text, /<routed>/)
   assert.match(n!.text, /Asked Budget:/)
   assert.match(n!.text, /312 on groceries/)
@@ -81,6 +82,13 @@ test('router: an @Bot override routes with no model call, even when concierge is
   const h = await s.note('hey @Home Budget, what is due?') // multi-word name: the longest match wins over "Budget"
   assert.match(h!.text, /Asked Home Budget:/)
   assert.equal(s.ctx.tx.page(s.main.id).some((e) => e.body.kind === 'approval'), false)
+}))
+
+test('router: a Bot that failed or said nothing: the owner is owed that, whatever the main Bot answers', run(async (s) => {
+  s.cast.say(s.budget.id, { text: 'NO_REPLY' })
+  const n = await s.note('@Budget log 40 for lunch')
+  assert.match(n!.text, /did not answer/)
+  assert.equal(n!.tell, true)
 }))
 
 test('router: concierge off without an @mention never routes', run(async (s) => {

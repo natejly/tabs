@@ -12,7 +12,7 @@ import { log } from '../../log.js'
 import { ProviderError, safeJson, StreamStall } from '../../providers/wire.js'
 import type { Tokens } from '../../usage.js'
 import { NATIVE_PDF_BYTES } from '../../uploads/limits.js'
-import { PAGE_KEEP } from '../../transcript.js'
+import { legible, PAGE_KEEP } from '../../transcript.js'
 import { PlanStop } from '../chatgpt/pay.js'
 import { assertSafeArgs } from '../claude-code/interactive.js'
 import { childEnv } from '../claude-code/term.js'
@@ -135,7 +135,7 @@ export function fp(msgs: Msg[]): string {
   for (const m of msgs) {
     h.update(`\n${m.role}`)
     for (const b of blocksOf(m)) {
-      if (isMark(b) || isNudge(b)) continue
+      if (isMark(b) || isNudge(b) || (m.role === 'assistant' && isBlank(b))) continue
       if (b.type === 'text') h.update(`\nt:${b.text.length}:${b.text}`)
       else if (b.type === 'tool_use') h.update(`\nu:${b.id}:${b.name}`)
       else if (b.type === 'tool_result') h.update(`\nr:${b.tool_use_id}`)
@@ -146,6 +146,8 @@ export function fp(msgs: Msg[]): string {
 
 /** The context tree tags every message it shows the model with `<m id="mN"/>`; that tag is not part of what was said. */
 export const isMark = (b: any): boolean => b.type === 'text' && /^<m id="[^"]*"\/>$/.test(b.text)
+/** A reply left silent on purpose: the CLI's own copy of it may be empty, half the word or an emoji, the history has the whole word. */
+const isBlank = (b: any): boolean => b.type === 'text' && !legible(b.text)
 /** The ctxtree fold reminder (see ctxtree NUDGE_TAG); not part of what was said. */
 export const isNudge = (b: any): boolean => b.type === 'text' && typeof b.text === 'string' && b.text.startsWith('<ctx-nudge/>')
 export const resultText = (b: any): string => (typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((x: any) => (x.type === 'text' ? x.text : x.type === 'image' ? '[image]' : '')).join('\n') : '')

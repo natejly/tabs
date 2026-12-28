@@ -153,6 +153,12 @@ public enum TalkReply {
         return nil
     }
 
+    /// The Bot answered the owner's newest message with a reaction: a whole reply on screen, but nothing to hear.
+    public static func onlyReacted(_ entries: [Entry]) -> Bool {
+        for e in entries.reversed() { if case .userMessage(let m) = e.body { return m.reactions?.contains { $0.by == "bot" } ?? false } }
+        return false
+    }
+
     /// Enough markdown removal for a spoken reply. The Mac's full cleaner is the one the desktop uses.
     public static func plain(_ text: String) -> String {
         var s = text

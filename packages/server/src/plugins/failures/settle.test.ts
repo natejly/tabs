@@ -280,6 +280,23 @@ for (const by of ['the owner', 'Tabs'] as const) for (const then of ['', 'NO_REP
   assert.deepEqual([get(x)!.status, openCards(x)], ['resolved', []])
 })
 
+// A run again does not know which of the messages it goes on from is meant, so the Bot's reaction is refused there and words are asked for.
+for (const by of ['the owner', 'Tabs'] as const) for (const noted of [false, true]) t(`${by} runs a failed "thanks" again (${noted ? 'it failed behind the reaction' : 'the Bot reacts to it now'}): it is answered in words, and the card is done`, async (x) => {
+  on(x, by === 'Tabs')
+  const react = [toolUse('r1', 'react', { emoji: '👍' })]
+  script(x, noted ? [react, { drops: '' }] : [{ drops: '' }])
+  await x.ctx.loop.sendPrompt({ agentId: x.main, messageId: 'm1', text: 'thanks' })
+  await waitFor(() => !!get(x))
+  await idle(x.ctx, x.main)
+  await tick(x.ctx, x.clock.t)
+  script(x, [...(noted ? [] : [react]), [text('NO_REPLY')], [text('Any time.')]])
+  await rerun(x, by)
+  const bodies = x.ctx.tx.page(x.main, undefined, 500).map((e) => e.body)
+  assert.deepEqual([get(x)!.status, openCards(x)], ['resolved', []])
+  assert.deepEqual(bodies.flatMap((b) => (b.kind === 'assistant_text' && b.text.trim() ? [b.text] : [])), ['Any time.'])
+  assert.ok(!bodies.some((b) => b.kind === 'user_message' && b.reactions?.length))
+})
+
 // ---- a server that is stopping ----
 
 t('a server that is stopping runs nothing again: the owner\'s tap is refused and its card stays, and Tabs\' own retry waits for the next start', async (x) => {

@@ -133,7 +133,9 @@ test('stopAllWorkers denies a worker\'s pending approval card; turnRoute only ac
     const req = (o = {}) => ({ agentId: main.id, messageId: 'm', text: 'cancel all', ...o })
     assert.equal(route(ctx, { agent: main, req: req({ hidden: true }), initiator: 'user', busy: false }), undefined)
     assert.equal(signal.aborted, false)
-    assert.match(route(ctx, { agent: main, req: req(), initiator: 'user', busy: false })!.preface!, /already stopped 1/)
+    const r = route(ctx, { agent: main, req: req(), initiator: 'user', busy: false })!
+    assert.match(r.preface!, /already stopped 1/)
+    assert.equal(r.tell, true)
     assert.equal(signal.aborted, true)
     assert.equal((await gated).ok, false)
     assert.deepEqual(stopAllWorkers(ctx, main.id), [])

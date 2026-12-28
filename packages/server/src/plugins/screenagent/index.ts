@@ -59,11 +59,11 @@ const screenagent: PluginManifest = {
     const cannot = (why: string): string => `The owner typed a /screenagent command, but it cannot start: ${why} Tell them that in one sentence`
     // Typed into a turn that is already running, it is a steer like any other: no run is promised for a turn that may never start one, and a run in other words than these is asked about first (tool.ts).
     // One that is too long is refused all the same (tool.ts holds the Bot to it), and other work goes on. As a preface: a message read in the middle of a turn comes without its note.
-    if (busy) return long ? { preface: `${cannot(long)}, do not start a shorter one and do not do its task another way. Then go on with anything else they asked for.` } : undefined
+    if (busy) return long ? { preface: `${cannot(long)}, do not start a shorter one and do not do its task another way. Then go on with anything else they asked for.`, tell: true } : undefined
     const no = refusal(ctx, agent)?.message ?? long
-    if (no) return { note: `${cannot(no)} and do nothing else.` }
+    if (no) return { note: `${cannot(no)} and do nothing else.`, tell: true }
     expectRun(ctx, agent, task, req.messageId)
-    return { note: 'The owner started a screen agent run with this message. Call screenagent_run now, once, with the text after "/screenagent" as the task, unchanged. Do not use the computer tool yourself for it and do not ask first. When it returns, tell the owner in one or two sentences what came of it.' }
+    return { note: 'The owner started a screen agent run with this message. Call screenagent_run now, once, with the text after "/screenagent" as the task, unchanged. Do not use the computer tool yourself for it and do not ask first. When it returns, tell the owner in one or two sentences what came of it.', tell: true }
   },
   // The turn for a /screenagent message ended without the Bot starting the run.
   turnDone: (ctx, e) => unexpect(ctx, { messageId: e.messageId }, 'error', 'The Bot answered without starting the run.'),

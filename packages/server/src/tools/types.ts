@@ -48,6 +48,11 @@ export interface TurnState {
    * to it). A message that a side turn answers is in that turn's list only. A hidden one (a reaction) has no transcript entry. A turn resumed after a restart starts with none.
    */
   read?: readonly string[]
+  /**
+   * What the owner has had from this turn, for a call that may leave it at that (`ToolDef.quietAfter`): 'nothing', and nothing else was done; or 'words', written beside such calls.
+   * Absent: they are owed words.
+   */
+  soFar?: 'nothing' | 'words'
   /** Which of this turn's model replies the calls running now are from (0: the first). Calls of one reply were written together, before the Bot had read what any of them returned. */
   round?: number
   /** Unattended runs: what the run was started to do, who wrote it, and whether the transcript's owner messages are its context (see ConversationOpts). */
@@ -147,6 +152,10 @@ export interface ToolDef {
   endsTurn?: boolean
   /** This call's output means the next move is the owner's (a question card is up), so an empty reply right after it is correct, not a missed reply. */
   awaitsOwner?: (output: string) => boolean
+  /** After this output the model may stay silent (NO_REPLY or an empty reply): the turn then ends as it would without the call. Counts only while `TurnState.soFar` is set: once the turn did anything else, words are owed whatever this says. */
+  quietAfter?: (output: string) => boolean
+  /** The turn ended so, and the owner got nothing else from it. Not called after words, a Stop or an error. A message that came in meanwhile is answered after it, by the same turn. */
+  quietEnd?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; turn: TurnState }): void
   /** The result is a text that code may change and write back (a file, a canvas). When it is too long to give to a script whole, the call fails and says this (how to read less) instead of leaving out the middle. */
   noCut?: string
   /** Images this tool attaches are documents the model reads across rounds, not stale screenshots: the current turn keeps the latest dozen. */

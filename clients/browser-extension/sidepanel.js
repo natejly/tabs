@@ -425,12 +425,15 @@ function chipEl(f) {
   return h('a', { className: 'att-chip', href: chatUrl(S.botId), title: f.name }, img, h('span', { className: 'att-name', textContent: f.name }), h('span', { className: 'att-meta', textContent: f.label }));
 }
 
+const pillsEl = (r) => (r.reactions.length ? [h('div', { className: 'reactions', role: 'img', ariaLabel: `Reactions: ${r.reactions.join(' ')}` }, ...r.reactions.map((e) => h('span', { textContent: e })))] : []);
+
 function rowEl(r, tone) {
   switch (r.type) {
     case 'user': {
       const el = h('div', { className: `msg user${r.plain ? ' plain' : ''}` });
       if (r.text) el.append(h('span', { textContent: r.text }));
       if (r.files.length) el.append(h('div', { className: 'att-chips' }, ...r.files.map(chipEl)));
+      el.append(...pillsEl(r));
       if (tone) { el.style.setProperty('--bub-bg', tone.bg); el.style.setProperty('--bub-fg', tone.fg); }
       return el;
     }
@@ -438,6 +441,7 @@ function rowEl(r, tone) {
       const el = h('div', { className: `msg agent md${r.streaming ? ' streaming' : ''}` });
       if (r.plain) { el.classList.add('plain'); el.textContent = r.text; }
       else el.append(...toDom(parseMarkdown(r.text)));
+      el.append(...pillsEl(r));
       return el;
     }
     case 'tool': return h('div', { className: 'note error', textContent: `Couldn't finish: ${r.text}` });
