@@ -5,6 +5,7 @@ import { SettingRow } from '../../pages/settingRow'
 import { Banner, Button, Spinner } from '../../ui'
 import { useViewActive } from '../../components/KeepAlive'
 import { t } from '../../../../shared/i18n'
+import { computerText } from './devices'
 
 /**
  * The owner's other computers on Tailscale, one settings row each (a fragment: the rows sit straight in the section's card). One that is open to others too pairs by itself (main/autopair.ts), or
@@ -20,27 +21,17 @@ export function TailnetComputers({ busy, again = 0, onCode, onPair, onBack, onPa
     window.desktop.tailnetComputers!().then((l) => { if (mine === turn.current) { setList(l); setErr(null) } }).catch((e) => { if (mine === turn.current) { setErr(errText(e)); setList([]) } })
   }, [])
   useEffect(() => { load(); return () => { turn.current++ } }, [load, again])
-  useEffect(() => { window.addEventListener('focus', load); return () => window.removeEventListener('focus', load) }, [load])
+  useEffect(() => { // the second: access was turned on, or ended, on this page
+    const on = ['focus', 'boathouse:bind']
+    on.forEach((e) => window.addEventListener(e, load))
+    return () => on.forEach((e) => window.removeEventListener(e, load))
+  }, [load])
   const active = useViewActive(), soon = !!list?.some((c) => c.alone === 'soon'), paired = list?.filter((c) => c.paired).length
   useEffect(() => { if (!soon || !active) return; const i = setInterval(load, 5000); return () => clearInterval(i) }, [soon, active, load])
   const before = useRef<number | undefined>(undefined)
   useEffect(() => { if (before.current !== undefined && paired !== before.current) onPaired?.(); before.current = paired }, [paired]) // eslint-disable-line react-hooks/exhaustive-deps -- only when the number changes
   const end = (c: TailnetComputer) => { window.desktop.endAccess!(c.inside!).then((r) => { if (r.ok) load(); else setErr(errText(r.error ?? 'Could not end its access')) }).catch((e) => setErr(errText(e))) }
-  const why = (c: TailnetComputer) => (c.inside && c.backendId ? t('That computer removed this one, but it can still use this computer: run Bots and commands here.')
-    : c.inside ? t('Not in your list, but it can still use this computer: run Bots and commands here.')
-    : !c.online ? t('Offline')
-    : c.both ? t('Paired. Each can run Bots and coding sessions on the other.')
-    : c.paired && c.alone === 'soon' ? t('Paired. The other direction follows by itself.')
-    : c.paired ? (onBack ? t('Paired one way: this computer can use it. Let it open this computer\'s server too?') : t('Already paired'))
-    : !c.url ? t('Tabs is not open to other computers there. On that computer, turn on "Let other computers use this server" in Settings > Serving.')
-    : c.removed && c.backendId ? t('That computer removed this one. To pair again, use a code from it.')
-    : c.removed ? t('Removed, so it does not pair by itself. To pair again, use a code from that computer.')
-    : c.twin === '' ? t('It has the same id as this computer, so the two cannot pair. Its Tabs data may be a copy of this one.')
-    : c.alone === 'closed' ? t('Ready. To pair without a code, turn on "Let other computers use this server" on this computer too.')
-    : c.twin ? t('It has the same id as {name}: its Tabs data may be a copy. Press Pair to add it as a server of its own.', { name: c.twin })
-    : c.alone === 'soon' ? t('Pairs by itself in a moment.')
-    : c.auto ? (c.said ? errText(c.said) : t('Ready. Pairs without a code.'))
-    : t('Ready. Needs a code from that computer.'))
+  const why = (c: TailnetComputer) => computerText(c, !!onBack, c.said && errText(c.said))
   if (err) return <Banner kind="error" onRetry={load}>{err}</Banner>
   if (!list) return <div className="row gap-2" role="status"><Spinner label={t('Checking…')} /> <span className="hint">{t('Looking for your computers on Tailscale…')}</span></div>
   if (!list.length) return <p className="hint">{t('No other computers found. Check that Tailscale is connected on both, or use an address and a code.')}</p>

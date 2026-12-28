@@ -6,6 +6,7 @@ import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { HttpError } from '../../util.js'
 import { ended, homeId } from './index.js'
+import { machineIdIn } from './rules.js'
 
 // Pairing gives one direction: the computer that paired can use this server, and this server can run things there. For the other direction that computer offers a code for ITS server here,
 // and the app on this computer redeems it. The offer waits in memory only (it holds a code), five minutes, one per computer.
@@ -26,7 +27,7 @@ const pairedOwner = (c: Context): string | undefined => { const p = principalOf(
 /** The app on this computer: the codes are for it alone (a Bot's shell holds the `tabs` token). */
 export const homeApp = (c: Context): boolean => { const p = principalOf(c); return appOwner(p) && p?.kind === 'owner' && !p.via }
 
-const body = z.object({ url: z.string().url().max(500), code: z.string().regex(/^\d{6,8}$/), name: z.string().trim().min(1).max(60), machineId: z.string().min(1).max(200) })
+const body = z.object({ url: z.string().url().max(500), code: z.string().regex(/^\d{6,8}$/), name: z.string().trim().min(1).max(60), machineId: machineIdIn })
 
 /** `alone`: Tailscale's name for this caller, if it may pair with no code and no question (the owner's switch is on, it is the owner's own computer, and the owner did not remove or refuse it). */
 export function pairBackRoutes(app: Hono, ctx: Ctx, alone: (ip: string, machineId: string) => Promise<string | undefined>): void {

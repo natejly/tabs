@@ -361,12 +361,13 @@ test('a computer that came in by itself and leaves ends what it got on the linke
     else say({ ok: true })
   })
   await new Promise<void>((f) => slow.listen(0, '127.0.0.1', f))
-  const enter = (token: string) => { const now = Date.now(); a.ctx.store('devices').put({ id: 'm1', label: 'box', platform: 'darwin', tokenHash: sha(token), createdAt: now, lastSeenAt: now, expiresAt: now + 1e6, grant: 'owner', alone: true, names: ['nB', '100.64.0.9'] } as never) }
+  const enter = (token: string, more: object = { alone: true }) => { const now = Date.now(); a.ctx.store('devices').put({ id: 'm1', label: 'box', platform: 'darwin', tokenHash: sha(token), createdAt: now, lastSeenAt: now, expiresAt: now + 1e6, grant: 'owner', names: ['nB', '100.64.0.9'], ...more } as never) }
   const leave = async (token: string) => assert.equal((await a.req('POST', '/api/devices/me/leave', undefined, token)).status, 200)
   try {
     await link(a, b)
-    enter('t1')
-    const j = (await a.json<MeshJoinResponse>('POST', '/api/mesh/join', {}, 't1')).body.servers.find((s) => s.deviceToken)!
+    enter('t0', {}) // with a code, joined; then that sign-in ran out and it came in by itself
+    const j = (await a.json<MeshJoinResponse>('POST', '/api/mesh/join', {}, 't0')).body.servers.find((s) => s.deviceToken)!
+    enter('t1', { alone: true, meshIssued: a.ctx.store<{ id: string; meshIssued?: string[] }>('devices').get('m1')!.meshIssued })
     assert.equal((await b.json('GET', '/api/settings', undefined, j.deviceToken!)).status, 200)
     await leave('t1'); await meshIdle(a.ctx)
     assert.equal((await b.json('GET', '/api/settings', undefined, j.deviceToken!)).status, 401)
@@ -379,6 +380,89 @@ test('a computer that came in by itself and leaves ends what it got on the linke
     assert.equal((await linking).status, 400)
     assert.deepEqual(live(a).map((r) => r.id), a.ctx.store<{ id: string; linkRowId: string }>('mesh_peers').list().map((p) => p.linkRowId)) // the link with b only
   } finally { release(); slow.closeAllConnections(); slow.close(); a.close(); b.close() }
+})
+
+test('a computer that came in without a code gets no sign-in for the linked servers, and neither does what it added', async () => {
+  const a = await node('mac'), b = await node('sliger'), sha = (t: string) => createHash('sha256').update(t).digest('hex'), now = Date.now()
+  const row = (id: string, more: object) => a.ctx.store('devices').put({ id, label: id, platform: 'linux', tokenHash: sha(id), createdAt: now, lastSeenAt: now, expiresAt: now + 1e6, grant: 'owner', ...more } as never)
+  try {
+    await link(a, b)
+    const before = live(b).length
+    row('alone', { alone: true, names: ['nB'] }); row('child', { parentDeviceId: 'alone' }); row('m-phone', { platform: 'ios', parentDeviceId: 'child' }); row('coded', {})
+    for (const id of ['alone', 'child', 'm-phone']) {
+      const r = await a.json<{ error?: string }>('POST', '/api/mesh/join', {}, id)
+      assert.equal(r.status, 409, id)
+      assert.match(r.body.error!, /without a code.*pair it again with a code/i)
+    }
+    assert.equal(live(b).length, before)
+    assert.ok((await a.json<MeshJoinResponse>('POST', '/api/mesh/join', {}, 'coded')).body.servers.find((s) => s.deviceToken))
+    row('alone', { names: ['nB'] }) // paired again with a code
+    assert.ok((await a.json<MeshJoinResponse>('POST', '/api/mesh/join', {}, 'm-phone')).body.servers.find((s) => s.deviceToken))
+  } finally { a.close(); b.close() }
+})
+
+test('a linked server gives no sign-in to a computer its own owner removed or refused', async () => {
+  const a = await node('mac'), b = await node('sliger'), sha = (t: string) => createHash('sha256').update(t).digest('hex'), now = Date.now()
+  const row = (n: Node, id: string, more: object = {}) => n.ctx.store('devices').put({ id, label: id, platform: 'linux', tokenHash: sha(id), createdAt: now, lastSeenAt: now, expiresAt: now + 1e6, grant: 'owner', ...more } as never)
+  const join = async () => (await a.json<MeshJoinResponse>('POST', '/api/mesh/join', {}, 'm1')).body.servers.find((s) => s.name === 'sliger')!
+  try {
+    await link(a, b)
+    row(a, 'm1')
+    row(b, 'm1')
+    assert.equal((await b.json('DELETE', '/api/devices/m1')).status, 200)
+    const no = await join()
+    assert.equal(no.deviceToken, undefined)
+    assert.match(no.error!, /said no to that computer/)
+    row(b, 'm1') // paired there again with a code
+    const had = (await join()).deviceToken
+    assert.ok(had)
+    assert.equal((await b.json('PUT', '/api/devices/pair/tailnet', { lists: { removed: [], refused: [['m1']], unsure: false } })).status, 200)
+    assert.equal((await join()).deviceToken, undefined)
+    assert.equal((await b.json('POST', '/api/mesh/issue', { originDeviceId: 'me', label: 'x', platform: 'linux' }, tokenFor(a, await idOf(b)))).status, 400) // an id no route can name
+  } finally { a.close(); b.close() }
+})
+
+test('what an earlier sign-in got on the linked servers ends with the new one that took its place', async () => {
+  const a = await node('mac'), b = await node('sliger'), redeem = async () => {
+    const r = await fetch(a.base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: await code(a, { grant: 'owner' }), label: 'box', platform: 'linux', machineId: 'm1' }) })
+    assert.equal(r.status, 200)
+    return ((await r.json()) as { deviceToken: string }).deviceToken
+  }
+  const works = async (t: string) => (await b.json('GET', '/api/settings', undefined, t)).status === 200
+  try {
+    await link(a, b)
+    for (const end of ['leaves', 'runs out']) {
+      const t = await redeem(), its = (await a.json<MeshJoinResponse>('POST', '/api/mesh/join', {}, t)).body.servers.find((s) => s.deviceToken)!.deviceToken!
+      if (end === 'leaves') assert.equal((await a.req('POST', '/api/devices/me/leave', undefined, t)).status, 200)
+      else { const s = a.ctx.store<{ id: string; expiresAt?: number }>('devices'); s.put({ ...s.get('m1')!, expiresAt: 1 }) }
+      await meshIdle(a.ctx)
+      assert.ok(await works(its), end) // still good there
+      await redeem()
+      assert.equal((await a.json('DELETE', '/api/devices/m1')).status, 200)
+      await meshIdle(a.ctx)
+      assert.equal(await works(its), false, end)
+    }
+    await redeem()
+    assert.equal(a.ctx.store<{ id: string; meshIssued?: string[] }>('devices').get('m1')!.meshIssued, undefined) // nothing of it is left there
+  } finally { a.close(); b.close() }
+})
+
+test('undoing a link is no word about that computer: a new link code from there still works', async () => {
+  const a = await node('mac'), b = await node('sliger')
+  /** Over Tailscale the link row on `b` knows the computer of `a`; on loopback there is no such name. */
+  const name = () => { for (const r of live(b)) b.ctx.store('devices').put({ ...r, names: ['100.64.0.9'] } as never) }
+  const revoked = async (n: Node) => (await n.json<{ revoked: string[][] }>('GET', '/api/devices/pair/tailnet')).body.revoked
+  try {
+    const aId = await idOf(a), bId = await idOf(b)
+    for (const undo of [() => a.json('DELETE', `/api/mesh/peers/${bId}`), () => b.json('DELETE', `/api/mesh/peers/${aId}`)]) {
+      assert.equal((await link(a, b)).status, 200)
+      name()
+      assert.equal((await undo()).status, 200)
+      await meshIdle(a.ctx); await meshIdle(b.ctx)
+      assert.deepEqual([live(a), live(b)], [[], []])
+      assert.deepEqual([await revoked(a), await revoked(b)], [[], []])
+    }
+  } finally { a.close(); b.close() }
 })
 
 test('a link that is ended while the other server asks for a sign-in gives none', async () => {

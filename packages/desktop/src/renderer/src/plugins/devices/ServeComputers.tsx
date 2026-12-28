@@ -6,15 +6,7 @@ import { Banner, Button, Dialog, Spinner, Switch, useNow } from '../../ui'
 import { t } from '../../../../shared/i18n'
 import { rich } from '../../lib/i18nRich'
 import { newlyJoined } from './joined'
-
-const WHY: Record<Exclude<LocalServing['state'], 'on'>, string> = {
-  'no-tailscale': 'Tailscale is not installed on this computer.',
-  'no-address': 'Tailscale has no address yet. Sign in to Tailscale first.',
-  'server-down': 'This computer’s own server is not running.',
-  off: 'Off. Only this computer can use its server.',
-  restart: 'Saved. Restart Tabs to start listening.',
-  taken: 'Another program is using the address your other computers would use. Close it, then try again.',
-}
+import { servingText } from './devices'
 
 /** "Let other computers use this server": the local server's Tailscale listener, pairing by itself (its switch shows before the server is open, so it can be off from the start), and a code for another computer. Always the local server, whichever one is active.
  * A fragment of settings rows. `onChanged`: the server or the switch did, so what the other rows say may be old. */
@@ -27,6 +19,8 @@ export function ServeComputers({ again = 0, onChanged }: { again?: number; onCha
   useEffect(load, [load, again])
   useEffect(() => { window.addEventListener('boathouse:bind', load); return () => window.removeEventListener('boathouse:bind', load) }, [load])
   const change = (f: () => Promise<LocalServing>) => { setBusy(true); setErr(null); f().then((x) => { setS(x); onChanged?.() }).catch((e) => setErr(errText(e))).finally(() => setBusy(false)) }
+  const moving = s?.state === 'restart'
+  useEffect(() => { if (!moving) return; const i = setInterval(load, 5000); return () => clearInterval(i) }, [moving, load]) // asking also makes the app try again
   const on = s?.state === 'on', auto = useRef<HTMLInputElement>(null), pressed = useRef(false)
   const turnOn = () => { pressed.current = true; change(() => window.desktop.localServe!()) }
   useEffect(() => { // the button that had the keyboard focus is gone: on to the next control
@@ -36,12 +30,10 @@ export function ServeComputers({ again = 0, onChanged }: { again?: number; onCha
   }, [on, busy])
   return (
     <>
-      <SettingRow setting="devices.serve" label={t('Let other computers use this server')} desc={!s ? t('Checking…') : s.state === 'on'
-        ? `${t('On at {address}.', { address: s.address ?? '' })}${s.reachable ? '' : ` ${t('(not reachable from here)')}`} ${t('Computers you add can run Bots, tools and coding sessions for this server.')}`
-        : `${t(WHY[s.state])}${s.state === 'off' && s.autoPair ? ` ${t('Turned on, your other computers pair with this one by themselves, as described below.')}` : ''}`}>
+      <SettingRow setting="devices.serve" label={t('Let other computers use this server')} desc={s ? servingText(s) : t('Checking…')}>
         {!s ? <Spinner /> : on
           ? <span className="badge ok">{t('On')}</span>
-          : <Button size="sm" variant="primary" disabled={busy || s.state === 'no-tailscale' || s.state === 'no-address' || s.state === 'server-down'} loading={busy} onClick={turnOn}>{s.state === 'taken' ? t('Try again') : t('Turn on')}</Button>}
+          : <Button size="sm" variant="primary" disabled={busy || s.state === 'no-tailscale' || s.state === 'no-address' || s.state === 'server-down'} loading={busy} onClick={turnOn}>{s.state === 'off' ? t('Turn on') : t('Try again')}</Button>}
       </SettingRow>
       {s?.autoPair !== undefined && window.desktop.localAutoPair && (
         <SettingRow setting="devices.auto-pair" label={t('Pair my computers automatically')} desc={s.autoPair

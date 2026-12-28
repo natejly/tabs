@@ -44,7 +44,7 @@ test('tailscaleIp: missing, not up and garbage output each exit with what to do;
 })
 
 /** A fake server: records calls, answers like the real routes. */
-function fake(o: { bound?: string; restart?: boolean; status?: number; health?: 'ours' | 'other' | 'tunnel' | 'old' | 'noid' | 'down'; root?: string; /** How it answers the challenge: as the real server, not at all (an id is easy to copy), or with an answer the real server gave on its own port. */ proof?: 'none' | 'junk' | 'relayed' } = {}) {
+function fake(o: { bound?: string; /** What the server says of pairing by itself. */ auto?: 'on' | 'off' | 'wait'; restart?: boolean; status?: number; health?: 'ours' | 'other' | 'tunnel' | 'old' | 'noid' | 'down'; root?: string; /** How it answers the challenge: as the real server, not at all (an id is easy to copy), or with an answer the real server gave on its own port. */ proof?: 'none' | 'junk' | 'relayed' } = {}) {
   const health: { url: string; auth?: string }[] = []
   const calls: { method: string; path: string; auth?: string; body?: any; url: string }[] = []
   let bound = o.bound
@@ -60,7 +60,7 @@ function fake(o: { bound?: string; restart?: boolean; status?: number; health?: 
     const body = init.body ? JSON.parse(init.body as string) : undefined
     calls.push({ method: init.method!, path: u.pathname, auth: (init.headers as Record<string, string>).authorization, body, url })
     const json = (v: unknown, status = o.status ?? 200) => new Response(JSON.stringify(v), { status })
-    if (u.pathname === '/api/bind' && init.method === 'GET') return json({ hosts: ['127.0.0.1'], ...(bound ? { tailnetIp: bound } : {}) })
+    if (u.pathname === '/api/bind' && init.method === 'GET') return json({ hosts: ['127.0.0.1'], ...(bound ? { tailnetIp: bound } : {}), ...(o.auto ? { autoPair: o.auto } : {}) })
     if (u.pathname === '/api/bind') { bound = body.host; return json({ hosts: ['127.0.0.1', bound], tailnetIp: bound, ...(o.restart ? { restartRequired: true } : {}) }) }
     return json({ code: '123456', url: body.phone ? 'http://box.tail1.ts.net:4000' : body.url, expiresAt: 1_000_000 + 300_000, grant: body.grant, secrets: body.secrets })
   }) as unknown as typeof fetch
@@ -74,7 +74,7 @@ test('mint: sets the bind when none is set, mints with the chosen grant, prints 
   const s = fake()
   const lines = await mint(opts({ owner: true, secrets: true, bind: true, label: 'Mac' }), s.deps(() => '100.64.1.2'))
   assert.deepEqual(s.calls.map((c) => `${c.method} ${c.path}`), ['GET /api/bind', 'PUT /api/bind', 'POST /api/devices/pair/start'])
-  assert.deepEqual(s.calls[1]!.body, { host: '100.64.1.2' })
+  assert.deepEqual(s.calls[1]!.body, { host: '100.64.1.2', told: true })
   assert.deepEqual(s.calls[2]!.body, { url: 'http://100.64.1.2:4000', grant: 'owner', secrets: true, label: 'Mac' })
   const out = lines.join('\n')
   assert.match(out, /Address:\s+http:\/\/100\.64\.1\.2:4000/)
@@ -85,6 +85,33 @@ test('mint: sets the bind when none is set, mints with the chosen grant, prints 
   const link = /boathouse:\/\/join\?\S+/.exec(out)?.[0]
   assert.deepEqual(parseJoin(link ?? '')?.map((n) => [n.url, n.code]), [['http://100.64.1.2:4000', '123456']])
   assert.ok(!out.includes(TOKEN)) // the token is only ever sent, never printed
+})
+
+test('--bind says that the owner\'s computers then pair by themselves, and only then tells the server that it was said', async () => {
+  const puts = (s: ReturnType<typeof fake>) => s.calls.filter((c) => c.method === 'PUT').map((c) => c.body), line = /other computers on this Tailscale account pair with it by themselves/
+  const s = fake()
+  await mint(opts({ bind: true }), s.deps(() => '100.64.1.2'))
+  assert.match(s.asked[0]!.join('\n'), line)
+  assert.deepEqual(puts(s), [{ host: '100.64.1.2', told: true }])
+  // Opened before by something that did not say so: now it was said.
+  const w = fake({ bound: '100.64.1.9', auto: 'wait' })
+  await mint(opts({ bind: true }), w.deps(() => { throw new Error('tailscale must not be called') }))
+  assert.deepEqual(puts(w), [{ host: '100.64.1.9', told: true }])
+  for (const auto of ['on', 'off'] as const) { const x = fake({ bound: '100.64.1.9', auto }); await mint(opts({ bind: true }), x.deps(() => '')); assert.deepEqual(puts(x), [], auto) }
+  // Without --bind nothing is said, so nothing is sent.
+  const n = fake({ bound: '100.64.1.9', auto: 'wait' })
+  await mint(opts(), n.deps(() => ''))
+  assert.doesNotMatch(n.asked[0]!.join('\n'), line)
+  assert.deepEqual(puts(n), [])
+  // The hosted setup script keeps what --runner prints to itself.
+  const r = fake(), again = fake({ bound: '100.64.1.9', auto: 'wait' })
+  await mint(opts({ runner: true, bind: true }), r.deps(() => '100.64.1.2')); await mint(opts({ runner: true, bind: true }), again.deps(() => ''))
+  assert.doesNotMatch(r.asked[0]!.join('\n'), line)
+  assert.deepEqual([puts(r), puts(again)], [[{ host: '100.64.1.2' }], []])
+  // Said no: nothing is sent at all.
+  const no = fake()
+  await assert.rejects(mint(opts({ bind: true }), no.deps(() => '100.64.1.2', false)), /Cancelled/)
+  assert.deepEqual(no.calls, [])
 })
 
 test('mint: talks only to loopback, sends the owner token, defaults to a limited code, skips tailscale when a bind is already set', async () => {

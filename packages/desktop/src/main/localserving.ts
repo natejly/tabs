@@ -22,7 +22,7 @@ const call = async <T>(d: ServingDeps, method: string, path: string, body?: unkn
 }
 const port = (d: ServingDeps) => new URL(d.localUrl).port || '80'
 
-/** Whether other computers on the tailnet can reach this server now, and at what address. */
+/** Whether other computers on the tailnet can reach this server now, and at what address. `restart` with an address: it is still at that one, which this computer no longer has (keepAddress). */
 export async function servingStatus(d: ServingDeps): Promise<LocalServing> {
   const ts = await d.tailscaleIp()
   if (!ts.installed) return { state: 'no-tailscale' }
@@ -31,17 +31,27 @@ export async function servingStatus(d: ServingDeps): Promise<LocalServing> {
   try { bind = await call<BindStatus>(d, 'GET', '/api/bind') } catch { return { state: 'server-down', ip: ts.ip } }
   const live = !!(bind.tailnetIp && bind.hosts.includes(bind.tailnetIp))
   const said = await call<{ on?: boolean }>(d, 'GET', '/api/devices/pair/tailnet').catch(() => null), auto = typeof said?.on === 'boolean' ? { autoPair: said.on } : {}
+  const at = `http://${bind.tailnetIp}:${port(d)}`
+  if (bind.tailnetIp && bind.tailnetIp !== ts.ip) return { state: 'restart', ip: ts.ip, address: at, ...auto }
   if (!live) return { state: bind.taken ? 'taken' : bind.restartRequired || bind.tailnetIp ? 'restart' : 'off', ip: ts.ip, ...auto }
-  const address = `http://${bind.tailnetIp}:${port(d)}`
-  return { state: 'on', ip: ts.ip, address, reachable: await d.reachable(bind.tailnetIp!), ...auto }
+  return { state: 'on', ip: ts.ip, address: at, reachable: await d.reachable(bind.tailnetIp!), ...auto }
 }
 
-/** Sets the local server's Tailscale listener to this computer's tailnet address (adds a listener on the tailnet only; loopback stays). */
+/** Sets the local server's Tailscale listener to this computer's tailnet address (adds a listener on the tailnet only; loopback stays). `told`: the page with the button says that own computers then pair by themselves. */
 export async function enableServing(d: ServingDeps): Promise<LocalServing> {
   const ts = await d.tailscaleIp()
   if (!ts.installed || !ts.ip || !isTailnetBindHost(ts.ip)) return servingStatus(d)
-  await call<BindStatus>(d, 'PUT', '/api/bind', { host: ts.ip })
+  await call<BindStatus>(d, 'PUT', '/api/bind', { host: ts.ip, told: true })
   return servingStatus(d)
+}
+
+/** The server listens at the Tailscale address it was opened with, and that can change: an open one is opened again at the address of now. It is asked every minute, so one that did not work is tried again; Tailscale only when the server is open. */
+export async function keepAddress(d: ServingDeps): Promise<void> {
+  const bind = await call<BindStatus>(d, 'GET', '/api/bind')
+  if (!bind.tailnetIp) return
+  const { ip } = await d.tailscaleIp()
+  if (!ip || !isTailnetBindHost(ip) || bind.hosts.includes(ip) || (bind.taken && bind.tailnetIp === ip)) return // taken: the owner closes that program and presses Try again
+  await call<BindStatus>(d, 'PUT', '/api/bind', { host: ip })
 }
 
 /** This computer's own server, as pairing by itself goes by it. Computers are groups of names (backends.ts namesOf). `wait`: the owner was not told yet that it pairs by itself. */
@@ -82,6 +92,9 @@ export async function mintComputerCode(d: ServingDeps): Promise<ComputerCode> {
   const c = await call<PairStartResponse>(d, 'POST', '/api/devices/pair/start', { url: s.address, grant: 'owner', secrets: false })
   return { address: s.address, code: c.code, expiresAt: c.expiresAt, command: `tabs-daemon join ${s.address} ${c.code}`, link: encodeJoin([{ name: hostname().replace(/\.local$/, ''), url: s.address, code: c.code }]) }
 }
+
+/** The sign-ins (device ids) with full control of this computer's own server. */
+export const fullControl = async (d: ServingDeps): Promise<string[]> => (await call<Device[]>(d, 'GET', '/api/devices')).filter((x) => x.grant === 'owner' && !x.scope).map((x) => x.id)
 
 /** Computers paired with the local server (no phones, not the home computer): the Add a computer dialog polls this to show the new one pair and connect. */
 export async function localComputers(d: ServingDeps): Promise<LocalComputer[]> {

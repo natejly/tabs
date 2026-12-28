@@ -24,8 +24,10 @@ let reqListener: ((req: IncomingMessage, res: ServerResponse) => void) | null = 
 let onUpgrade: Upgrade | null = null
 let port = 0
 let extra: Server | null = null
+let open = new Map<Duplex, ServerResponse | undefined>() // the connections `extra` took, with the last answer on each
 let hosts = [LOCAL_HOST]
 let gen = 0
+const LAST_ANSWER_MS = 1000
 let taken = '' // the address another program held when this one last asked for it
 
 export function bindHosts(): string[] { return hosts.slice() }
@@ -64,37 +66,47 @@ export const busyPortText = (port: number): string => `Port ${port} is already i
 function listen(host: string | null): Promise<{ restartRequired: boolean }> {
   if (!reqListener || !port) return Promise.resolve({ restartRequired: host !== null })
   if (host !== null && !isTailnetBindHost(host)) return Promise.resolve({ restartRequired: true })
+  if (host !== null && extra && hosts.includes(host)) return Promise.resolve({ restartRequired: false }) // opening it again would only throw everyone out
   const g = ++gen
   taken = ''
-  const drop = () => new Promise<void>((resolve) => {
-    const prev = extra
-    extra = null
-    hosts = [LOCAL_HOST]
-    if (!prev) resolve()
-    else prev.close(() => resolve())
-  })
-  if (host === null) return drop().then(() => ({ restartRequired: false }))
-  return drop().then(() => new Promise((resolve) => {
-    if (g !== gen) return resolve({ restartRequired: true })
-    const s = createServer(reqListener!)
+  drop()
+  if (host === null) return Promise.resolve({ restartRequired: false })
+  return new Promise((resolve) => {
+    const s = createServer(reqListener!), mine: typeof open = new Map()
     configureServer(s)
+    s.on('connection', (sock) => { mine.set(sock, undefined); sock.once('close', () => mine.delete(sock)) })
+    s.prependListener('request', (_q, res) => { if (res.socket) mine.set(res.socket, res) })
     if (onUpgrade) s.on('upgrade', onUpgrade)
     const fail = (err: NodeJS.ErrnoException) => {
       log.error('server', '[server] extra bind', { extra: err.message })
       s.close()
       if (g === gen && err.code === 'EADDRINUSE') taken = host
-      if (g === gen) resolve({ restartRequired: true })
+      resolve({ restartRequired: true })
     }
     s.once('error', fail)
     s.listen(port, host, () => {
       s.off('error', fail)
       s.on('error', (err) => log.error('server', '[server] extra bind', { extra: err.message }))
-      if (g !== gen) { s.close(); return }
+      if (g !== gen) { s.close(); return resolve({ restartRequired: true }) } // a later call decides
       extra = s
+      open = mine
       hosts = [LOCAL_HOST, host]
       resolve({ restartRequired: false })
     })
-  }))
+  })
+}
+/** Stops listening on the added address and ends what came in there: event streams, terminals and links stay open for days otherwise. */
+function drop(): void {
+  const socks = open
+  extra?.close()
+  extra = null
+  open = new Map()
+  hosts = [LOCAL_HOST]
+  for (const [sock, res] of socks) {
+    if (res && !res.headersSent) res.setHeader('connection', 'close') // it gets its answer first: the request that turned this off may have come this way
+    else sock.destroy()
+  }
+  if (socks.size) setTimeout(() => { for (const sock of socks.keys()) sock.destroy() }, LAST_ANSWER_MS).unref()
 }
 
 export function bindView(ctx: Ctx): BindStatus {

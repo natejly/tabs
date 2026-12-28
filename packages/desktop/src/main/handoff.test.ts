@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import type { Backend } from '@tabs/protocol'
 import { claimDaemonState, exitReason, readDaemonState, standaloneOwner as daemonSideOwner } from '../../../daemon/src/state.js'
 import { loadServers, saveServer } from '../../../daemon/src/servers.js'
-import { desktopEntries, dropDeadJoin, heldPairing, joinedInTerminal, refreshHandoff, reusablePairing, standaloneOwner, writeHandoff } from './handoff'
+import { desktopEntries, dropDeadJoin, dropJoin, heldPairing, joinedInTerminal, refreshHandoff, reusablePairing, standaloneOwner, writeHandoff } from './handoff'
 
 const B = (id: string, kind: 'local' | 'remote', url: string, token = ''): Backend => ({ id, name: id, url, token, kind, pairedAt: 0, lastUsedAt: 0 })
 const backends = [B('local', 'local', 'http://localhost:4000'), B('mac', 'remote', 'http://100.1.1.1:4000/', 'tok-mac')]
@@ -216,4 +216,17 @@ test('joinedInTerminal: a server the daemon serves whatever the app says', () =>
   assert.equal(joinedInTerminal(r, 'mine'), true, 'whatever address the app holds it under')
   assert.equal(joinedInTerminal(r, 'made-again-in-the-app'), false, 'the terminal pairing there is dead')
   assert.equal(joinedInTerminal(r, desktopEntries(backends)[0]!.deviceToken), false, 'handed over by the app')
+})
+
+test('dropJoin: a join made in the terminal goes when its access here ended; what the app handed over and the others stay', () => {
+  const r = root(), file = join(r, 'daemon-servers.json'), tokens = () => (JSON.parse(readFileSync(file, 'utf8')) as { deviceToken: string }[]).map((e) => e.deviceToken)
+  saveServer(r, { url: 'http://100.64.0.5:4000', deviceToken: 'mine' })
+  saveServer(r, { url: 'http://100.64.0.6:4000', deviceToken: 'other' })
+  writeHandoff(r, desktopEntries(backends))
+  const all = tokens()
+  dropJoin(r, 'nobody'); dropJoin(r, desktopEntries(backends)[0]!.deviceToken)
+  assert.deepEqual(tokens(), all)
+  dropJoin(r, 'mine')
+  assert.deepEqual(tokens(), all.filter((t) => t !== 'mine'))
+  dropJoin(root(), 'mine') // no list at all
 })

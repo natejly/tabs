@@ -4,12 +4,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Backend } from '@tabs/protocol'
-import { keepOut, fallbackChoices, instanceNameOf, LOCAL_ID, nameForUrl, namesOf, otherAddresses, readBackends, refusedBefore, removeBackend, removedAfter, sharesId, renameBackend, servable, setRoutes, toViews, upsertRemote } from './backends'
+import { afterRevoked, endedHere, keepOut, fallbackChoices, instanceNameOf, LOCAL_ID, nameForUrl, namesOf, otherAddresses, readBackends, refusedBefore, removeBackend, removedAfter, sharesId, renameBackend, servable, setRoutes, signInsOf, signInsWith, toViews, upsertRemote, type Entry } from './backends'
 
 const L = { url: 'http://localhost:4000', name: 'Mac (local)' }
 let n = 0
 const id = () => `id${++n}`
-const remote = (o: Partial<Backend> & { id: string }): Backend => ({ name: o.id, url: `http://100.99.2.${o.id.length}:4000`, token: `tok-${o.id}`, kind: 'remote', pairedAt: 1, lastUsedAt: 1, ...o })
+const remote = (o: Partial<Entry> & { id: string }): Entry => ({ name: o.id, url: `http://100.99.2.${o.id.length}:4000`, token: `tok-${o.id}`, kind: 'remote', pairedAt: 1, lastUsedAt: 1, ...o })
 
 test('an old remoteServer migrates into the list and stays active; local is always first', () => {
   const r = readBackends({ remoteServer: { url: 'http://100.99.2.50:4000', token: 'T' } }, L, 5, id)
@@ -179,6 +179,46 @@ test('the same computer at a new address updates its entry and keeps the owner\'
   const b = also.backends.find((x) => x.id === 'a')!
   assert.deepEqual([also.backends.length, b.url, b.routes], [2, 'https://a.tail1.ts.net', ['http://100.64.0.9:4000']], 'the same pairing: the address the token was given at stays first')
   assert.equal(upsertRemote(l, { url: 'https://a.tail1.ts.net/', token: T, name: 'a' }, 5, id).backends.find((x) => x.id === 'a')!.routes, undefined)
+})
+
+test('one whose access was ended here runs nothing here either; a link for part of this server says nothing about it, nor one computer about another', () => {
+  const x = remote({ id: 'x', url: 'http://100.64.0.6:4000', machineId: 'm-x' }), y = remote({ id: 'y', url: 'http://100.64.0.7:4000', machineId: 'm-y' })
+  const after = (l: Entry[], revoked: string[][], inside: string[][] = []) => (afterRevoked(l, { revoked, inside }) ?? []).map((b) => [b.id, b.noServe, b.ended])
+  const lost = [['x', true, true], ['y', undefined, undefined]]
+  assert.deepEqual(after([x, y], [['m-x', '100.64.0.6']]), lost)
+  assert.deepEqual(after([x, y], [['made-up', 'n-x', '100.64.0.6', 'x.t1.ts.net']]), lost) // it came in by itself under another id
+  assert.deepEqual(after([x, y], [['m-x', '100.64.0.6']], [['link', '100.64.0.6']]), lost) // what is left is a link only
+  assert.deepEqual(after([{ ...x, machineId: undefined }, y], [['m-x', '100.64.0.6']]), lost) // from before the list said which computer it is
+  assert.deepEqual(after([x, y], [['link', '100.64.0.6']]), []) // Unlink ends these, and they come back
+  assert.deepEqual(after([x, y], [['made-up', 'n-x', '100.64.0.6']], [['m-x', '100.64.0.6']]), []) // still in
+  assert.deepEqual(after([x, y], [['m-z', '100.64.0.8']]), [])
+  assert.deepEqual(after([{ ...x, noServe: true }], [['m-x']]), []) // the owner's own no stays that
+  const twin = { ...y, machineId: 'm-x' }
+  assert.deepEqual(after([x, twin], [['m-x', '100.64.0.6']]), [['x', true, true], ['y', undefined, undefined]]) // a copied data folder: the address tells which
+  assert.equal(endedHere(x, [x, y], { revoked: [['m-x']], inside: [] }), true)
+})
+
+test('a yes by hand holds while the server here still has the old Revoke, and no longer than that', () => {
+  const x = remote({ id: 'x', url: 'http://100.64.0.6:4000', machineId: 'm-x', noServe: true, ended: true }), out = { revoked: [['m-x']], inside: [] as string[][] }
+  const [yes] = upsertRemote([x], { url: x.url, token: x.token, name: 'x', noServe: false }).backends
+  assert.deepEqual([yes!.noServe, yes!.ended, yes!.letIn], [undefined, undefined, true])
+  assert.equal(afterRevoked([yes!], out), null)
+  const [now] = afterRevoked([yes!], { revoked: [], inside: [['m-x']] })!
+  assert.equal(now!.letIn, undefined)
+  assert.equal(afterRevoked([now!], out)![0]!.noServe, true)
+  const [same] = upsertRemote([x], { url: x.url, token: 'T2', name: 'x' }).backends, [no] = upsertRemote([yes!], { url: x.url, token: 'T2', name: 'x', noServe: true }).backends
+  assert.deepEqual([same!.noServe, same!.ended], [true, true]) // nobody asked the owner
+  assert.deepEqual([no!.noServe, no!.ended, no!.letIn], [true, undefined, undefined])
+  const kept = readBackends({ backends: [L, { ...x, oneWay: true }, { ...remote({ id: 'zz' }), letIn: true }] as never }, L).backends
+  assert.deepEqual(kept.slice(1).map((b) => [b.ended, b.oneWay, b.letIn]), [[true, true, undefined], [undefined, undefined, true]])
+})
+
+test('the sign-ins of one computer: by its id, its addresses, and all that Tailscale names alike; a claimed id is no address', () => {
+  const inside = [['m-x', '100.64.0.6'], ['second', 'n-x', '100.64.0.6', 'x.t1.ts.net'], ['link', 'x.t1.ts.net'], ['m-y', 'n-y', '100.64.0.7']]
+  assert.deepEqual(signInsOf({ url: 'http://100.64.0.6:4000', machineId: 'm-x' }, inside), ['m-x', 'second', 'link'])
+  assert.deepEqual(signInsWith('link', inside), ['second', 'link'])
+  assert.deepEqual(signInsWith('m-x', inside), ['m-x', 'second'])
+  assert.deepEqual(signInsOf({ url: 'http://100.64.0.9:4000', machineId: '100.64.0.7' }, inside), [])
 })
 
 test('pairing again at another address of a server in the list does not list it twice: the pairing (token) is what it is known by', () => {

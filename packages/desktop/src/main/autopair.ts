@@ -1,6 +1,7 @@
 import type { Backend, TailnetComputer } from '@tabs/protocol'
 import type { DeviceProof } from '@tabs/protocol/proof'
-import { namesOf, refusedBefore } from './backends'
+import { t } from '../shared/i18n'
+import { namesOf, refusedBefore, type Entry } from './backends'
 import type { Own } from './localserving'
 // The owner's own computers pair by themselves: each that is open to others looks for the rest every minute and asks for its own direction, so both appear and no code is made (that would end one the
 // owner is looking at). It also keeps those pairings working. Pure (everything injected) so it can be unit-tested; pairing.ts has the asking itself, the server decides who may (devices/index.ts, vouch.ts).
@@ -9,10 +10,12 @@ import type { Own } from './localserving'
 export type Answer = 'paired' | 'later' | { error: string; removed?: boolean }
 export type At = TailnetComputer & { url: string }
 export interface AutoPairDeps {
+  /** Keeps this computer's own server at its Tailscale address, which can change. */
+  readdress(): Promise<void>
   /** This computer's own server; undefined while it does not answer. */
   own(): Promise<Own | undefined>
   computers(removed: readonly string[][]): Promise<TailnetComputer[]>
-  backends(): readonly Backend[]
+  backends(): readonly Entry[]
   /** The computers not to pair with again, each by its names (backends.ts namesOf). */
   removed(): string[][]
   /** Keeps that one of them removed this computer. */
@@ -80,12 +83,12 @@ export class AutoPair {
 
   private away = (own?: Own): string[][] => [...this.d.removed(), ...(own?.revoked ?? [])]
   private computers = async (own?: Own): Promise<readonly TailnetComputer[]> => (this.seen = await this.d.computers(this.away(own)))
-  private entry = (c: TailnetComputer): Backend | undefined => (c.paired ? this.d.backends().find((b) => b.id === c.backendId) : undefined)
+  private entry = (c: TailnetComputer): Entry | undefined => (c.paired ? this.d.backends().find((b) => b.id === c.backendId) : undefined)
 
-  /** Its sign-in here, by any of its names. The machine id does not count for one that comes from another computer in the list: two may have the same. */
+  /** Its sign-in here, by any of its names. The machine id does not count for one that comes from another computer in the list: two may have the same, and one may give another's address as its own id. */
   private inside(c: TailnetComputer, names: readonly string[], own?: Own): string[] | undefined {
-    const its = (x: TailnetComputer) => called(x).filter((n) => n !== x.machineId), g = own?.inside.find((x) => meet(x, its(c))) ?? own?.inside.find((x) => meet(x, names))
-    return g && !meet(g, its(c)) && this.seen.some((x) => x !== c && meet(g, its(x))) ? undefined : g
+    const from = (g: readonly string[], x: TailnetComputer) => meet(g.slice(1), called(x).filter((n) => n !== x.machineId)), g = own?.inside.find((x) => from(x, c)) ?? own?.inside.find((x) => meet(x, names))
+    return g && !from(g, c) && this.seen.some((x) => x !== c && from(g, x)) ? undefined : g
   }
   private plan(c: TailnetComputer, own?: Own): TailnetComputer {
     const b = this.entry(c), names = [...called(c), ...(b ? namesOf(b) : [])], here = this.inside(c, names, own), on = !!own?.open && own.on && !own.wait
@@ -95,9 +98,10 @@ export class AutoPair {
       // Only a sign-in that ran out is replaced by itself: whoever else is at that address cannot say so, and the old one may still work.
       if (sign === 'expired' && on && b?.grant === 'owner' && !b.noServe) return this.asking(not)
       if (sign === 'expired' || sign === 'stranger' || c.moved) return { ...over, said: OVER }
-      if (here) return { ...c, both: true }
       const ended = !!own?.revoked.some((g) => meet(g, names)) // the owner took its access here away: it stays out until a code
-      return on && !ended && c.auto && b && !b.noServe && this.d.now() - b.pairedAt < SOON ? { ...c, alone: 'soon' } : c
+      if (b?.noServe) return { ...c, ...this.oneWay(here, !!b.ended) }
+      if (here) return { ...c, both: true }
+      return on && !ended && c.auto && b && !b.oneWay && this.d.now() - b.pairedAt < SOON ? { ...c, alone: 'soon' } : c
     }
     if (c.removed) return here ? { ...c, inside: here[0]! } : c
     if (!c.auto || !c.url) return c
@@ -105,6 +109,12 @@ export class AutoPair {
     if (!on || c.twin !== undefined) return c
     if (refusedBefore(this.d.backends(), { url: c.url, machineId: c.machineId ?? '' })) return { ...c, said: UNSURE } // only a press pairs it
     return this.asking(c)
+  }
+  /** What a paired one whose server may run nothing here can still do. */
+  private oneWay(here: string[] | undefined, ended: boolean): { said: string; inside?: string } {
+    if (ended) return here ? { inside: here[0]!, said: t('This computer can use it. Its access here was ended and it can run no commands here, but it still has a sign-in for part of this computer, such as coding sessions.') }
+      : { said: t('This computer can use it. Its access here was ended, so it can neither use this computer nor run anything here.') }
+    return { said: here ? t('Each can use the other\'s server, but it may not run commands directly here, as you chose.') : t('This computer can use it. It may not run anything here, as you chose.') }
   }
   private asking(c: TailnetComputer): TailnetComputer {
     const no = this.no.get(c.url!)
@@ -131,6 +141,7 @@ export class AutoPair {
   }
 
   private async round(): Promise<void> {
+    await this.d.readdress().catch(() => {}) // also with the switch off: those paired already look for it
     const own = await this.d.own()
     try {
       if (!own?.open || !own.on) return // before Tailscale is asked anything: this is every minute on every computer

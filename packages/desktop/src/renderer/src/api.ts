@@ -207,7 +207,7 @@ async function original(path: string): Promise<Response> {
 /** Server-rendered preview (404 = none). */
 async function thumb(type: string, id: string, v?: number): Promise<Blob> {
   const conn = await getConnection()
-  const res = await fetch(`${conn.url}/api/thumb/${type}/${id}${v ? `?v=${v}` : ''}`, { headers: { authorization: `Bearer ${conn.token}` } })
+  const res = await fetch(`${conn.url}/api/thumb/${type}/${encodeURIComponent(id)}${v ? `?v=${v}` : ''}`, { headers: { authorization: `Bearer ${conn.token}` } })
   if (!res.ok) throw new ApiError(res.status, 'No preview')
   return res.blob()
 }
@@ -239,33 +239,33 @@ export const api = {
   /** Bots whose newest outcome is an error (agent id -> session id); older servers and mock mode have none. */
   failedChats: async () => (isMock() ? {} : req<Record<string, { sessionId: string; seq: number }>>('GET', '/api/agents/failed')),
   createAgent: (input: AgentInput) => req<Agent>('POST', '/api/agents', input),
-  updateAgent: (id: string, input: AgentPatch) => req<Agent>('PATCH', `/api/agents/${id}`, input),
+  updateAgent: (id: string, input: AgentPatch) => req<Agent>('PATCH', `/api/agents/${encodeURIComponent(id)}`, input),
   /** This chat's own model and effort (owner-only to write); null clears a pick so the chat follows the Bot again. */
-  chatPrefs: (id: string) => req<ChatPrefsView>('GET', `/api/agents/${id}/chatprefs`),
-  setChatPrefs: (id: string, patch: { [K in keyof ChatPrefs]: ChatPrefs[K] | null }) => req<ChatPrefsView>('PUT', `/api/agents/${id}/chatprefs`, patch),
+  chatPrefs: (id: string) => req<ChatPrefsView>('GET', `/api/agents/${encodeURIComponent(id)}/chatprefs`),
+  setChatPrefs: (id: string, patch: { [K in keyof ChatPrefs]: ChatPrefs[K] | null }) => req<ChatPrefsView>('PUT', `/api/agents/${encodeURIComponent(id)}/chatprefs`, patch),
   /** New-Bot step 1: name, role, look and a duplicate check from a one-line description. */
   botidSuggest: (description: string) => req<BotIdSuggestion>('POST', '/api/botid/suggest', { description }),
   /** Add a job to an existing Bot's instructions. */
   /** Regenerate a Bot's avatar parts (server asks a cheap model; falls back to rules). */
-  regenAvatar: (id: string) => req<Agent>('POST', `/api/botid/avatar/${id}`),
+  regenAvatar: (id: string) => req<Agent>('POST', `/api/botid/avatar/${encodeURIComponent(id)}`),
   /** Dress a Bot from an archetype preset (omit `archetype` to use the detected one). */
-  applyArchetype: (id: string, archetype?: string) => req<Agent>('POST', `/api/botid/avatar/${id}?mode=archetype${archetype ? `&archetype=${encodeURIComponent(archetype)}` : ''}`),
+  applyArchetype: (id: string, archetype?: string) => req<Agent>('POST', `/api/botid/avatar/${encodeURIComponent(id)}?mode=archetype${archetype ? `&archetype=${encodeURIComponent(archetype)}` : ''}`),
   botidAppend: (agentId: string, text: string) => req<Agent>('POST', '/api/botid/append', { agentId, text }),
-  deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${id}`),
-  freshSession: (id: string) => req<unknown>('POST', `/api/agents/${id}/fresh`),
-  threadTags: (id: string, sid: string, tags: string[]) => req<import('@tabs/protocol').ThreadInfo>('POST', `/api/agents/${id}/threads/${encodeURIComponent(sid)}/tags`, { tags }),
-  threads: (id: string) => req<import('@tabs/protocol').ThreadInfo[]>('GET', `/api/agents/${id}/threads`),
-  context: (id: string) => req<ContextResponse>('GET', `/api/agents/${id}/context`),
-  systemPrompt: (id: string) => req<SystemPromptResponse>('GET', `/api/agents/${id}/context/system`),
-  contextBlock: (id: string, blockId: string) => req<ContextBlock>('GET', `/api/agents/${id}/context/blocks/${encodeURIComponent(blockId)}`),
-  ctxPanel: (id: string) => req<CtxPanelResponse>('GET', `/api/agents/${id}/ctxpanel`),
-  setChatScope: (id: string, patch: Record<string, unknown>) => req<CtxPanelResponse>('PUT', `/api/agents/${id}/ctxpanel/scope`, patch),
-  exactRequest: (id: string, full = false) => req<ExactRequest>('GET', `/api/agents/${id}/ctxpanel/request${full ? '?full=1' : ''}`),
-  previewContext: (id: string, ctx: ContextOverride) => req<ContextResponse>('POST', `/api/agents/${id}/context/preview`, ctx),
+  deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${encodeURIComponent(id)}`),
+  freshSession: (id: string) => req<unknown>('POST', `/api/agents/${encodeURIComponent(id)}/fresh`),
+  threadTags: (id: string, sid: string, tags: string[]) => req<import('@tabs/protocol').ThreadInfo>('POST', `/api/agents/${encodeURIComponent(id)}/threads/${encodeURIComponent(sid)}/tags`, { tags }),
+  threads: (id: string) => req<import('@tabs/protocol').ThreadInfo[]>('GET', `/api/agents/${encodeURIComponent(id)}/threads`),
+  context: (id: string) => req<ContextResponse>('GET', `/api/agents/${encodeURIComponent(id)}/context`),
+  systemPrompt: (id: string) => req<SystemPromptResponse>('GET', `/api/agents/${encodeURIComponent(id)}/context/system`),
+  contextBlock: (id: string, blockId: string) => req<ContextBlock>('GET', `/api/agents/${encodeURIComponent(id)}/context/blocks/${encodeURIComponent(blockId)}`),
+  ctxPanel: (id: string) => req<CtxPanelResponse>('GET', `/api/agents/${encodeURIComponent(id)}/ctxpanel`),
+  setChatScope: (id: string, patch: Record<string, unknown>) => req<CtxPanelResponse>('PUT', `/api/agents/${encodeURIComponent(id)}/ctxpanel/scope`, patch),
+  exactRequest: (id: string, full = false) => req<ExactRequest>('GET', `/api/agents/${encodeURIComponent(id)}/ctxpanel/request${full ? '?full=1' : ''}`),
+  previewContext: (id: string, ctx: ContextOverride) => req<ContextResponse>('POST', `/api/agents/${encodeURIComponent(id)}/context/preview`, ctx),
   findInThread: (id: string, text: string, sessionId: string) =>
-    req<{ matches: { entryId: string; seq: number }[] }>('GET', `/api/agents/${id}/transcript/find${q({ q: text, sessionId })}`),
+    req<{ matches: { entryId: string; seq: number }[] }>('GET', `/api/agents/${encodeURIComponent(id)}/transcript/find${q({ q: text, sessionId })}`),
   transcript: (id: string, before?: number, limit = 100, sessionId?: string) =>
-    req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit, sessionId })}`),
+    req<TranscriptResponse>('GET', `/api/agents/${encodeURIComponent(id)}/transcript${q({ before, limit, sessionId })}`),
   // chat
   sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[], viewing?: ViewingRef, mentions?: MentionChip[], queue?: boolean, replyTo?: string, messageId?: string, flags?: { now?: boolean; parallel?: boolean }) =>
     sendingOne(messageId ?? crypto.randomUUID(), (id) => req<SendPromptResponse>('POST', '/api/sendPrompt', {
@@ -292,14 +292,14 @@ export const api = {
   steerReplan: (agentId: string, sessionId: string, text?: string) => req<unknown>('POST', '/api/steerplan/replan', { agentId, sessionId, ...(text ? { text } : {}) }),
   steerReplanAnswer: (agentId: string, sessionId: string, accept: boolean) => req<unknown>('POST', '/api/steerplan/replan/answer', { agentId, sessionId, accept }),
   steerPause: (agentId: string, sessionId: string, paused: boolean) => req<unknown>('POST', '/api/steerplan/pause', { agentId, sessionId, paused }),
-  chatRules: (agentId: string) => req<ChatRule[]>('GET', `/api/agents/${agentId}/chat-rules`),
-  revokeChatRule: (agentId: string, id: string) => req<{ ok: true }>('DELETE', `/api/agents/${agentId}/chat-rules/${id}`),
+  chatRules: (agentId: string) => req<ChatRule[]>('GET', `/api/agents/${encodeURIComponent(agentId)}/chat-rules`),
+  revokeChatRule: (agentId: string, id: string) => req<{ ok: true }>('DELETE', `/api/agents/${encodeURIComponent(agentId)}/chat-rules/${encodeURIComponent(id)}`),
   /** Fire-and-forget; at most once per 60 s per agent; never throws. */
   prewarm: (agentId: string): void => {
     const now = Date.now()
     if (now - (lastPrewarm.get(agentId) ?? 0) < PREWARM_MIN_GAP_MS) return
     lastPrewarm.set(agentId, now)
-    void req('POST', `/api/agents/${agentId}/prewarm`).catch(() => {})
+    void req('POST', `/api/agents/${encodeURIComponent(agentId)}/prewarm`).catch(() => {})
   },
   pendingApprovals: () => req<PendingApproval[]>('GET', '/api/approvals'),
   denyAllApprovals: () => req<{ denied: number }>('POST', '/api/approvals/deny-all'),
@@ -334,7 +334,7 @@ export const api = {
   },
   dbStorage: () => req<{ bytes: number; walBytes: number; reclaimableBytes: number; suggested: boolean; freeDiskBytes: number }>('GET', '/api/tabscli/db'),
   providerUpdates: (refresh = false) => req<ProviderUpdateState>('GET', `/api/provider-updates${refresh ? '?refresh=1' : ''}`),
-  providerUpdateRun: (id: string, op: 'install' | 'update') => req<ProviderUpdateState>('POST', `/api/provider-updates/${id}/${op}`, {}),
+  providerUpdateRun: (id: string, op: 'install' | 'update') => req<ProviderUpdateState>('POST', `/api/provider-updates/${encodeURIComponent(id)}/${op}`, {}),
   providerUpdateAll: () => req<ProviderUpdateState>('POST', '/api/provider-updates/update-all', {}),
   /** Other agents found on this Mac (Gemini, OpenCode, Kiro, Pi and the rest of the Other agents presets). */
   detectedAgents: () => req<{ agents: { id: string; name: string; command: string; path: string }[] }>('GET', '/api/provider-updates/detected'),
@@ -346,13 +346,13 @@ export const api = {
   usageRange: (range: UsageRange, granularity: 'hour' | 'day' = 'day') => req<UsageRangeResponse>('GET', `/api/usage/range${q({ range, granularity })}`),
   secretProviders: () => req<{ providers: SecretProviderView[] }>('GET', '/api/secrets/providers'),
   secretProviderAdd: (b: SecretProviderBody) => req<{ providers: SecretProviderView[] }>('POST', '/api/secrets/providers', b),
-  secretProviderRemove: (id: string) => req<{ providers: SecretProviderView[] }>('DELETE', `/api/secrets/providers/${id}`),
+  secretProviderRemove: (id: string) => req<{ providers: SecretProviderView[] }>('DELETE', `/api/secrets/providers/${encodeURIComponent(id)}`),
   secretCheck: (b: { provider: string; ref: string }) => req<SecretCheckResult>('POST', '/api/secrets/check', b),
   usageSources: () => req<UsageSourcesResponse>('GET', '/api/usage/sources'),
   usageSourceAdd: (b: { kind: 'http' | 'cliproxy'; label?: string; url: string; key?: string; profile?: string | null }) => req<UsageSourcesResponse>('POST', '/api/usage/sources', b),
   usageSourceTest: (b: { kind: 'http' | 'cliproxy'; url: string; key?: string }) => req<{ ok: boolean; accounts?: number; unreadProviders?: string[]; error?: string }>('POST', '/api/usage/sources/test', b),
-  usageSourceEdit: (id: string, b: { label?: string; profile?: string | null; key?: string | null }) => req<UsageSourcesResponse>('PATCH', `/api/usage/sources/${id}`, b),
-  usageSourceRemove: (id: string) => req<UsageSourcesResponse>('DELETE', `/api/usage/sources/${id}`),
+  usageSourceEdit: (id: string, b: { label?: string; profile?: string | null; key?: string | null }) => req<UsageSourcesResponse>('PATCH', `/api/usage/sources/${encodeURIComponent(id)}`, b),
+  usageSourceRemove: (id: string) => req<UsageSourcesResponse>('DELETE', `/api/usage/sources/${encodeURIComponent(id)}`),
   usageReset: (b: UsageResetRequest) => req<UsageResetResult>('POST', '/api/usage/reset', b),
   usageLimits: (refresh = false) => req<UsageLimitsResponse>('GET', `/api/usage/limits${refresh ? '?refresh=1' : ''}`),
   stopAll: async (): Promise<void> => {
@@ -368,24 +368,24 @@ export const api = {
   // tasks / routines / memories
   tasks: async (agentId?: string) => list<Task>(await req('GET', `/api/tasks${q({ agentId })}`), 'tasks'),
   /** `chat`: the chat it is stopped from; the server then refuses work of another one. */
-  cancelTask: (id: string, chat?: { agentId: string; sessionId?: string }) => req<unknown>('POST', `/api/tasks/${id}/cancel${q({ ...chat })}`),
-  retryTask: (id: string) => req<unknown>('POST', `/api/tasks/${id}/retry`),
-  taskLog: (id: string) => (isMock() ? Promise.resolve({ tail: '' }) : req<{ tail: string }>('GET', `/api/tasks/${id}/log`)),
+  cancelTask: (id: string, chat?: { agentId: string; sessionId?: string }) => req<unknown>('POST', `/api/tasks/${encodeURIComponent(id)}/cancel${q({ ...chat })}`),
+  retryTask: (id: string) => req<unknown>('POST', `/api/tasks/${encodeURIComponent(id)}/retry`),
+  taskLog: (id: string) => (isMock() ? Promise.resolve({ tail: '' }) : req<{ tail: string }>('GET', `/api/tasks/${encodeURIComponent(id)}/log`)),
   routines: async (agentId?: string) => list<Routine>(await req('GET', `/api/routines${q({ agentId })}`), 'routines'),
-  setRoutinePaused: (id: string, paused: boolean) => req<Routine>('PATCH', `/api/routines/${id}`, { paused }),
-  deleteRoutine: (id: string) => req<{ ok: true; undo?: string }>('DELETE', `/api/routines/${id}`),
+  setRoutinePaused: (id: string, paused: boolean) => req<Routine>('PATCH', `/api/routines/${encodeURIComponent(id)}`, { paused }),
+  deleteRoutine: (id: string) => req<{ ok: true; undo?: string }>('DELETE', `/api/routines/${encodeURIComponent(id)}`),
   restoreRoutine: (token: string) => req<Routine>('POST', '/api/routines/restore', { token }),
-  runRoutine: (id: string) => req<unknown>('POST', `/api/routines/${id}/run`),
-  routineRuns: (id: string) => req<RoutineRun[]>('GET', `/api/routines/${id}/runs`),
-  routineUsed: (id: string) => req<RoutineUsed>('GET', `/api/routines/${id}/usage`),
+  runRoutine: (id: string) => req<unknown>('POST', `/api/routines/${encodeURIComponent(id)}/run`),
+  routineRuns: (id: string) => req<RoutineRun[]>('GET', `/api/routines/${encodeURIComponent(id)}/runs`),
+  routineUsed: (id: string) => req<RoutineUsed>('GET', `/api/routines/${encodeURIComponent(id)}/usage`),
   createRoutine: (b: { code?: Routine['code']; gate?: string; agentId: string; name: string; prompt?: string; reminder?: string; trigger: RoutineTrigger; until?: boolean }) => req<Routine>('POST', '/api/routines', b),
-  updateRoutine: (id: string, b: { /** null clears. */ code?: Routine['code'] | null; gate?: string | null; name?: string; reminder?: string; prompt?: string; cron?: string; /** A one-time routine's new time (epoch ms). */ at?: number }) => req<Routine>('PATCH', `/api/routines/${id}`, b),
+  updateRoutine: (id: string, b: { /** null clears. */ code?: Routine['code'] | null; gate?: string | null; name?: string; reminder?: string; prompt?: string; cron?: string; /** A one-time routine's new time (epoch ms). */ at?: number }) => req<Routine>('PATCH', `/api/routines/${encodeURIComponent(id)}`, b),
   /** The secret path of a webhook routine ("/hooks/<id>?k=…"); prefix it with the server address. */
-  routineWebhook: (id: string) => req<{ path: string }>('GET', `/api/routines/${id}/webhook`),
-  routineHook: (id: string) => req<HookCfg>('GET', `/api/routines/${id}/webhook/config`),
-  saveRoutineHook: (id: string, b: Omit<HookCfg, 'hmac'> & { hmacSecret?: string }) => req<HookCfg>('PUT', `/api/routines/${id}/webhook/config`, b),
-  routineDeliveries: (id: string) => req<HookDelivery[]>('GET', `/api/routines/${id}/webhook/deliveries`),
-  regenerateWebhook: (id: string) => req<{ path: string }>('POST', `/api/routines/${id}/webhook/regenerate`),
+  routineWebhook: (id: string) => req<{ path: string }>('GET', `/api/routines/${encodeURIComponent(id)}/webhook`),
+  routineHook: (id: string) => req<HookCfg>('GET', `/api/routines/${encodeURIComponent(id)}/webhook/config`),
+  saveRoutineHook: (id: string, b: Omit<HookCfg, 'hmac'> & { hmacSecret?: string }) => req<HookCfg>('PUT', `/api/routines/${encodeURIComponent(id)}/webhook/config`, b),
+  routineDeliveries: (id: string) => req<HookDelivery[]>('GET', `/api/routines/${encodeURIComponent(id)}/webhook/deliveries`),
+  regenerateWebhook: (id: string) => req<{ path: string }>('POST', `/api/routines/${encodeURIComponent(id)}/webhook/regenerate`),
   plugins: (agentId?: string) => req<PluginInfo[]>('GET', `/api/plugins${q({ agentId })}`),
   quietHours: () => req<QuietHours>('GET', '/api/apps/notify/quiet'),
   saveQuietHours: (q: QuietHours) => req<QuietHours>('PUT', '/api/apps/notify/quiet', q),
@@ -399,7 +399,7 @@ export const api = {
   memoryTree: async (agentId?: string, scope?: 'owner') => req<unknown>('GET', `/api/memories/tree${q({ agentId, scope })}`),
   memoryBody: async (agentId?: string, scope?: 'owner') => req<unknown>('GET', `/api/memories${q({ agentId, scope })}`),
   remember: (agentId: string, text: string, shared?: boolean) => req<unknown>('POST', '/api/memories', { agentId, text, shared }),
-  deleteMemory: (id: string) => req<{ ok: true; undo?: string }>('DELETE', `/api/memories/${id}`),
+  deleteMemory: (id: string) => req<{ ok: true; undo?: string }>('DELETE', `/api/memories/${encodeURIComponent(id)}`),
   restoreMemory: (token: string) => req<unknown>('POST', '/api/memories/restore', { token }),
   updateMemory: (id: string, text: string) => req<void>('PATCH', `/api/memories/${encodeURIComponent(id)}`, { text }),
   // library
@@ -409,33 +409,33 @@ export const api = {
   setLibraryAutoSave: (autoSave: boolean) => req<{ autoSave: boolean }>('PUT', '/api/library/settings', { autoSave }),
   documents: async () => list<LibraryDocument>(await req('GET', '/api/documents'), 'documents'),
   guide: () => req<LibraryDocument>('GET', '/api/guide'),
-  document: (id: string) => req<LibraryDocument>('GET', `/api/documents/${id}`),
-  deleteDocument: (id: string) => req<void>('DELETE', `/api/documents/${id}`),
+  document: (id: string) => req<LibraryDocument>('GET', `/api/documents/${encodeURIComponent(id)}`),
+  deleteDocument: (id: string) => req<void>('DELETE', `/api/documents/${encodeURIComponent(id)}`),
   // canvases
   canvases: async (agentId?: string) => list<Omit<Canvas, 'html'>>(await req('GET', `/api/canvases${q({ agentId })}`), 'canvases'),
-  canvas: (id: string) => req<Canvas>('GET', `/api/canvases/${id}`),
-  transferCanvas: (id: string, agentId: string) => req<Omit<Canvas, 'html'>>('POST', `/api/canvases/${id}/transfer`, { agentId }),
-  canvasVersions: async (id: string) => list<Pick<CanvasVersion, 'version' | 'createdAt' | 'author' | 'title'> & { by?: string }>(await req('GET', `/api/canvases/${id}/versions`), 'versions'),
-  canvasVersion: (id: string, v: number) => req<{ version: number; html: string; title: string; format?: string; js?: string }>('GET', `/api/canvases/${id}/versions/${v}`),
-  canvasState: (id: string) => req<{ state: Record<string, unknown> }>('GET', `/api/canvases/${id}/state`),
-  putCanvasState: (id: string, state: Record<string, unknown>) => req<unknown>('PUT', `/api/canvases/${id}/state`, { state }),
-  exportCanvasPdf: (id: string) => req<{ id: string; name: string; version: number; agentId: string; pages?: number }>('POST', `/api/canvases/${id}/export-pdf`),
-  restoreCanvas: (id: string, version: number) => req<unknown>('POST', `/api/canvases/${id}/restore`, { version }),
-  deleteCanvas: (id: string) => req<void>('DELETE', `/api/canvases/${id}`),
-  pinCanvas: (id: string, pinned: boolean) => req<unknown>('POST', `/api/canvases/${id}/pin`, { pinned }),
+  canvas: (id: string) => req<Canvas>('GET', `/api/canvases/${encodeURIComponent(id)}`),
+  transferCanvas: (id: string, agentId: string) => req<Omit<Canvas, 'html'>>('POST', `/api/canvases/${encodeURIComponent(id)}/transfer`, { agentId }),
+  canvasVersions: async (id: string) => list<Pick<CanvasVersion, 'version' | 'createdAt' | 'author' | 'title'> & { by?: string }>(await req('GET', `/api/canvases/${encodeURIComponent(id)}/versions`), 'versions'),
+  canvasVersion: (id: string, v: number) => req<{ version: number; html: string; title: string; format?: string; js?: string }>('GET', `/api/canvases/${encodeURIComponent(id)}/versions/${v}`),
+  canvasState: (id: string) => req<{ state: Record<string, unknown> }>('GET', `/api/canvases/${encodeURIComponent(id)}/state`),
+  putCanvasState: (id: string, state: Record<string, unknown>) => req<unknown>('PUT', `/api/canvases/${encodeURIComponent(id)}/state`, { state }),
+  exportCanvasPdf: (id: string) => req<{ id: string; name: string; version: number; agentId: string; pages?: number }>('POST', `/api/canvases/${encodeURIComponent(id)}/export-pdf`),
+  restoreCanvas: (id: string, version: number) => req<unknown>('POST', `/api/canvases/${encodeURIComponent(id)}/restore`, { version }),
+  deleteCanvas: (id: string) => req<void>('DELETE', `/api/canvases/${encodeURIComponent(id)}`),
+  pinCanvas: (id: string, pinned: boolean) => req<unknown>('POST', `/api/canvases/${encodeURIComponent(id)}/pin`, { pinned }),
   /** Keep a canvas updated: a routine on this cron asks its Bot to refresh it. */
-  keepCanvasUpdated: (id: string, cron: string) => req<unknown>('PUT', `/api/canvases/${id}/refresh`, { cron }),
-  stopCanvasUpdates: (id: string) => req<unknown>('DELETE', `/api/canvases/${id}/refresh`),
+  keepCanvasUpdated: (id: string, cron: string) => req<unknown>('PUT', `/api/canvases/${encodeURIComponent(id)}/refresh`, { cron }),
+  stopCanvasUpdates: (id: string) => req<unknown>('DELETE', `/api/canvases/${encodeURIComponent(id)}/refresh`),
   // generative UI (the `genui` plugin)
   genuis: (agentId?: string) => req<GenUiMeta[]>('GET', `/api/genui${q({ agentId })}`),
-  genui: (id: string) => req<GenUiItem>('GET', `/api/genui/${id}`),
-  genuiState: (id: string) => req<{ state: Record<string, unknown>; answered?: string }>('GET', `/api/genui/${id}/state`),
-  saveGenuiState: (id: string, state: Record<string, unknown>) => req<{ state: Record<string, unknown> }>('PUT', `/api/genui/${id}/state`, { state }),
-  sendGenui: (id: string, label: string, state?: Record<string, unknown>) => req<{ ok: true }>('POST', `/api/genui/${id}/send`, { label, ...(state ? { state } : {}) }),
-  genuiVersions: (id: string) => req<{ version: number; createdAt: number; author: string; title: string }[]>('GET', `/api/genui/${id}/versions`),
-  genuiVersion: (id: string, v: number) => req<{ version: number; spec: string; title: string }>('GET', `/api/genui/${id}/versions/${v}`),
-  restoreGenui: (id: string, version: number) => req<unknown>('POST', `/api/genui/${id}/restore`, { version }),
-  deleteGenui: (id: string) => req<void>('DELETE', `/api/genui/${id}`),
+  genui: (id: string) => req<GenUiItem>('GET', `/api/genui/${encodeURIComponent(id)}`),
+  genuiState: (id: string) => req<{ state: Record<string, unknown>; answered?: string }>('GET', `/api/genui/${encodeURIComponent(id)}/state`),
+  saveGenuiState: (id: string, state: Record<string, unknown>) => req<{ state: Record<string, unknown> }>('PUT', `/api/genui/${encodeURIComponent(id)}/state`, { state }),
+  sendGenui: (id: string, label: string, state?: Record<string, unknown>) => req<{ ok: true }>('POST', `/api/genui/${encodeURIComponent(id)}/send`, { label, ...(state ? { state } : {}) }),
+  genuiVersions: (id: string) => req<{ version: number; createdAt: number; author: string; title: string }[]>('GET', `/api/genui/${encodeURIComponent(id)}/versions`),
+  genuiVersion: (id: string, v: number) => req<{ version: number; spec: string; title: string }>('GET', `/api/genui/${encodeURIComponent(id)}/versions/${v}`),
+  restoreGenui: (id: string, version: number) => req<unknown>('POST', `/api/genui/${encodeURIComponent(id)}/restore`, { version }),
+  deleteGenui: (id: string) => req<void>('DELETE', `/api/genui/${encodeURIComponent(id)}`),
   // onboarding
   onboarding: () => req<OnboardingStatus>('GET', '/api/onboarding'),
   onboardingProgress: (p: { step?: OnboardingStep; skipped?: OnboardingStep[] }) => req<OnboardingStatus>('POST', '/api/onboarding/progress', p),
@@ -446,7 +446,8 @@ export const api = {
   completeOnboarding: () => req<unknown>('POST', '/api/onboarding/complete'),
   completePhone: () => req<{ phoneDone: boolean }>('POST', '/api/onboarding/phone'),
   bind: () => req<BindStatus>('GET', '/api/bind'),
-  setBind: (host: string | null) => req<BindStatus>('PUT', '/api/bind', { host }),
+  /** `told`: the page says that the owner's own computers then pair by themselves. Without it the server waits until the owner knows. */
+  setBind: (host: string | null, told = false) => req<BindStatus>('PUT', '/api/bind', { host, ...(told && { told }) }),
   startOnboarding: (resume = false) => req<{ done: boolean; agentId: string; entryId: string | null; step: string; paused: boolean }>('POST', '/api/onboarding/start', { resume }),
   // apps
   apps: () => req<AppRow[]>('GET', '/api/apps'),
@@ -462,11 +463,11 @@ export const api = {
   vaultLog: (limit = 50) => req<LogRow[]>('GET', `/api/vault/log?limit=${limit}`),
   vaultOp: () => req<{ installed: boolean }>('GET', '/api/vault/op'),
   saveSecret: (b: SecretBody) => req<SecretRow>('POST', '/api/vault', b),
-  updateSecret: (id: string, b: Partial<SecretBody>) => req<SecretRow>('PATCH', `/api/vault/${id}`, b),
-  deleteSecret: (id: string) => req<unknown>('DELETE', `/api/vault/${id}`),
+  updateSecret: (id: string, b: Partial<SecretBody>) => req<SecretRow>('PATCH', `/api/vault/${encodeURIComponent(id)}`, b),
+  deleteSecret: (id: string) => req<unknown>('DELETE', `/api/vault/${encodeURIComponent(id)}`),
   /** The owner's typed value for a Bot-initiated save; resolves the approval. */
-  answerVaultRequest: (approvalId: string, b: { value?: string; fields?: Record<string, string>; tools?: string[]; sites?: string[]; note?: string }) => req<SecretRow>('POST', `/api/vault/requests/${approvalId}`, b),
-  setAppAgent: (id: string, agentId: string, enabled: boolean) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/agents/${agentId}`, { enabled }),
+  answerVaultRequest: (approvalId: string, b: { value?: string; fields?: Record<string, string>; tools?: string[]; sites?: string[]; note?: string }) => req<SecretRow>('POST', `/api/vault/requests/${encodeURIComponent(approvalId)}`, b),
+  setAppAgent: (id: string, agentId: string, enabled: boolean) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/agents/${encodeURIComponent(agentId)}`, { enabled }),
   setToolPolicy: (id: string, tool: string, policy: ToolPolicy) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/tools/${encodeURIComponent(tool)}`, { policy }),
   connectApp: (id: string, body: Record<string, unknown>) => req<ConnectStep>('POST', `/api/apps/${encodeURIComponent(id)}/connect`, body),
   disconnectApp: (id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(id)}/disconnect`),
@@ -530,11 +531,11 @@ export const api = {
   importClaudeSkills: (names: string[]) => req<{ installed: Skill[] }>('POST', '/api/skills/import-claude', { names }),
   acceptSkillChanges: (name: string) => req<Skill>('POST', `/api/skills/${encodeURIComponent(name)}/accept-changes`),
   removeSkill: (name: string) => req<unknown>('DELETE', `/api/skills/${encodeURIComponent(name)}`),
-  acceptSuggestion: (id: string) => req<Suggestion>('POST', `/api/suggestions/${id}/accept`),
-  dismissSuggestion: (id: string) => req<Suggestion>('POST', `/api/suggestions/${id}/dismiss`),
+  acceptSuggestion: (id: string) => req<Suggestion>('POST', `/api/suggestions/${encodeURIComponent(id)}/accept`),
+  dismissSuggestion: (id: string) => req<Suggestion>('POST', `/api/suggestions/${encodeURIComponent(id)}/dismiss`),
   // files
   files: async (agentId?: string) => list<Omit<BotFile, 'text'> & { size: number }>(await req('GET', `/api/files${q({ agentId })}`), 'files'),
-  file: (id: string) => (isMock() && mockFiles[id] ? Promise.resolve(mockFiles[id] as BotFile) : req<BotFile>('GET', `/api/files/${id}`)),
+  file: (id: string) => (isMock() && mockFiles[id] ? Promise.resolve(mockFiles[id] as BotFile) : req<BotFile>('GET', `/api/files/${encodeURIComponent(id)}`)),
   /** `agentId` is a crew id when ownerKind is 'crew'. */
   uploadFile: (agentId: string, file: File, ownerKind?: 'crew', folder?: string, onProgress?: (fraction: number) => void) => upload<Omit<BotFile, 'text'> & { size: number }>('/api/files/upload', agentId, file, onProgress, ownerKind, folder),
   fileTree: (agentId: string, ownerKind?: 'crew') => req<FileTree>('GET', `/api/files/tree${q({ agentId, ownerKind })}`),
@@ -549,12 +550,12 @@ export const api = {
   trash: async (agentId: string, ownerKind?: 'crew') => list<TrashItem>(await req('GET', `/api/files/trash${q({ agentId, ownerKind })}`), 'items'),
   restoreTrash: (agentId: string, tid: string, ownerKind?: 'crew') => req<Omit<BotFile, 'text'>>('POST', '/api/files/trash/restore', { agentId, tid, ownerKind }),
   emptyTrash: (agentId: string, tid?: string, ownerKind?: 'crew') => req<{ removed: number }>('DELETE', `/api/files/trash${q({ agentId, tid, ownerKind })}`),
-  fileLocation: (id: string) => req<{ dir: string; file?: string }>('GET', `/api/files/${id}/location`),
+  fileLocation: (id: string) => req<{ dir: string; file?: string }>('GET', `/api/files/${encodeURIComponent(id)}/location`),
   filesRoot: (agentId: string, ownerKind?: 'crew') => req<{ dir: string }>('GET', `/api/files/root${q({ agentId, ownerKind })}`),
   uploadAttachment: (agentId: string, file: File, onProgress?: (fraction: number) => void, web?: WebPageRef) => (isMock() ? mockUpload(file, onProgress) : upload<AttachmentRef>('/api/attachments', agentId, file, onProgress, undefined, undefined, web)),
-  deleteAttachment: (id: string) => (isMock() ? Promise.resolve() : req<void>('DELETE', `/api/attachments/${id}`)),
-  attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
-  saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
+  deleteAttachment: (id: string) => (isMock() ? Promise.resolve() : req<void>('DELETE', `/api/attachments/${encodeURIComponent(id)}`)),
+  attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${encodeURIComponent(id)}`)),
+  saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${encodeURIComponent(id)}/save`),
   /** `start`: transcribe it now, try again, or replace a finished transcript. */
   audioTranscript: (base: string, start = false) => req<AttachmentTranscript>(start ? 'POST' : 'GET', `${base}/transcript`),
   /** Server-side look inside an archive, SQLite file or EPUB (`base` is `/api/files/:id` or `/api/attachments/:id`). */
@@ -573,50 +574,50 @@ export const api = {
   exchanges: (opts: { agentId?: string; crewId?: string; limit?: number } = {}) =>
     req<{ exchanges: BotExchange[]; muted: { from: string; to: string }[] }>('GET', `/api/exchanges${q(opts)}`),
   muteExchangePair: (from: string, to: string, muted: boolean) => req<{ muted: { from: string; to: string }[] }>('POST', '/api/exchanges/mute', { from, to, muted }),
-  exchangeSession: (id: string) => req<{ exchange: BotExchange; lines: { role: 'user' | 'assistant' | 'tool'; text: string }[] }>('GET', `/api/exchanges/${id}/session`),
+  exchangeSession: (id: string) => req<{ exchange: BotExchange; lines: { role: 'user' | 'assistant' | 'tool'; text: string }[] }>('GET', `/api/exchanges/${encodeURIComponent(id)}/session`),
   // crews
   crews: () => req<CrewsState>('GET', '/api/crews'),
   createCrew: (input: Partial<Pick<Crew, 'name' | 'color' | 'instructions'>> & { memberIds?: string[] }) => req<Crew>('POST', '/api/crews', input),
-  updateCrew: (id: string, patch: Partial<Pick<Crew, 'name' | 'color' | 'collapsed' | 'instructions' | 'memberIds'>>) => req<Crew>('PATCH', `/api/crews/${id}`, patch),
+  updateCrew: (id: string, patch: Partial<Pick<Crew, 'name' | 'color' | 'collapsed' | 'instructions' | 'memberIds'>>) => req<Crew>('PATCH', `/api/crews/${encodeURIComponent(id)}`, patch),
   /** Ungroup (default) moves the crew's files to the main Bot; `deleteFiles` deletes them with the crew. */
-  deleteCrew: (id: string, deleteFiles = false) => req<{ ok: true; deletedFiles: number; movedFiles: number; movedTo?: { id: string; name: string } }>('DELETE', `/api/crews/${id}${deleteFiles ? '?files=delete' : ''}`),
-  crewFloor: (id: string) => req<CrewFloor>('GET', `/api/crews/${id}/floor`),
-  stopCrew: (id: string) => req<{ hadActiveRun: boolean }>('POST', `/api/crews/${id}/stop`),
+  deleteCrew: (id: string, deleteFiles = false) => req<{ ok: true; deletedFiles: number; movedFiles: number; movedTo?: { id: string; name: string } }>('DELETE', `/api/crews/${encodeURIComponent(id)}${deleteFiles ? '?files=delete' : ''}`),
+  crewFloor: (id: string) => req<CrewFloor>('GET', `/api/crews/${encodeURIComponent(id)}/floor`),
+  stopCrew: (id: string) => req<{ hadActiveRun: boolean }>('POST', `/api/crews/${encodeURIComponent(id)}/stop`),
   /** Archive pauses the Bot's active routines and returns exactly those; `false` resumes them. */
-  archiveAgent: (id: string, archived: boolean) => req<{ routines: { id: string; name: string }[] }>('POST', `/api/agents/${id}/archive`, { archived }),
-  mergeAgent: (id: string, into: string) => req<{ files: number; routines: number; memories: number }>('POST', `/api/agents/${id}/merge`, { into }),
+  archiveAgent: (id: string, archived: boolean) => req<{ routines: { id: string; name: string }[] }>('POST', `/api/agents/${encodeURIComponent(id)}/archive`, { archived }),
+  mergeAgent: (id: string, into: string) => req<{ files: number; routines: number; memories: number }>('POST', `/api/agents/${encodeURIComponent(id)}/merge`, { into }),
   saveLayout: (layout: CrewLayout) => req<CrewsState>('PUT', '/api/crews/layout', layout),
   /** 409 = changed since baseVersion. */
   /** `draft`: rewrite the current text in place (no version); `commitFile` ends the editing session with one. */
-  saveFile: (id: string, baseVersion: number, text: string, draft = false, baseRev?: number) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text, ...(draft ? { draft } : {}), ...(draft && baseRev !== undefined ? { baseRev } : {}) }),
-  commitFile: (id: string) => req<BotFile>('POST', `/api/files/${id}/commit`, {}),
+  saveFile: (id: string, baseVersion: number, text: string, draft = false, baseRev?: number) => req<BotFile>('PUT', `/api/files/${encodeURIComponent(id)}`, { baseVersion, text, ...(draft ? { draft } : {}), ...(draft && baseRev !== undefined ? { baseRev } : {}) }),
+  commitFile: (id: string) => req<BotFile>('POST', `/api/files/${encodeURIComponent(id)}/commit`, {}),
   /** Page is closing: fire-and-forget draft (if text is unsaved) and commit, kept alive past unload. */
   commitOnUnload: (id: string, pending?: { baseVersion: number; text: string; baseRev?: number }) => void getConnection().then((conn) => {
     const go = (method: string, path: string, body: unknown) => void fetch(conn.url + path, { method, keepalive: true, headers: { authorization: `Bearer ${conn.token}`, 'content-type': 'application/json', 'x-boathouse-client': window.desktop.environment.platform }, body: JSON.stringify(body) }).catch(() => {})
-    if (pending) go('PUT', `/api/files/${id}`, { ...pending, draft: true })
-    go('POST', `/api/files/${id}/commit`, {})
+    if (pending) go('PUT', `/api/files/${encodeURIComponent(id)}`, { ...pending, draft: true })
+    go('POST', `/api/files/${encodeURIComponent(id)}/commit`, {})
   }).catch(() => {}),
-  fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name' | 'label'> & { by?: string }>(await req('GET', `/api/files/${id}/versions`), 'versions'),
+  fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name' | 'label'> & { by?: string }>(await req('GET', `/api/files/${encodeURIComponent(id)}/versions`), 'versions'),
   /** What a thread's Bot cost so far (usage ledger rows of that session). */
   threadUsage: (sessionId: string) => req<import('./lib/workitem').ThreadUsage>('GET', `/api/usage/thread/${encodeURIComponent(sessionId)}`),
   /** Files a thread's Bot created or edited, each with its review state. */
   threadOutputs: (agentId: string, sessionId: string) => req<import('./lib/workitem').FileOutput[]>('GET', `/api/files/outputs${q({ agentId, sessionId })}`),
   /** One version's text (the Changes view's "before"). */
-  fileVersion: (id: string, v: number) => req<{ version: number; text: string; name: string }>('GET', `/api/files/${id}/versions/${v}`),
+  fileVersion: (id: string, v: number) => req<{ version: number; text: string; name: string }>('GET', `/api/files/${encodeURIComponent(id)}/versions/${v}`),
   /** The version of a file the owner last marked Reviewed (0 = never), and marking one. */
-  fileReviewed: (id: string) => req<{ version: number }>('GET', `/api/files/${id}/reviewed`),
-  markFileReviewed: (id: string, version: number) => req<{ version: number }>('POST', `/api/files/${id}/reviewed`, { version }),
+  fileReviewed: (id: string) => req<{ version: number }>('GET', `/api/files/${encodeURIComponent(id)}/reviewed`),
+  markFileReviewed: (id: string, version: number) => req<{ version: number }>('POST', `/api/files/${encodeURIComponent(id)}/reviewed`, { version }),
   /** Save an edited Office file (docx, xlsx, pptx) as a new Library version. 409 = changed since baseVersion. */
-  saveOffice: (id: string, baseVersion: number, data: Uint8Array) => req<Omit<BotFile, 'text'>>('PUT', `/api/files/${id}/office${q({ baseVersion })}`, undefined, { type: 'application/octet-stream', data: new Blob([data as BlobPart]) }),
+  saveOffice: (id: string, baseVersion: number, data: Uint8Array) => req<Omit<BotFile, 'text'>>('PUT', `/api/files/${encodeURIComponent(id)}/office${q({ baseVersion })}`, undefined, { type: 'application/octet-stream', data: new Blob([data as BlobPart]) }),
   /** Whether LibreOffice is installed on the machine running the server (the optional PDF path for Office files). */
   officeInfo: () => req<{ soffice: boolean }>('GET', '/api/office/info'),
-  restoreFile: (id: string, version: number) => req<unknown>('POST', `/api/files/${id}/restore`, { version }),
-  docDiff: (kind: 'file' | 'canvas', id: string, v: number) => req<DocDiff>('GET', `/api/${kind === 'file' ? 'files' : 'canvases'}/${id}/versions/${v}/diff`),
-  revertDoc: (kind: 'file' | 'canvas', id: string, version: number) => req<unknown>('POST', `/api/${kind === 'file' ? 'files' : 'canvases'}/${id}/revert`, { version }),
-  deleteFile: (id: string) => req<void>('DELETE', `/api/files/${id}`),
-  renameFile: (id: string, name: string) => req<Omit<BotFile, 'text'>>('POST', `/api/files/${id}/rename`, { name }),
-  duplicateFile: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/files/${id}/duplicate`),
-  renameCanvas: (id: string, title: string) => req<unknown>('POST', `/api/canvases/${id}/rename`, { title }),
+  restoreFile: (id: string, version: number) => req<unknown>('POST', `/api/files/${encodeURIComponent(id)}/restore`, { version }),
+  docDiff: (kind: 'file' | 'canvas', id: string, v: number) => req<DocDiff>('GET', `/api/${kind === 'file' ? 'files' : 'canvases'}/${encodeURIComponent(id)}/versions/${v}/diff`),
+  revertDoc: (kind: 'file' | 'canvas', id: string, version: number) => req<unknown>('POST', `/api/${kind === 'file' ? 'files' : 'canvases'}/${encodeURIComponent(id)}/revert`, { version }),
+  deleteFile: (id: string) => req<void>('DELETE', `/api/files/${encodeURIComponent(id)}`),
+  renameFile: (id: string, name: string) => req<Omit<BotFile, 'text'>>('POST', `/api/files/${encodeURIComponent(id)}/rename`, { name }),
+  duplicateFile: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/files/${encodeURIComponent(id)}/duplicate`),
+  renameCanvas: (id: string, title: string) => req<unknown>('POST', `/api/canvases/${encodeURIComponent(id)}/rename`, { title }),
   // settings / machines / box
   settings: () => req<Settings>('GET', '/api/settings'),
   /** The server merges a partial body; send only what changed. */
@@ -648,24 +649,25 @@ export const api = {
   devices: async () => list<Device>(await req('GET', '/api/devices'), 'devices'),
   pairStart: (url: string, scope?: PairScope) => req<PairStartResponse>('POST', '/api/devices/pair/start', { url, phone: true, ...(scope ? { scope } : {}) }), // the Settings > Serving code is the one a phone scans: only a code minted with `phone` may pair as one
   instance: () => req<InstanceInfo>('GET', '/api/instance'),
-  renameDevice: (id: string, name: string | null) => req<{ id: string; label: string }>('PUT', `/api/devices/${id}/name`, { name }),
-  setDeviceCommands: (id: string, setting: CommandsSetting | null) => req<{ id: string; commands: DeviceCommands | null }>('PUT', `/api/devices/${id}/commands`, { setting }),
-  setDeviceSecrets: (id: string, on: boolean) => req<{ id: string; label: string; secrets: boolean }>('PUT', `/api/devices/${id}/secrets`, { on }),
-  revokeDevice: (id: string) => req<{ ok: boolean; phoneTopicReset?: boolean }>('DELETE', `/api/devices/${id}`),
+  // A computer that pairs chooses its own id, so it is encoded: another path would be another device, or another route.
+  renameDevice: (id: string, name: string | null) => req<{ id: string; label: string }>('PUT', `/api/devices/${encodeURIComponent(id)}/name`, { name }),
+  setDeviceCommands: (id: string, setting: CommandsSetting | null) => req<{ id: string; commands: DeviceCommands | null }>('PUT', `/api/devices/${encodeURIComponent(id)}/commands`, { setting }),
+  setDeviceSecrets: (id: string, on: boolean) => req<{ id: string; label: string; secrets: boolean }>('PUT', `/api/devices/${encodeURIComponent(id)}/secrets`, { on }),
+  revokeDevice: (id: string) => req<{ ok: boolean; phoneTopicReset?: boolean }>('DELETE', `/api/devices/${encodeURIComponent(id)}`),
   /** Forget an offline computer's stale machine row; the server answers 409 while it is online or the home one. */
-  removeMachine: (id: string) => req<{ ok: boolean }>('DELETE', `/api/devices/${id}/machine`),
+  removeMachine: (id: string) => req<{ ok: boolean }>('DELETE', `/api/devices/${encodeURIComponent(id)}/machine`),
   // Browser & Mac capture (plugin capture)
   captureStatus: () => req<{ paired: boolean; createdAt: number | null; targetAgentId: string | null }>('GET', '/api/capture/status'),
   captureToken: () => req<{ token: string }>('POST', '/api/capture/token'),
   revokeCapture: () => req<void>('DELETE', '/api/capture/token'),
   setCaptureTarget: (targetAgentId: string) => req<unknown>('PUT', '/api/capture/settings', { targetAgentId }),
   boxSetup: (act?: 'start' | 'install' | 'image') => req<SetupBoxStatus>(act ? 'POST' : 'GET', `/api/setup/box${act ? `/${act}` : ''}`),
-  box: (agentId: string) => req<BoxResponse>('GET', `/api/agents/${agentId}/box`),
-  stopBox: (agentId: string) => req<BoxResponse>('POST', `/api/agents/${agentId}/box/stop`),
-  resetBox: (agentId: string) => req<unknown>('POST', `/api/agents/${agentId}/box/reset`),
+  box: (agentId: string) => req<BoxResponse>('GET', `/api/agents/${encodeURIComponent(agentId)}/box`),
+  stopBox: (agentId: string) => req<BoxResponse>('POST', `/api/agents/${encodeURIComponent(agentId)}/box/stop`),
+  resetBox: (agentId: string) => req<unknown>('POST', `/api/agents/${encodeURIComponent(agentId)}/box/reset`),
   computerBoxes: () => req<BoxInfo[]>('GET', '/api/computer/boxes'),
-  boxAct: (agentId: string, act: 'update' | 'snapshot' | 'cleanup' | 'restore' | 'start', body?: { wipe?: boolean }) => req<{ state: BoxState; freedBytes?: number }>('POST', `/api/agents/${agentId}/box/${act}`, body ?? {}),
-  boxPrefs: (agentId: string, p: BoxPrefs) => req<{ memoryGb: number; dock: boolean }>('PATCH', `/api/agents/${agentId}/box/prefs`, p),
+  boxAct: (agentId: string, act: 'update' | 'snapshot' | 'cleanup' | 'restore' | 'start', body?: { wipe?: boolean }) => req<{ state: BoxState; freedBytes?: number }>('POST', `/api/agents/${encodeURIComponent(agentId)}/box/${act}`, body ?? {}),
+  boxPrefs: (agentId: string, p: BoxPrefs) => req<{ memoryGb: number; dock: boolean }>('PATCH', `/api/agents/${encodeURIComponent(agentId)}/box/prefs`, p),
   cleanupOrphans: () => req<{ removed: string[] }>('POST', '/api/computer/cleanup-orphans'),
   // Chrome import (plugin chromeimport)
   chromeStatus: () => req<{ available: boolean; label?: string; hint?: string }>('GET', '/api/chromeimport/status'),
@@ -706,20 +708,20 @@ export const api = {
   setBrowserDevice: (device: string | null) => req<{ ok: true }>('PUT', '/api/boathouse-browser/relay-device', { device }),
   chromeForget: (agentId: string) => req<{ status: 'removed' | 'pending'; count: number }>('POST', '/api/chromeimport/forget', { agentId }),
   // live view (the `computer` plugin)
-  display: (agentId: string) => req<DisplayResponse>('GET', `/api/agents/${agentId}/display`),
-  wakeDisplay: (agentId: string) => req<DisplayResponse>('POST', `/api/agents/${agentId}/display/wake`),
-  setDisplayControl: (agentId: string, on: boolean, note?: string) => req<{ control: boolean }>('POST', `/api/agents/${agentId}/display/control`, { on, ...(note ? { note } : {}) }),
+  display: (agentId: string) => req<DisplayResponse>('GET', `/api/agents/${encodeURIComponent(agentId)}/display`),
+  wakeDisplay: (agentId: string) => req<DisplayResponse>('POST', `/api/agents/${encodeURIComponent(agentId)}/display/wake`),
+  setDisplayControl: (agentId: string, on: boolean, note?: string) => req<{ control: boolean }>('POST', `/api/agents/${encodeURIComponent(agentId)}/display/control`, { on, ...(note ? { note } : {}) }),
   /** A current screenshot as an object URL (revoke it when done). */
   displayShot: async (agentId: string): Promise<string> => {
     const conn = await getConnection()
-    const res = await fetch(`${conn.url}/api/agents/${agentId}/display/screenshot`, { headers: { authorization: `Bearer ${conn.token}` } })
+    const res = await fetch(`${conn.url}/api/agents/${encodeURIComponent(agentId)}/display/screenshot`, { headers: { authorization: `Bearer ${conn.token}` } })
     if (!res.ok) throw new ApiError(res.status, 'No screenshot right now')
     return URL.createObjectURL(await res.blob())
   },
   /** A preview's look at the screen: a small still as an object URL (revoke it when done), or null when the screen is off. Never starts the Bot's computer and is not counted as use of it. */
   displayPeek: async (agentId: string): Promise<string | null> => {
     const conn = await getConnection()
-    const res = await fetch(`${conn.url}/api/agents/${agentId}/display/screenshot?peek=1`, { headers: { authorization: `Bearer ${conn.token}` } })
+    const res = await fetch(`${conn.url}/api/agents/${encodeURIComponent(agentId)}/display/screenshot?peek=1`, { headers: { authorization: `Bearer ${conn.token}` } })
     if (res.status === 204) return null
     if (!res.ok) throw new ApiError(res.status, 'No screenshot right now')
     return URL.createObjectURL(await res.blob())
@@ -738,37 +740,37 @@ export const api = {
   },
   // missions
   missions: () => req<MissionView[]>('GET', '/api/missions'),
-  missionAct: (id: string, verb: 'pause' | 'resume' | 'stop', body?: Record<string, unknown>) => req<MissionView>('POST', `/api/missions/${id}/${verb}`, body ?? {}),
-  missionPatch: (id: string, body: { autoResume?: boolean }) => req<MissionView>('PATCH', `/api/missions/${id}`, body),
-  missionAnswer: (id: string, action: string, body?: Record<string, unknown>) => req<MissionView>('POST', `/api/missions/${id}/answer`, { action, ...body }),
+  missionAct: (id: string, verb: 'pause' | 'resume' | 'stop', body?: Record<string, unknown>) => req<MissionView>('POST', `/api/missions/${encodeURIComponent(id)}/${verb}`, body ?? {}),
+  missionPatch: (id: string, body: { autoResume?: boolean }) => req<MissionView>('PATCH', `/api/missions/${encodeURIComponent(id)}`, body),
+  missionAnswer: (id: string, action: string, body?: Record<string, unknown>) => req<MissionView>('POST', `/api/missions/${encodeURIComponent(id)}/answer`, { action, ...body }),
   // meetings
   meetingsSetup: (client: string) => (isMock() ? Promise.resolve(MOCK_SETUP) : req<MeetingSetup>('GET', `/api/meetings/setup${q({ client })}`)),
   meetingsUpcoming: async () => (isMock() ? [] : list<UpcomingMeeting>(await req('GET', '/api/meetings/upcoming'), 'meetings')),
   meetings: async () => list<Meeting>(await req('GET', '/api/meetings'), 'meetings'),
-  meeting: (id: string) => req<Meeting>('GET', `/api/meetings/${id}`),
+  meeting: (id: string) => req<Meeting>('GET', `/api/meetings/${encodeURIComponent(id)}`),
   meetingStart: (b: { agentId?: string; title?: string; calendarEventId?: string; attendees?: string[]; system: ThemTrack | 'mic' }) => req<Meeting>('POST', '/api/meetings', b),
-  meetingNotes: (id: string, text: string) => req<unknown>('PUT', `/api/meetings/${id}/notes`, { text }),
+  meetingNotes: (id: string, text: string) => req<unknown>('PUT', `/api/meetings/${encodeURIComponent(id)}/notes`, { text }),
   meetingChunk: (id: string, track: 'me' | 'them', seq: number, t0: number, blob: Blob, o: { fast?: boolean; end?: number } = {}) =>
-    req<{ text: string }>('POST', `/api/meetings/${id}/chunks${q({ track, seq, t0: Math.round(t0), fast: o.fast ? 1 : undefined, end: o.end ? Math.round(o.end) : undefined })}`, undefined, { type: blob.type || 'audio/webm', data: blob }),
+    req<{ text: string }>('POST', `/api/meetings/${encodeURIComponent(id)}/chunks${q({ track, seq, t0: Math.round(t0), fast: o.fast ? 1 : undefined, end: o.end ? Math.round(o.end) : undefined })}`, undefined, { type: blob.type || 'audio/webm', data: blob }),
   /** SSE: the merged segment list now, then again whenever one is stored. */
-  meetingSegmentStream: async (id: string, signal: AbortSignal) => rawOk(await rawFetch(`/api/meetings/${id}/segments/stream`, { headers: { accept: 'text/event-stream' }, signal })),
-  meetingSegments: async (id: string) => list<MeetingSegment>(await req('GET', `/api/meetings/${id}/segments`), 'segments'),
-  meetingEnd: (id: string, text?: string) => req<unknown>('POST', `/api/meetings/${id}/end`, text === undefined ? {} : { text }),
-  meetingSummarize: (id: string) => req<unknown>('POST', `/api/meetings/${id}/summarize`),
-  meetingSpeakers: async (id: string) => (isMock() ? [] : list<MeetingSpeaker>(await req('GET', `/api/meetings/${id}/speakers`), 'speakers')),
-  renameSpeaker: (id: string, name: string) => req<MeetingSpeaker>('PUT', `/api/meetings/speakers/${id}`, { name }),
+  meetingSegmentStream: async (id: string, signal: AbortSignal) => rawOk(await rawFetch(`/api/meetings/${encodeURIComponent(id)}/segments/stream`, { headers: { accept: 'text/event-stream' }, signal })),
+  meetingSegments: async (id: string) => list<MeetingSegment>(await req('GET', `/api/meetings/${encodeURIComponent(id)}/segments`), 'segments'),
+  meetingEnd: (id: string, text?: string) => req<unknown>('POST', `/api/meetings/${encodeURIComponent(id)}/end`, text === undefined ? {} : { text }),
+  meetingSummarize: (id: string) => req<unknown>('POST', `/api/meetings/${encodeURIComponent(id)}/summarize`),
+  meetingSpeakers: async (id: string) => (isMock() ? [] : list<MeetingSpeaker>(await req('GET', `/api/meetings/${encodeURIComponent(id)}/speakers`), 'speakers')),
+  renameSpeaker: (id: string, name: string) => req<MeetingSpeaker>('PUT', `/api/meetings/speakers/${encodeURIComponent(id)}`, { name }),
   meetingPrefs: () => (isMock() ? Promise.resolve(DEFAULT_MEETING_PREFS) : req<MeetingPrefs>('GET', '/api/meetings/prefs')),
   setMeetingPrefs: (patch: Partial<MeetingPrefs>) => req<MeetingPrefs>('PUT', '/api/meetings/prefs', patch),
-  meetingLive: (id: string) => req<MeetingLive>('POST', `/api/meetings/${id}/live`),
-  meetingNotesView: (id: string) => req<MeetingNotesView>('GET', `/api/meetings/${id}/notes-view`),
-  meetingBrief: (id: string) => req<{ fileId: string; path: string }>('POST', `/api/meetings/${id}/brief`),
-  meetingExpand: (id: string) => req<{ markdown: string }>('POST', `/api/meetings/${id}/expand`),
-  meetingHints: async (id: string, after?: number) => (isMock() ? [] : list<MeetingHint>(await req('GET', `/api/meetings/${id}/hints${q({ after })}`), 'hints')),
-  meetingLookup: (id: string, query: string) => req<{ hits: RetrievalHit[] }>('POST', `/api/meetings/${id}/lookup`, { q: query }),
+  meetingLive: (id: string) => req<MeetingLive>('POST', `/api/meetings/${encodeURIComponent(id)}/live`),
+  meetingNotesView: (id: string) => req<MeetingNotesView>('GET', `/api/meetings/${encodeURIComponent(id)}/notes-view`),
+  meetingBrief: (id: string) => req<{ fileId: string; path: string }>('POST', `/api/meetings/${encodeURIComponent(id)}/brief`),
+  meetingExpand: (id: string) => req<{ markdown: string }>('POST', `/api/meetings/${encodeURIComponent(id)}/expand`),
+  meetingHints: async (id: string, after?: number) => (isMock() ? [] : list<MeetingHint>(await req('GET', `/api/meetings/${encodeURIComponent(id)}/hints${q({ after })}`), 'hints')),
+  meetingLookup: (id: string, query: string) => req<{ hits: RetrievalHit[] }>('POST', `/api/meetings/${encodeURIComponent(id)}/lookup`, { q: query }),
   meetingAssist: async (id: string, body: { kind: MeetingAssistKind; q?: string; segId?: string; image?: { mediaType: 'image/jpeg' | 'image/png'; data: string } }, signal: AbortSignal) =>
-    rawOk(await rawFetch(`/api/meetings/${id}/assist`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal, timeoutMs: 120_000 })),
+    rawOk(await rawFetch(`/api/meetings/${encodeURIComponent(id)}/assist`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal, timeoutMs: 120_000 })),
   meetingClassifier: () => (isMock() ? Promise.resolve({ active: true, message: 'Local classifier: active' }) : req<{ active: boolean; message: string }>('GET', '/api/meetings/classifier')),
-  meetingClassify: (id: string, text: string) => req<{ question: boolean }>('POST', `/api/meetings/${id}/classify`, { text }),
+  meetingClassify: (id: string, text: string) => req<{ question: boolean }>('POST', `/api/meetings/${encodeURIComponent(id)}/classify`, { text }),
   recovery: () => req<import('./lib/recovery').RecoveryState>('GET', '/api/recovery'),
   recoveryResume: (id: string) => req<unknown>('POST', `/api/recovery/${encodeURIComponent(id)}/resume`),
   recoveryDismiss: (id: string) => req<unknown>('POST', `/api/recovery/${encodeURIComponent(id)}/dismiss`),

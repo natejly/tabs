@@ -28,7 +28,7 @@ const bootId = randomUUID()
 const log = (m: string) => console.log(`[daemon ${new Date().toISOString()}] ${m}`)
 const supervised = process.argv.includes('--supervised')
 const serverUrl = process.env.TABS_SERVER_URL || `http://localhost:${process.env.PORT || 4000}`
-const root = dataRoot()
+const root = dataRoot(), ownFile = join(root, 'server.json')
 const ownUrls = () => ownServerUrls(serverUrl, root) // where the server that server.json's owner token opens may be (it may have moved to another port since); it proves itself before it gets the token
 resolveLoginPath(process.env, { cacheFile: join(root, 'login-path.json') }) // GUI-started daemon has a bare PATH; host_shell, ptys and tools inherit this one
 const left = leaveAppBundle(root) // shells and tools inherit cwd; never the signed bundle
@@ -60,17 +60,16 @@ async function initialServers(id: string): Promise<{ specs: ServerSpec[]; standa
   }
   const specs = standaloneSpecs(id)
   if (!specs.length) await sweepRefused(root, log).catch(() => {}) // what the owner said no to while no daemon ran
-  if (!specs.length) throw new Error(`no credential: set TABS_UC_CREDENTIAL or start the server (missing ${join(root, 'server.json')})`)
+  if (!specs.length) throw new Error(`no credential: set TABS_UC_CREDENTIAL or start the server (missing ${ownFile})`)
   return { specs, standalone: true, machineId: id }
 }
 
 /** This box's own server (owner token in server.json: home) plus the joined servers (device token each). Re-read on every reload. */
 function standaloneSpecs(id: string): ServerSpec[] {
-  const own = join(root, 'server.json')
   const specs: ServerSpec[] = []
-  if (existsSync(own)) {
+  if (existsSync(ownFile)) {
     const [url, ...also] = ownUrls()
-    specs.push({ url: url!, also, own: true, id: LOCAL, at: () => ownServer(root, ownUrls()), mint: (at) => mintCredential(at, (JSON.parse(readFileSync(own, 'utf8')) as { token: string }).token, id) })
+    specs.push({ url: url!, also, own: true, id: LOCAL, at: () => ownServer(root, ownUrls()), mint: (at) => mintCredential(at, (JSON.parse(readFileSync(ownFile, 'utf8')) as { token: string }).token, id) })
   }
   return [...specs, ...joinedSpecs(id, [])]
 }
@@ -214,7 +213,7 @@ async function main() {
   }
   const may = (s: ServerSpec, at: number) => serveRules(root, refused)({ ...(s.id ? { id: s.id } : {}), url: s.url, at, own: true })
   const mesh = createMesh({
-    machineId: id, hello, getSettings: () => loadSettings(root), audit, log, executor: { spawnGuard, supervisor, ...(existsSync(join(root, 'server.json')) ? { linkOffer: () => makeLinkOffer(root, ownUrls())().catch((e) => { log(`link code: ${(e as Error).message}`); throw e }) } : {}) },
+    machineId: id, hello, getSettings: () => loadSettings(root), audit, log, executor: { spawnGuard, supervisor, linkOffer: async () => (existsSync(ownFile) ? makeLinkOffer(root, ownUrls())().catch((e) => { log(`link code: ${(e as Error).message}`); throw e }) : undefined) },
     debug: (m) => { if (process.env.TABS_LOG_LEVEL?.toLowerCase() === 'debug') log(m) },
     ...(standalone ? {} : { needCredential: (url: string) => tellDesktop({ type: 'boathouse-daemon-need-credential', url }) }),
     // The app leaves out a server it cannot get a credential from now. What is not in the service's own list is gone, unless the app lost its list and handed over an empty one.
@@ -238,6 +237,8 @@ async function main() {
     try { sync() } catch (e) { log(`reload failed: ${(e as Error).message}`) }
   }
   const watching = standalone || (supervised && !envCredential)
+  // This computer's own server may start for the first time after this did. Where it listens needs no watch: that is looked up on each ask. Its file being gone says nothing.
+  if (standalone) watchFile(ownFile, { interval: 2000 }, (now) => { if (now.mtimeMs) reload() })
   if (watching) {
     watchFile(serversFile(root), { interval: 2000 }, reload)
     process.on('SIGHUP', reload)
@@ -249,6 +250,7 @@ async function main() {
     log(`exiting: ${why}`)
     status.flush()
     if (watching) unwatchFile(serversFile(root))
+    if (standalone) unwatchFile(ownFile)
     mesh.detachAll() // coding sessions run under their own supervisors and keep going for the next daemon; everything else stops
     void mesh.close()
     setTimeout(() => process.exit(code), 300).unref()

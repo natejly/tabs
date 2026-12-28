@@ -49,7 +49,7 @@ export interface ExecutorOpts {
   serverUrls?: readonly string[]
   /** The app's entry for that server ('local': this computer's own): who may keep running things here is decided by it. */
   serverId?: string
-  linkOffer?: () => Promise<{ port: number; addrs: string[]; code: string }>
+  linkOffer?: () => Promise<{ port: number; addrs: string[]; code: string } | undefined>
 }
 /** Said when a redelivered frame was picked up by a daemon that died before it finished. */
 export const RESTARTED = 'The computer\'s Tabs helper restarted while running this; the outcome is unknown, so it was not run again'
@@ -381,8 +381,7 @@ export function createExecutor(o: ExecutorOpts) {
         if (f.authorizedBy !== 'approval') return refuse(f.requestId, "That action was not approved on the user's computer")
         const ok = decide('run-command', f.authorizedBy, settings) // a code-scoped link lets that server start sessions here: it needs the same permission as running a command
         if (!ok.allow) return refuse(f.requestId, ok.reason)
-        if (!o.linkOffer) return refuse(f.requestId, 'No Tabs server runs on this computer')
-        try { const r = await o.linkOffer(); audit({ ev: 'link_offer', requestId: f.requestId }); return send({ type: 'link', requestId: f.requestId, ...r }) } catch { return refuse(f.requestId, 'The Tabs server on this computer would not make a link code') }
+        try { const r = await o.linkOffer?.(); if (!r) return refuse(f.requestId, 'No Tabs server runs on this computer'); audit({ ev: 'link_offer', requestId: f.requestId }); return send({ type: 'link', requestId: f.requestId, ...r }) } catch { return refuse(f.requestId, 'The Tabs server on this computer would not make a link code') }
       }
       if (!(f.type in ACTION)) return refuse((f as { requestId: string }).requestId, 'Unknown request') // never fall through to decide() with no action
       const d = decide(actionOf(f), f.authorizedBy, settings)

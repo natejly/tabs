@@ -16,7 +16,7 @@ import { loadEnvFiles } from '../packages/server/src/config.js'
 
 export interface Opts { codeOnly: boolean; owner: boolean; secrets: boolean; /** A server-link code (owner grant, scope mesh): for `pnpm mesh-link` on another Tabs server. */ link?: boolean; /** The code may pair an iPhone (the server never takes the redeemer's word for that). */ phone?: boolean; /** For an account that only runs coding sessions for this server, usually on this computer. Its token opens nothing else. */ runner?: boolean; bind: boolean; yes: boolean; label?: string; port: number; dataRoot: string }
 
-const USAGE = 'Usage: pnpm pair [--owner] [--link] [--code-only] [--phone] [--runner] [--secrets] [--label <name>] [--port <n>] [--bind] [--yes]\n  --owner     the other computer gets full control (acts as the owner)\n  --code-only the code reaches coding sessions only (for another Tabs server that drives sessions here; use with --owner)\n  --link      the code links another Tabs server to this one (run pnpm mesh-link there); implies --owner\n  --phone     the code may pair an iPhone, and a QR code to scan is printed (any other code refuses a phone)\n  --runner    the code is for an account that only runs coding sessions for this server, on this computer or another; it can read and change nothing else\n  --secrets   the other computer may use saved secrets\n  --label     name for the device in Settings > Serving\n  --port      this server\'s port (default: $PORT, else 4000)\n  --bind      set the server\'s Tailscale listener from "tailscale ip -4" when none is set\n  --yes       do not ask for confirmation (required when there is no terminal)'
+const USAGE = 'Usage: pnpm pair [--owner] [--link] [--code-only] [--phone] [--runner] [--secrets] [--label <name>] [--port <n>] [--bind] [--yes]\n  --owner     the other computer gets full control (acts as the owner)\n  --code-only the code reaches coding sessions only (for another Tabs server that drives sessions here; use with --owner)\n  --link      the code links another Tabs server to this one (run pnpm mesh-link there); implies --owner\n  --phone     the code may pair an iPhone, and a QR code to scan is printed (any other code refuses a phone)\n  --runner    the code is for an account that only runs coding sessions for this server, on this computer or another; it can read and change nothing else\n  --secrets   the other computer may use saved secrets\n  --label     name for the device in Settings > Serving\n  --port      this server\'s port (default: $PORT, else 4000)\n  --bind      set the server\'s Tailscale listener from "tailscale ip -4" when none is set; your other computers then pair by themselves\n  --yes       do not ask for confirmation (required when there is no terminal)'
 
 /** Flags only; a bad or unknown one is an error string, never a guess. */
 export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env): Opts | { error: string } {
@@ -75,6 +75,8 @@ export function readToken(dataRoot: string): string {
 export interface Deps { fetch: typeof fetch; tailscaleIp: () => string; readToken: (dataRoot: string) => string; now: () => number
   /** Shows the lines and asks y/N on a terminal; false = declined. Without a terminal it must say so (the real one throws `Fail`). */
   confirm: (lines: string[], o: Opts) => Promise<boolean> }
+/** `--bind` also lets the owner's other computers in, so the person hears that first. Not with --runner: a setup script runs that one and shows nobody what it prints, so they wait until the owner is told elsewhere. */
+const tells = (o: Pick<Opts, 'bind' | 'runner'>): boolean => o.bind && !o.runner
 /** What the person is about to authorize, in plain words, before anything is sent. */
 export function preflight(o: Opts): string[] {
   return [
@@ -83,6 +85,7 @@ export function preflight(o: Opts): string[] {
     `  Data:     ${o.dataRoot}`,
     `  Grants:   ${grantText(o)}`,
     `  Listener: ${o.bind ? 'will set this server\'s Tailscale listener if none is set' : o.runner ? 'no change' : 'no change (a Tailscale address must already be set)'}`,
+    ...(tells(o) ? ['  Pairing:  once this server is open on your tailnet, your other computers on this Tailscale account pair with it by themselves and can run commands here, unless you turned that off ("tabs pair auto off")'] : []),
     '',
     'Is this the server you mean? The owner token in that data folder is sent to it.',
   ]
@@ -136,8 +139,8 @@ export async function mint(o: Opts, d: Deps = real): Promise<string[]> {
   let bind = await call<BindStatus>('GET', '/api/bind')
   if (!bind.tailnetIp && (o.bind || !o.runner)) { // an account on this computer needs no address but loopback
     if (!o.bind) throw new Fail('This server has no Tailscale address set, so the other computer would have nowhere to connect. Run pnpm pair again with --bind to set it from "tailscale ip -4" (this adds a listener on your tailnet), or turn on "Let other computers use this server" in Settings > Serving.')
-    bind = await call<BindStatus>('PUT', '/api/bind', { host: d.tailscaleIp() }) // throws with instructions when Tailscale is down
-  }
+    bind = await call<BindStatus>('PUT', '/api/bind', { host: d.tailscaleIp(), ...(tells(o) ? { told: true } : {}) }) // throws with instructions when Tailscale is down
+  } else if (bind.tailnetIp && bind.autoPair === 'wait' && tells(o)) bind = await call<BindStatus>('PUT', '/api/bind', { host: bind.tailnetIp, told: true })
   if (!bind.tailnetIp && (o.bind || !o.runner)) throw new Fail('The server did not take a Tailscale address.')
   if (bind.restartRequired) throw new Fail(`The Tailscale address ${bind.tailnetIp} is saved but the running server is not listening on it yet. Restart the server, then run pnpm pair again.`)
   const address = bind.tailnetIp ? `http://${bind.tailnetIp}${o.port === 80 ? '' : `:${o.port}`}` : base

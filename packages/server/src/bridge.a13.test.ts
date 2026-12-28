@@ -29,6 +29,20 @@ test('a13: lastApp keeps its pick while connected', async () => {
   cleanup()
 })
 
+test('lastApp is this server\'s own computer while its app is open, however late another one was seen', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const b = new Bridge(ctx.db, ctx.hub, {})
+  b.hello('bbbb2222', hello('B'))
+  assert.equal(b.lastApp()?.machineId, 'bbbb2222') // and it was the pick
+  b.hello('aaaa1111', hello('A'), true)
+  await new Promise((r) => setTimeout(r, 5))
+  b.hello('bbbb2222', hello('B'))
+  assert.equal(b.lastApp()?.machineId, 'aaaa1111')
+  b.hello('aaaa1111', { ...hello('A'), capabilities: { shell: true, read: true, ls: true, upload: true, download: true } }, true) // its app is closed
+  assert.equal(b.lastApp()?.machineId, 'bbbb2222')
+  cleanup()
+})
+
 test('a13: one source guessing wrong is locked out and cannot burn the code for others', () => {
   const p = new Pairing()
   const { code } = p.start('http://x')

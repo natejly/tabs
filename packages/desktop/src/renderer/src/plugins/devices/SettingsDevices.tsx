@@ -84,6 +84,7 @@ export function DevicesPage() {
                     {d.revocable && (revoking === d.id
                       ? <Button onClick={() => { setRevoking(null); void act(async () => {
                         const r = await api.revokeDevice(d.id)
+                        window.dispatchEvent(new Event('boathouse:bind')) // the app hears it at once, so nothing goes on here for that computer
                         // The old notification topic is dead now; the phones still paired must subscribe to the new one.
                         if (r.phoneTopicReset && devices?.some((x) => x.kind === 'phone' && x.id !== d.id)) setNote('Notifications were reset so the removed phone stops getting them. Your other phones need to re-subscribe to notifications in the Tabs app.')
                       }) }} onBlur={() => setRevoking(null)} autoFocus variant="danger" size="sm">{t('Really revoke?')}</Button>
@@ -168,7 +169,7 @@ export function PairDevice({ setting, title, onOpen, typed, auto }: { setting?: 
   }, [pair, typed])
   const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(null); setOk(null); try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(false) } }
   const at = phoneReach(ts, bind, port)
-  const gate = pairGate(ts, { checking: local === null, local, canCheck: !!window.desktop.tailscaleStatus, dev: devMode, at })
+  const gate = pairGate(ts, { checking: local === null, local, canCheck: !!window.desktop.tailscaleStatus, dev: devMode, at, noPairs: bind?.autoPair === 'off' })
   const show = () => run(async () => setPair(await api.pairStart(at!)))
   const asked = useRef(false)
   const canShow = gate.action === 'code' && !!at
@@ -176,10 +177,10 @@ export function PairDevice({ setting, title, onOpen, typed, auto }: { setting?: 
   const openAccess = async () => {
     const ip = (await window.desktop.tailscaleIp?.())?.ip
     if (!ip) throw new Error('This computer has no private address yet. Open the private-network app and sign in, then try again.')
-    const b = await api.setBind(ip)
+    const b = await api.setBind(ip, true) // pairGate's text above the button says it
     setBind(b)
     window.dispatchEvent(new Event('boathouse:bind')) // the "Let other computers use this server" row shows the same switch
-    if (b.restartRequired) throw new Error('Almost there: quit Tabs and open it again to finish turning on access.')
+    if (b.restartRequired) throw new Error(t('Turned on, but not open yet. Tabs tries again every minute.'))
     if (!phoneReach(null, b, port)) throw new Error('Access did not turn on. Make sure the private-network app is running and signed in, then try again.')
     setOk(t('Access is on.'))
     onOpen?.()

@@ -1,6 +1,6 @@
 import { SETTINGS_PATHS } from '@tabs/protocol'
 import { log } from '../../log.js';
-import { denyNonOwner, ownerDirect } from '../../auth.js'
+import { bearerOf, denyNonOwner, ownerDirect, recheckToken } from '../../auth.js'
 import { z } from 'zod'
 import type { BoxResponse, CredentialResponse, Machine, Principal } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
@@ -157,6 +157,7 @@ const computer: PluginManifest = {
       const who = c.get('principal' as never) as Principal
       const own = who.kind === 'device' ? who.deviceId : who.via
       if (own !== undefined && (b.machineId !== own || (who.kind === 'device' && who.platform === 'ios'))) return c.json({ error: 'A device can only mint its own credential, and a phone has no use for one' }, 403)
+      if (own !== undefined && recheckToken(ctx, bearerOf(c) ?? '') === 'gone') return c.json({ error: 'unauthorized' }, 401) // removed while its body was still coming: the credential would outlive its sign-in
       // Home status is a property of the stored credential: only the owner token used directly over loopback makes one, never a paired device and never the connection a daemon later says hello from.
       return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label, ownerDirect(c)) } satisfies CredentialResponse)
     })

@@ -1,4 +1,5 @@
-import type { BindStatus, CommandsSetting, Device, DeviceKind, PairBack, PairGrant, PermissionLevel, Settings } from '@tabs/protocol'
+import type { BindStatus, CommandsSetting, Device, DeviceKind, LocalServing, PairBack, PairGrant, PermissionLevel, Settings, TailnetComputer } from '@tabs/protocol'
+import { t } from '../../../../shared/i18n'
 
 export const pairLink = (url: string, code: string) => `boathouse://pair?url=${encodeURIComponent(url)}&code=${code}`
 
@@ -52,10 +53,45 @@ export interface PairGate { text: string; action?: 'open' | 'code'; /** Offer "C
 export const phoneReach = (ts: { serveUrl?: string } | null, bind: BindStatus | null, port: string): string | undefined =>
   ts?.serveUrl ?? (bind?.tailnetIp && bind.hosts.includes(bind.tailnetIp) ? `http://${bind.tailnetIp}${port ? `:${port}` : ''}` : undefined)
 
+/** Every place that opens the server says this next to its button: the server then takes it that the owner knows (`told`). */
+export const pairsAlone = (): string => t('Your own computers can then pair with this one by themselves, and run Bots and commands on it.')
+
+/** "Let other computers use this server", in words. The app keeps trying the last two by itself (main/localserving.ts keepAddress). */
+export function servingText(s: LocalServing): string {
+  if (s.state === 'on') return `${t('On at {address}.', { address: s.address ?? '' })}${s.reachable ? '' : ` ${t('(not reachable from here)')}`} ${t('Computers you add can run Bots, tools and coding sessions for this server.')}`
+  if (s.state === 'no-tailscale') return t('Tailscale is not installed on this computer.')
+  if (s.state === 'no-address') return t('Tailscale has no address yet. Sign in to Tailscale first.')
+  if (s.state === 'server-down') return t('This computer’s own server is not running.')
+  return `${s.state === 'off' ? t('Off. Only this computer can use its server.')
+    : s.state === 'taken' ? t('Another program is using the address your other computers would use. Close it, then try again.')
+    : s.address ? t('This computer has a new Tailscale address. Tabs moves its server there by itself, usually within a minute.')
+    : t('Turned on, but not open yet. Tabs tries again every minute.')}${s.autoPair ? ` ${t('Once it is open, your other computers pair with this one by themselves, as described below.')}` : ''}`
+}
+
+/** What a row under Your other computers says. `back`: the other direction can be offered. `said`: the main process's own words for this one, ready to show. */
+export function computerText(c: TailnetComputer, back: boolean, said?: string): string {
+  return c.paired && said && (c.online || c.inside) ? said
+    : c.inside && c.backendId ? t('That computer removed this one, but it can still use this computer: run Bots and commands here.')
+    : c.inside ? t('Not in your list, but it can still use this computer: run Bots and commands here.')
+    : !c.online ? t('Offline')
+    : c.both ? t('Paired. Each can run Bots and coding sessions on the other.')
+    : c.paired && c.alone === 'soon' ? t('Paired. The other direction follows by itself.')
+    : c.paired ? (back ? t('Paired one way: this computer can use it. Let it open this computer\'s server too?') : t('Already paired'))
+    : !c.url ? t('Tabs is not open to other computers there. On that computer, turn on "Let other computers use this server" in Settings > Serving.')
+    : c.removed && c.backendId ? t('That computer removed this one. To pair again, use a code from it.')
+    : c.removed ? t('Removed, so it does not pair by itself. To pair again, use a code from that computer.')
+    : c.twin === '' ? t('It has the same id as this computer, so the two cannot pair. Its Tabs data may be a copy of this one.')
+    : c.alone === 'closed' ? t('Ready. To pair without a code, turn on "Let other computers use this server" on this computer too.')
+    : c.twin ? t('It has the same id as {name}: its Tabs data may be a copy. Press Pair to add it as a server of its own.', { name: c.twin })
+    : c.alone === 'soon' ? t('Pairs by itself in a moment.')
+    : c.auto ? said || t('Ready. Pairs without a code.')
+    : t('Ready. Needs a code from that computer.')
+}
+
 /** What the pairing screen says. The main text never names a network tool. */
 export function pairGate(
   ts: { installed: boolean; connected: boolean; funnel: boolean } | null,
-  opts: { checking: boolean; local: boolean | null; canCheck: boolean; dev: boolean; /** phoneReach's answer. */ at?: string },
+  opts: { checking: boolean; local: boolean | null; canCheck: boolean; dev: boolean; /** phoneReach's answer. */ at?: string; /** Own computers do not pair by themselves here. */ noPairs?: boolean },
 ): PairGate {
   if (opts.local === false) return { text: 'Pair a phone from the computer Tabs runs on.' }
   if (opts.checking) return { text: 'Checking…' }
@@ -64,7 +100,7 @@ export function pairGate(
   if (!ts.connected) return { text: opts.dev ? 'Open Tailscale and sign in, then press Check again.' : 'The private-network app is installed but not signed in. Open it, sign in, then press Check again.', recheck: true }
   if (ts.funnel) return { text: opts.dev ? 'Funnel is on. Tabs only pairs over your tailnet. Run tailscale funnel off.' : 'Phone access is open to the public internet. Turn that off, then try again.' }
   if (!opts.at) return {
-    text: 'Your phone cannot reach this computer yet. Turn on access to let your phone and your other computers reach Tabs privately. Your own computers can then pair with this one by themselves. Nothing is opened to the public internet.',
+    text: [t('Your phone cannot reach this computer yet. Turn on access to let your phone and your other computers reach Tabs privately.'), ...(opts.noPairs ? [] : [pairsAlone()]), t('Nothing is opened to the public internet.')].join(' '),
     action: 'open',
   }
   return { text: '', action: 'code' }

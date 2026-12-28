@@ -9,7 +9,7 @@ import { CliError, connect, sinceOf } from './client.js'
 import { install, uninstall } from './install.js'
 import { localChecks } from './misc.js'
 import { pick } from './project.js'
-import { appCommand, autoLine, pair, serverLaunch, tailscaleIp } from './serve.js'
+import { appCommand, autoLine, cameLines, openToTailnet, pair, serverLaunch, status, tailscaleIp } from './serve.js'
 import { splitGlobal } from './main.js'
 import { mcpUrl } from './mcp.js'
 import { answerJson, thread } from './thread.js'
@@ -126,6 +126,52 @@ test('tabs pair auto says whether computers pair by themselves; only the owner t
     assert.match(autoLine('wait'), /not on yet.*tabs pair auto on\|off/)
     assert.match(autoLine('on'), /by themselves.*To stop that: .*tabs pair auto off/)
     assert.match(autoLine('off'), /only with a code/)
+  } finally { s.close(); if (saved === undefined) delete process.env.TABS_TOKEN; else process.env.TABS_TOKEN = saved }
+})
+
+test('opening the server says that computers then pair by themselves, and only after that tells the server so', async () => {
+  const { createServer } = await import('node:http')
+  const seen: string[] = []
+  let bind: Record<string, unknown> = { hosts: [], autoPair: 'on' }, answer = 'wait'
+  const s = createServer((q, r) => { let b = ''; q.on('data', (d) => (b += d)).on('end', () => {
+    seen.push(`${q.method} ${b}`)
+    const j = b ? (JSON.parse(b) as { host: string; told?: boolean }) : undefined
+    if (j) bind = { hosts: [j.host], tailnetIp: j.host, autoPair: answer === 'wait' && j.told ? 'on' : answer }
+    r.setHeader('content-type', 'application/json').end(JSON.stringify(bind))
+  }) }).listen(0, '127.0.0.1')
+  await new Promise((r) => s.once('listening', r))
+  const c = { url: `http://127.0.0.1:${(s.address() as { port: number }).port}`, token: 't', dataRoot: '' }, ip = '100.64.0.1'
+  const open = async () => { seen.length = 0; await openToTailnet(c, (b) => seen.push(autoLine(b.autoPair).slice(0, 30)), ip); return seen.slice() }
+  try {
+    assert.deepEqual(await open(), ['GET ', `PUT {"host":"${ip}"}`, 'Your other computers on this T', `PUT {"host":"${ip}","told":true}`])
+    assert.equal(bind.autoPair, 'on')
+    assert.deepEqual(await open(), ['GET ', 'Your other computers on this T']) // open already: said, nothing sent
+    bind = { hosts: [] }; answer = 'off'
+    assert.deepEqual(await open(), ['GET ', `PUT {"host":"${ip}"}`, 'Computers pair with this serve'])
+    bind = { hosts: [ip], tailnetIp: ip, autoPair: 'wait' }
+    assert.deepEqual(await open(), ['GET ', 'Your other computers on this T']) // opened by something else: the line says how to choose
+  } finally { s.close() }
+})
+
+test('tabs status and tabs pair auto list the computers that came in by themselves', async () => {
+  const { createServer } = await import('node:http')
+  const cameIn = [{ name: 'box' }, { name: 'studio', gone: true as const }]
+  let bind: object = { hosts: [], tailnetIp: '100.64.0.1', autoPair: 'on', cameIn }
+  const s = createServer((_q, r) => { r.setHeader('content-type', 'application/json').end(JSON.stringify(bind)) }).listen(0, '127.0.0.1')
+  await new Promise((r) => s.once('listening', r))
+  const url = `http://127.0.0.1:${(s.address() as { port: number }).port}`, real = process.stdout.write.bind(process.stdout), saved = process.env.TABS_TOKEN
+  const printed = async (f: () => Promise<unknown>) => { let text = ''; process.stdout.write = ((x: string | Uint8Array) => { text += String(x); return true }) as never; try { await f() } finally { process.stdout.write = real } return text }
+  const auto = (json = false) => pair(['auto'], { json }, async () => ({ url, token: 't', dataRoot: '' }))
+  try {
+    process.env.TABS_TOKEN = 'owner'
+    const line = /Came in without a code: box, studio \(its access has ended\)/
+    assert.match(await printed(() => auto()), line)
+    assert.deepEqual(JSON.parse(await printed(() => auto(true))), { autoPair: 'on', cameIn })
+    assert.match(await printed(() => status({ url, dataRoot: '/nowhere' })), line)
+    assert.deepEqual(JSON.parse(await printed(() => status({ url, dataRoot: '/nowhere', json: true }))).reach.cameIn, cameIn)
+    bind = { hosts: [], tailnetIp: '100.64.0.1', autoPair: 'on' }
+    assert.doesNotMatch(await printed(() => auto()), /Came in/)
+    assert.deepEqual(cameLines(undefined), [])
   } finally { s.close(); if (saved === undefined) delete process.env.TABS_TOKEN; else process.env.TABS_TOKEN = saved }
 })
 

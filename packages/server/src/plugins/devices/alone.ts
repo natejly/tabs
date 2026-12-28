@@ -3,9 +3,11 @@ import { z } from 'zod'
 import type { Principal } from '@tabs/protocol'
 import { appOwner } from '../../auth.js'
 import { readExtraBind } from '../../bind.js'
+import { cleanLabel } from '../../bridge.js'
 import type { Ctx } from '../../ctx.js'
 import { uid } from '../../util.js'
-import { expiryOf, revokeTree, rows, type DeviceRow } from './index.js'
+import { cut, expiryOf, revokeTree, rows, type DeviceRow } from './index.js'
+import { idOut } from './rules.js'
 
 // Pairing by itself, the owner's side of it: whether it is on, and which computers stay out. A computer is known by names (machine id, Tailscale address, DNS name and node id), as any one of them can change.
 
@@ -19,7 +21,7 @@ interface Row extends Partial<Lists> { id: string; on?: boolean; came?: Came[]; 
 const store = (ctx: Ctx) => ctx.store<Row>('device_settings')
 const meet = (a: readonly string[], b: readonly string[]): boolean => a.some((x) => b.includes(x))
 
-/** On until the owner turns it off. It matters only while this server listens on a Tailscale address. `wait`: a version from before this opened it, so the owner does not know yet that their computers now come in: none does until they were told. */
+/** On until the owner turns it off. It matters only while this server listens on a Tailscale address. `wait`: it was opened by something that did not say what else that does (a version from before this, a script), so the owner does not know yet that their computers now come in: none does until they were told. */
 export function autoPair(ctx: Ctx): 'on' | 'off' | 'wait' {
   const on = store(ctx).get('tailnet-pair')?.on
   return on === false ? 'off' : on || !readExtraBind(ctx) ? 'on' : 'wait'
@@ -31,6 +33,8 @@ const lists = (ctx: Ctx): Lists => { const r = store(ctx).get('tailnet-away'); r
 const namesOf = (d: DeviceRow): string[] => [d.id, ...(d.names ?? [])]
 const computers = (ctx: Ctx): DeviceRow[] => rows(ctx).list().filter((d) => d.platform !== 'ios')
 const revoked = (ctx: Ctx): string[][] => computers(ctx).filter((d) => d.revokedAt && !d.left).map(namesOf)
+/** Made by the app or a server for one job (coding sessions, a server link): it says nothing about what the owner lets that computer do. */
+export const isLink = (d: Pick<DeviceRow, 'scope'>): boolean => d.scope === 'code' || d.scope === 'mesh'
 const inside = (ctx: Ctx): DeviceRow[] => computers(ctx).filter((d) => !d.revokedAt && d.scope !== 'runner' && Date.now() <= expiryOf(d)) // a runner cannot use this server
 
 const NEWS = 'tailnet-came', AHEAD_MS = 5 * 60_000
@@ -46,18 +50,39 @@ export function cameIn(ctx: Ctx, d: DeviceRow): void {
   const was = came.find((x) => x.names[0] === names[0]) // Tailscale's id for the computer: however many machine ids it gives, it cannot push another one out of the list
   keep(ctx, { came: [...came.filter((x) => x !== was), { id: uid(), name: d.label, names, times: (was?.times ?? 0) + 1 }], ahead }) // a new id: what was shown just before does not answer for this one
 }
-/** The app just told the owner that the computer with these names and this one can use each other. That counts for one sign-in: the one it made already, else its next. */
+/** The app just told the owner that the computer with these names and this one can use each other. That counts for one sign-in: the one it made already, else its next. By Tailscale's names alone, as a computer picks its own id. */
 function saidPaired(ctx: Ctx, names: string[]): void {
-  const { came, ahead } = notices(ctx), rest = came.filter((x) => !meet(x.names, names)), here = inside(ctx).some((d) => !d.unused && meet(namesOf(d), names))
+  const { came, ahead } = notices(ctx), rest = came.filter((x) => !meet(x.names, names)), here = inside(ctx).some((d) => !d.unused && meet(d.names ?? [d.id], names))
   keep(ctx, { came: rest, ahead: here || rest.length < came.length ? ahead : [...ahead, { names, until: Date.now() + AHEAD_MS }] })
 }
 
 /** Why the computer with these names may not come in by itself, if so. */
-export function keptOut(ctx: Ctx, names: readonly string[]): 'removed' | 'refused' | 'runner' | 'unsure' | undefined {
+export function keptOut(ctx: Ctx, names: readonly string[]): 'removed' | 'refused' | 'runner' | 'limited' | 'unsure' | undefined {
+  const its = computers(ctx).filter((d) => meet(namesOf(d), names)), newest = (l: DeviceRow[]) => Math.max(0, ...l.map((d) => d.createdAt))
   // An account there was let in to run coding sessions and nothing else. Tailscale names the computer, not the account, so that one could ask in the name of Tabs: also after its access ended or ran out.
-  const runner = computers(ctx).some((d) => d.scope === 'runner' && meet(namesOf(d), names))
+  const runner = its.some((d) => d.scope === 'runner')
+  // The owner last let it in for less than full control: by itself it would get more. A browser or a chat app on it is not the computer.
+  const chosen = its.filter((d) => !isLink(d) && ['darwin', 'win32', 'linux'].includes(d.platform)), full = (d: DeviceRow) => d.grant === 'owner' && !d.scope, limited = newest(chosen.filter((d) => !full(d))) > newest(chosen.filter(full))
   const l = lists(ctx), hit = (g: readonly string[][]) => g.some((x) => meet(x, names))
-  return hit(revoked(ctx)) || hit(l.removed) ? 'removed' : hit(l.refused) ? 'refused' : runner ? 'runner' : l.unsure ? 'unsure' : undefined
+  return hit(revoked(ctx)) || hit(l.removed) ? 'removed' : hit(l.refused) ? 'refused' : runner ? 'runner' : limited ? 'limited' : l.unsure ? 'unsure' : undefined
+}
+/** Did the owner end the access of the computer with these names? Then a code the app makes by itself (a link for coding sessions or between servers) does not bring it back. Not while it is in with full control: only that link was ended. */
+export function shutOut(ctx: Ctx, names: readonly string[]): boolean {
+  return revoked(ctx).some((g) => meet(g, names)) && !inside(ctx).some((d) => d.grant === 'owner' && !d.scope && meet(namesOf(d), names))
+}
+/** The other sign-ins that computer got without a code: it can ask under any machine id. */
+export const alsoAlone = (ctx: Ctx, d: DeviceRow): string[] => (d.alone ? rows(ctx).list().filter((x) => x.id !== d.id && x.alone && !x.revokedAt && meet(x.names ?? [], d.names ?? [])).map((x) => x.id) : [])
+/** Nobody here said yes to it: it came in by itself, or one that did added it. */
+export function unasked(ctx: Ctx, d: DeviceRow): boolean {
+  const seen = new Set<string>()
+  for (let x: DeviceRow | undefined = d; x && !seen.has(x.id); x = x.parentDeviceId ? rows(ctx).get(x.parentDeviceId) : undefined) { if (x.alone) return true; seen.add(x.id) }
+  return false
+}
+/** For a server with no app to show a notice: who came in by itself, by Tailscale's name. `gone`: it left, or its access ended, and no app told of it yet. */
+export function cameAlone(ctx: Ctx): { name: string; gone?: true }[] {
+  const now = inside(ctx).filter((d) => d.alone && !d.unused), names = new Set(now.map((d) => d.label))
+  const gone = new Set(notices(ctx).came.filter((x) => !now.some((d) => meet(namesOf(d), x.names))).map((x) => x.name).filter((n) => !names.has(n)))
+  return [...[...names].map((n) => ({ name: cleanLabel(n) })), ...[...gone].map((n) => ({ name: cleanLabel(n), gone: true as const }))]
 }
 /** The owner paired this computer with a code: one revoked earlier under another machine id no longer keeps its address out. */
 export function letBack(ctx: Ctx, id: string, names: readonly string[]): void {
@@ -73,7 +98,7 @@ export function aloneRoutes(app: Hono, ctx: Ctx, ended: (d: DeviceRow[]) => void
     const now = autoPair(ctx), here = inside(ctx)
     // `gone`: nothing it got by itself works any more.
     const news = notices(ctx).came.map((x) => ({ id: x.id, name: x.name, times: x.times, ...(here.some((d) => d.alone && meet(namesOf(d), x.names)) ? {} : { gone: true }) }))
-    return { on: now !== 'off', ...(now === 'wait' ? { wait: true } : {}), lists: lists(ctx), revoked: revoked(ctx), inside: here.map(namesOf), news }
+    return { on: now !== 'off', ...(now === 'wait' ? { wait: true } : {}), lists: lists(ctx), revoked: revoked(ctx), inside: here.map((d) => [...new Set([idOut(d.id), ...namesOf(d)])]), news }
   }
   app.get('/api/devices/pair/tailnet', (c) => c.json(view()))
   app.put('/api/devices/pair/tailnet', async (c) => {
@@ -89,6 +114,8 @@ export function aloneRoutes(app: Hono, ctx: Ctx, ended: (d: DeviceRow[]) => void
     if (b.paired) saidPaired(ctx, b.paired)
     if (b.told) autoPairTold(ctx)
     if (b.on !== undefined) { store(ctx).put({ id: 'tailnet-pair', on: b.on }); ctx.audit.log('tailnet_pair_set', undefined, { on: b.on }) }
+    // One that was let in and never came was not named to the owner, who just said no more of these. It did nothing wrong, so it may ask again once this is on.
+    if (b.on === false) for (const d of rows(ctx).list()) if (d.alone && d.unused && !d.revokedAt) { cut(ctx, d.id, { left: true }); ctx.audit.log('device_revoked', undefined, { deviceId: d.id, by: 'owner', unused: true }) }
     return c.json(view())
   })
 }

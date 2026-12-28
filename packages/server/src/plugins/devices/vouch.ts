@@ -8,6 +8,7 @@ import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { HttpError } from '../../util.js'
 import { homeApp } from './pairback.js'
+import { machineIdIn } from './rules.js'
 
 // Pairing without a code trusts a computer, and Tailscale only says which computer calls, never which program: a Bot's shell there could ask too. So the app gets a one-use nonce from its own
 // server, its request carries that, and the server it asked asks back, at the caller's own address, whether the Tabs there made it.
@@ -30,7 +31,7 @@ export const isJson = (c: Context): boolean => (c.req.header('content-type') ?? 
 export function nonceRoute(app: Hono, ctx: Ctx): void {
   app.post('/api/devices/pair/vouch', async (c) => {
     if (!homeApp(c)) return c.json({ error: 'Only the app on this computer can ask for that' }, 403)
-    const b = z.object({ url: z.string().url().max(200), machineId: z.string().min(1).max(200) }).parse(await c.req.json())
+    const b = z.object({ url: z.string().url().max(200), machineId: machineIdIn }).parse(await c.req.json())
     const u = new URL(b.url), m = made(ctx), now = Date.now()
     if (u.protocol !== 'http:' || !isTailnetBindHost(u.hostname)) throw new HttpError(400, 'Only a Tailscale address can be asked')
     if (!ctx.bridge.isHome(b.machineId)) throw new HttpError(409, 'Tabs is still starting here. Try again in a moment.')

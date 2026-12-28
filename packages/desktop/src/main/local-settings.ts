@@ -3,7 +3,7 @@ import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { dataFile } from './paths'
 import { hostname } from 'node:os'
 import { LOCAL_URL, type RemoteServer } from './remote'
-import { activeRemote, LOCAL_ID, readBackends, keepOut, removeBackend as dropBackend, removedAfter, renameBackend as nameBackend, setPinned, setRoutes, upsertRemote, type KeepOut } from './backends'
+import { activeRemote, afterRevoked, LOCAL_ID, readBackends, keepOut, removeBackend as dropBackend, removedAfter, renameBackend as nameBackend, setPinned, setRoutes, upsertRemote, type Entry, type Here, type KeepOut } from './backends'
 import { overlayWithDefaults, validateOverlayPatch } from './overlayLogic'
 import { validateAccelerator } from './shortcuts'
 import { commandPrefs } from './commands'
@@ -60,7 +60,7 @@ export function setLocalToolPermission(p: PermissionLevel): void {
 const localInfo = () => ({ url: LOCAL_URL, name: `${hostname().replace(/\.local$/, '')} (local)` })
 
 /** The backends list and the active id. An old single `remoteServer` is migrated into it on first read (and written back). */
-export function getBackendState(): { backends: Backend[]; activeId: string } {
+export function getBackendState(): { backends: Entry[]; activeId: string } {
   const raw = read()
   const r = readBackends(raw, localInfo())
   if (r.migrated) saveBackends(raw, r.backends, r.activeId)
@@ -72,7 +72,7 @@ function saveBackends(raw: Partial<LocalSettings>, backends: Backend[], activeId
   const removedComputers = removedAfter(raw.removedComputers, before, backends)
   write({ ...raw, backends, activeBackendId: activeId, remoteServer: activeRemote(backends, activeId), ...(raw.removedComputers || removedComputers.length ? { removedComputers } : {}) })
 }
-const mutate = (f: (s: { backends: Backend[]; activeId: string }) => { backends: Backend[]; activeId: string } | null): boolean => {
+const mutate = (f: (s: { backends: Entry[]; activeId: string }) => { backends: Entry[]; activeId: string } | null): boolean => {
   const now = getBackendState(), next = f(now)
   if (next) saveBackends(read(), next.backends, next.activeId, now.backends)
   return !!next
@@ -88,6 +88,15 @@ export function keepOutLists(there: KeepOut): KeepOut {
   if (JSON.stringify(l.removed) !== JSON.stringify(had)) write({ ...raw, removedComputers: l.removed })
   return l
 }
+
+/** Its server may run nothing here once the owner ended its access here (backends.ts afterRevoked). The tokens of those that just lost that; null when nothing changed. */
+export function dropRevoked(here: Here): string[] | null {
+  let lost: string[] = []
+  return mutate((s) => { const backends = afterRevoked(s.backends, here); if (backends) lost = backends.filter((b, i) => b.noServe && !s.backends[i]!.noServe).map((b) => b.token); return backends && { ...s, backends } }) ? lost : null
+}
+/** The owner said yes to this one by hand: its server may run things here (again). */
+export const letServe = (id: string): boolean => mutate((s) => (s.backends.some((b) => b.id === id) ? { ...s, backends: s.backends.map((b) => { if (b.id !== id) return b; const { noServe: _no, ended: _e, ...rest } = b; return { ...rest, letIn: true } }) } : null))
+export const setBackendOneWay = (id: string, on: boolean): boolean => mutate((s) => (s.backends.some((b) => b.id === id && !!b.oneWay !== on) ? { ...s, backends: s.backends.map((b) => { if (b.id !== id) return b; const { oneWay: _was, ...rest } = b; return { ...rest, ...(on && { oneWay: true as const }) } }) } : null))
 
 /** The remote the active backend points at, or null when the local server is active. */
 export function getRemoteServer(): RemoteServer | null {

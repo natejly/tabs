@@ -14,6 +14,8 @@ import { CtxWeakMap } from '../../rawctx.js'
 import { age, askProof } from '../../linkproof.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, uid } from '../../util.js'
+import { keptOut, unasked } from './alone.js'
+import { machineIdIn } from './rules.js'
 // Cycle with index.ts on purpose: both sides use each other only inside functions, never at load.
 import { deviceIdOf, ended, grantOf, revokeTree, rows, serveOrigin, sha, TOKEN_TTL_MS, type DeviceRow } from './index.js'
 
@@ -214,6 +216,13 @@ function enqueue(ctx: Ctx, peer: string, server: string, deviceId: string): void
   track(ctx, deliver(ctx, e))
 }
 
+/** Undoing a link is no word about the computer: a new link code from here still works. */
+function unlink(ctx: Ctx, linkRowId: string): DeviceRow[] {
+  const { revoked } = revokeTree(ctx, linkRowId, 'owner'), row = rows(ctx).get(linkRowId)
+  if (row) rows(ctx).put({ ...row, left: true })
+  return revoked
+}
+
 /** After rows were revoked here: tell the origin of a mesh-issued row, tell every peer an origin row joined, and release links that were dropped. `except` is the peer that told us (no echo). */
 export function notifyRevoked(ctx: Ctx, revoked: DeviceRow[], except?: string): void {
   const sid = selfRow(ctx).serverId
@@ -221,6 +230,8 @@ export function notifyRevoked(ctx: Ctx, revoked: DeviceRow[], except?: string): 
   for (const r of revoked) {
     if (r.meshOrigin && r.meshOrigin.server !== except) enqueue(ctx, r.meshOrigin.server, r.meshOrigin.server, r.meshOrigin.deviceId)
     for (const p of r.meshIssued ?? []) if (p !== except) enqueue(ctx, p, sid, r.id)
+    const cur = r.meshIssued && rows(ctx).get(r.id)
+    if (cur) rows(ctx).put({ ...cur, meshIssued: undefined }) // it has nothing there any more, whatever signs in under this id later
   }
 }
 
@@ -264,9 +275,9 @@ const asPeer = (ctx: Ctx, c: Context): { via: string; rec?: PeerRec } | undefine
 const FORBID = { error: 'Only a linked server can do that' }
 const peerPublic = (r: PeerRec) => { const { tokenSealed: _t, info: _i, ...rest } = r; return rest }
 
-const issueBody = z.object({ originDeviceId: z.string().min(1).max(200), label: z.string().trim().min(1).max(200), platform: z.enum(APP_PLATFORMS as [Platform, ...Platform[]]), grant: z.literal('owner').optional() })
+const issueBody = z.object({ originDeviceId: machineIdIn, label: z.string().trim().min(1).max(200), platform: z.enum(APP_PLATFORMS as [Platform, ...Platform[]]), grant: z.literal('owner').optional() })
 const helloBody = z.object({
-  server: z.object({ id: z.string().min(1).max(100), name: z.string().min(1).max(200), platform: z.enum(PLATFORMS as [Platform, ...Platform[]]).optional(), main: z.boolean().optional(), addresses: z.array(z.object({ kind: z.enum(['magicdns', 'tailnet', 'serve']), url: z.string().max(500) })).max(10).default([]), computers: z.array(z.any()).max(100).default([]) }),
+  server: z.object({ id: machineIdIn.pipe(z.string().max(100)), name: z.string().min(1).max(200), platform: z.enum(PLATFORMS as [Platform, ...Platform[]]).optional(), main: z.boolean().optional(), addresses: z.array(z.object({ kind: z.enum(['magicdns', 'tailnet', 'serve']), url: z.string().max(500) })).max(10).default([]), computers: z.array(z.any()).max(100).default([]) }),
   urls: z.array(z.string().max(500)).max(10), token: z.string().min(16).max(256), expiresAt: z.number() })
 
 export function meshRoutes(app: Hono, ctx: Ctx): void {
@@ -287,6 +298,8 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
     if (!row || row.revokedAt) throw new HttpError(400, 'Pair this client first')
     if (row.meshOrigin) throw new HttpError(409, 'This token came from another server. Join through the server this client paired with.')
     if (!APP_PLATFORMS.includes(row.platform)) return c.json({ error: 'Only the Tabs app can do that' }, 403)
+    // This server's word opens the others, and their owners said yes to this server, not to whatever comes in here with no code.
+    if (unasked(ctx, row)) throw new HttpError(409, 'This one got into this server without a code, so it gets no sign-in for the linked servers here. Pair it with each linked server, or remove it here and pair it again with a code.')
     const self = await selfServer(ctx)
     const servers = await Promise.all(peers(ctx).list().map(async (rec): Promise<MeshJoinResult> => {
       const r = await peerCall(ctx, rec, 'POST', '/api/mesh/issue', { originDeviceId: row.id, label: row.label, platform: row.platform, ...(grantOf(row) === 'owner' ? { grant: 'owner' } : {}) }, 5000)
@@ -316,6 +329,8 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
     if (!a?.rec) return c.json(FORBID, 403)
     const b = issueBody.parse(await c.req.json())
     if (ended(ctx, a.via)) return c.json(FORBID, 403)
+    const out = keptOut(ctx, [b.originDeviceId])
+    if (out === 'removed' || out === 'refused') return c.json({ error: 'The owner of this server said no to that computer. To use this server from it, pair it here with a code.' }, 409)
     const now = Date.now(), token = crypto.randomBytes(32).toString('hex')
     const live = rows(ctx).list().find((r) => !r.revokedAt && r.meshOrigin?.server === a.rec!.id && r.meshOrigin.deviceId === b.originDeviceId)
     const deviceId = live?.id ?? uid() // a re-join rotates the token on the existing row; the old one dies with it
@@ -406,7 +421,7 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
     }
     // 4. relinking replaces the old link (and what it issued)
     const old = peers(ctx).get(peer.id)
-    if (old && rows(ctx).get(old.linkRowId)?.revokedAt === undefined) revokeTree(ctx, old.linkRowId, 'owner')
+    if (old && rows(ctx).get(old.linkRowId)?.revokedAt === undefined) unlink(ctx, old.linkRowId)
     const rec: PeerRec = { id: peer.id, name: peer.name, ...(peer.platform ? { platform: peer.platform } : {}), urls: dedupe([url, ...advertised(peer)]), tokenSealed: seal(ctx.cfg.dataRoot, theirToken), linkRowId, main: !!peer.main, lastSeen: now }
     peers(ctx).put(rec)
     ctx.audit.log('mesh_linked', undefined, { peer: peer.id, name: peer.name, linkRowId })
@@ -418,7 +433,7 @@ export function meshRoutes(app: Hono, ctx: Ctx): void {
     const rec = peers(ctx).get(c.req.param('id'))
     if (!rec) throw new HttpError(404, 'No such linked server')
     // Revoking our link row cascades to every client token it issued; notifyRevoked drops the record and releases our token on the far side.
-    notifyRevoked(ctx, revokeTree(ctx, rec.linkRowId, 'owner').revoked)
+    notifyRevoked(ctx, unlink(ctx, rec.linkRowId))
     for (const e of outbox(ctx).list().filter((x) => x.peer === rec.id)) outbox(ctx).del(e.id)
     ctx.audit.log('mesh_unlinked', undefined, { peer: rec.id, name: rec.name })
     await meshIdle(ctx)

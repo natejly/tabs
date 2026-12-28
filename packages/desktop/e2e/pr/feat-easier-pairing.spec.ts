@@ -186,6 +186,7 @@ test('Turn on: the switch can be off before it, the other rows follow with nothi
   await openSettingsPage(page, 'backends')
   const own = page.getByRole('region', { name: 'This computer’s server' }), row = page.getByRole('region', { name: 'Your other computers' }).locator('.set-row').filter({ hasText: 'studio' }), sw = own.getByRole('switch', { name: 'Pair my computers automatically' })
   await expect(own).toContainText('Another program is using the address your other computers would use.')
+  await expect(own).toContainText('Once it is open, your other computers pair with this one by themselves') // the button here opens it as well
   await fake(env.app, 'desktop:localServing', off)
   await fake(env.app, 'desktop:localAutoPair', off)
   await fake(env.app, 'desktop:localServe', off)
@@ -210,6 +211,36 @@ test('Turn on: the switch can be off before it, the other rows follow with nothi
   await expect(sw).not.toBeChecked()
   await expect(row).toContainText('Ready. Pairs without a code.')
   expect(await calls(env.app, 'desktop:localAutoPair')).toEqual([false])
+})
+
+test('a new Tailscale address: the page says that Tabs moves its server by itself, and follows with nothing pressed', async ({ page, env, theme, size }) => {
+  const at = (n: number) => `http://100.64.0.${n}:4000`
+  await fake(env.app, 'desktop:localServing', { state: 'restart', ip: '100.64.0.2', address: at(1), autoPair: true })
+  await fake(env.app, 'desktop:tailnetComputers', [])
+  await openSettingsPage(page, 'backends')
+  const own = page.getByRole('region', { name: 'This computer’s server' })
+  await expect(own).toContainText('This computer has a new Tailscale address. Tabs moves its server there by itself')
+  await expect(own.getByRole('button', { name: 'Try again' })).toBeVisible()
+  await page.screenshot({ path: shotPath('easier-pairing', `${size.width}-${theme}-new-address.png`) })
+  await fake(env.app, 'desktop:localServing', { state: 'on', ip: '100.64.0.2', address: at(2), reachable: true, autoPair: true })
+  await expect(own).toContainText(`On at ${at(2)}.`, { timeout: 10_000 })
+})
+
+test('one whose access was ended: its row says what is left and offers both ways', async ({ page, env, theme, size }) => {
+  const said = 'This computer can use it. Its access here was ended, so it can neither use this computer nor run anything here.'
+  const studio = { name: 'studio', os: 'macOS', online: true, url: 'http://100.64.0.6:4000', auto: true, paired: true, backendId: 'b1' }
+  await fake(env.app, 'desktop:localServing', { state: 'on', ip: '100.64.0.1', address: 'http://100.64.0.1:4000', reachable: true, autoPair: true })
+  await fake(env.app, 'desktop:tailnetComputers', [{ ...studio, both: true }])
+  await fake(env.app, 'desktop:pairBack', 'both')
+  await openSettingsPage(page, 'backends')
+  const row = page.getByRole('region', { name: 'Your other computers' }).locator('.set-row').filter({ hasText: 'studio' })
+  await expect(row).toContainText('Each can run Bots and coding sessions on the other.')
+  await fake(env.app, 'desktop:tailnetComputers', [{ ...studio, said }])
+  await page.evaluate(() => window.dispatchEvent(new Event('boathouse:bind'))) // what Revoke on this page sends
+  await expect(row).toContainText(said)
+  await page.screenshot({ path: shotPath('easier-pairing', `${size.width}-${theme}-access-ended.png`) })
+  await row.getByRole('button', { name: 'Pair both ways with studio' }).click()
+  await expect.poll(() => calls(env.app, 'desktop:pairBack')).toEqual(['b1'])
 })
 
 test('one way so far says the rest follows; removing a computer offers to end its access too, and its row says when it still has it', async ({ page, env, theme, size }) => {

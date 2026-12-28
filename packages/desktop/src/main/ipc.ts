@@ -13,8 +13,8 @@ import { checkPorts, startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { hostSignals } from './hostSignals'
 import { machineId } from './daemon'
-import { askPairBack, autoPairNow, canUseThis, joinNodes, mintJoin, nearby, pairWithHome, phonePaired, removeServer, serving as localServing, takePairAddress } from './pairing'
-import { enableServing, endAccess, localComputers, mintComputerCode, servingStatus, setAutoPair } from './localserving'
+import { askPairBack, autoPairNow, canUseThis, endAccessOf, joinNodes, mintJoin, nearby, pairWithHome, phonePaired, removeServer, serving as localServing, takePairAddress } from './pairing'
+import { enableServing, keepAddress, localComputers, mintComputerCode, servingStatus, setAutoPair } from './localserving'
 import * as tailscale from './tailscale'
 import { refreshDeviceToken } from './authRefresh'
 import { adoptRemoteToken, checkedToken, homeAnswers, localAnswerer, readLocalToken, remoteServer, runningBackendId, serverUrl, windowToken, workspace } from './server'
@@ -193,7 +193,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:renameBackend', (id, name) => (renameBackend(String(id), String(name)) ? { ok: true } : { ok: false, error: 'Could not rename that backend.' }))
   handle('desktop:removeBackend', (id, end) => removeServer(String(id), end === true))
   handle('desktop:canUseThis', (id) => canUseThis(String(id)))
-  handle('desktop:endAccess', async (id) => { try { await endAccess(localServing, String(id)); return { ok: true } } catch (e) { return { ok: false, error: (e as Error).message } } })
+  handle('desktop:endAccess', (id) => endAccessOf(String(id)))
   handle('desktop:diagnoseBackend', async (id) => {
     const b = getBackendState().backends.find((x) => x.id === String(id))
     if (!b) throw new Error('Unknown server')
@@ -237,7 +237,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   }))
   handle('desktop:mintJoinBundle', (first) => mintJoin(first === true))
   handle('desktop:phonePaired', () => phonePaired())
-  handle('desktop:localServing', () => servingStatus(localServing))
+  handle('desktop:localServing', async () => { await keepAddress(localServing).catch(() => {}); return servingStatus(localServing) })
   handle('desktop:localServe', async () => { const s = await enableServing(localServing); void autoPairNow(); return s })
   handle('desktop:localAutoPair', async (on) => { const s = await setAutoPair(localServing, on === true); void autoPairNow(); return s })
   handle('desktop:mintComputerCode', () => mintComputerCode(localServing))

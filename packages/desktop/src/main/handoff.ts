@@ -69,6 +69,11 @@ export function joinedInTerminal(root: string, token: string): boolean {
   try { return (JSON.parse(readFileSync(join(root, 'daemon-servers.json'), 'utf8')) as HandoffEntry[]).some((e) => typeof e?.url === 'string' && e.source !== 'desktop' && e.deviceToken === token) } catch { return false }
 }
 
+/** The owner ended that computer's access here, so its server runs nothing here either: a join made in the terminal would go on. The app keeps the sign-in, to use that server. */
+export function dropJoin(root: string, token: string): void {
+  if (joinedInTerminal(root, token)) rewrite(root, (raw) => raw.filter((e) => !isEntry(e) || e.source === 'desktop' || e.deviceToken !== token))
+}
+
 /**
  * `tabs-daemon join` already paired this computer (same machine id) with `url`, or with the server that proves there that it gave the token: that token, so the app reuses it instead of
  * redeeming a code the server would refuse with "already paired" (one pairing per computer). Undefined when there is none or the server no longer accepts it.

@@ -14,7 +14,7 @@ mock.module(here('./server.ts'), { namedExports: { localToken: async () => 'owne
 mock.module(here('./paths.ts'), { namedExports: { dataRoot: () => root } })
 mock.module(here('./notify.ts'), { namedExports: { nativeNote: () => ({ show() {} }) } })
 mock.module(here('./workspaceMain.ts'), { namedExports: { switchBackend() {}, removeBackendAndSwitch: async () => ({ ok: true }) } })
-mock.module(here('./local-settings.ts'), { namedExports: { addBackend: (b: { url: string; token: string }) => { added.push(b); return 'x' }, getBackendState: () => ({ activeId: 'local', backends: [] }), renameBackend() {}, setBackendMachine() {}, getRemovedComputers: () => removed, addRemovedComputer() {}, keepOutLists: (l: object) => l, setBackendRoutes() {} } })
+mock.module(here('./local-settings.ts'), { namedExports: { addBackend: (b: { url: string; token: string }) => { added.push(b); return 'x' }, getBackendState: () => ({ activeId: 'local', backends: [] }), renameBackend() {}, setBackendMachine() {}, getRemovedComputers: () => removed, addRemovedComputer() {}, keepOutLists: (l: object) => l, setBackendRoutes() {}, dropRevoked: () => null, letServe: () => true, setBackendOneWay: () => true } })
 mock.method(globalThis, 'fetch', async (url: string) => {
   if (url.endsWith('/pair/back/waiting')) return Response.json({ waiting: 1 })
   if (url.endsWith('/pair/back/claim')) return Response.json([{ url: BOX, name: 'Box', machineId: 'box', code: '123456', ask: false }])

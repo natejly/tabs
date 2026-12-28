@@ -82,7 +82,7 @@ export function createMesh(o: MeshOpts) {
     for (const c of conns) {
       const idle = Date.now() - c.lastContact, away = Math.min(LINK_MS, leaseMs)
       c.executor?.setLink(idle < away)
-      if (idle > away && c.at && c.transport && c.spec.at && c.spec.also?.length && Date.now() - c.asked > away) { // its address went silent: another one may answer
+      if (idle > away && c.at && c.transport && c.spec.at && (c.spec.own || c.spec.also?.length) && Date.now() - c.asked > away) { // its address went silent: another one may answer (`at` of this computer's own server looks up where it is now, so it needs no list)
         const from = c.at, spec = c.spec
         c.asked = Date.now()
         void asked(c, async () => {

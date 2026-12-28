@@ -238,7 +238,9 @@ test('a removed computer that is let in again with a code for less still does no
     const auto = async (id: string) => (await r.from(PEER, 'POST', '/pair/tailnet', { headers: { host: '100.64.0.1:4000' }, body: { label: 'x', platform: 'linux', machineId: id, nonce: 'n' } })).status
     assert.equal(await auto('m-1'), 200)
     assert.equal((await r.call('DELETE', '/api/devices/m-1', { token: r.token })).status, 200)
-    for (const [i, body] of [{}, { grant: 'owner', scope: 'code' }].entries()) { await r.pair(body, `m-less${i}`, PEER); assert.equal(await auto('m-2'), 409, JSON.stringify(body)) }
+    assert.equal((await r.redeem(await r.code({ grant: 'owner', scope: 'code' }), 'm-link', PEER)).status, 403) // the app makes such a code by itself
+    await r.pair({}, 'm-less', PEER)
+    assert.equal(await auto('m-2'), 409)
     await r.pair({ grant: 'owner' }, 'm-3', PEER)
     assert.equal(await auto('m-2'), 200)
   } finally { Object.assign(tailnetSeam, real); r.cleanup() }

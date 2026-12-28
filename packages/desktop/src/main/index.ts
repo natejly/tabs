@@ -122,7 +122,7 @@ async function serveCanvas(url: string): Promise<Response> {
   if (f) {
     try {
       // ponytail: the version in the URL only busts the cache; the current text is served.
-      const res = await fetch(`${serverUrl()}/api/files/${f.id}`, { headers: { authorization: `Bearer ${await checkedToken()}` } })
+      const res = await fetch(`${serverUrl()}/api/files/${encodeURIComponent(f.id)}`, { headers: { authorization: `Bearer ${await checkedToken()}` } })
       if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })
       const { text } = (await res.json()) as { text?: unknown }
       if (typeof text !== 'string') return new Response('Bad file', { status: 502 })
@@ -132,7 +132,7 @@ async function serveCanvas(url: string): Promise<Response> {
   const c = parseCanvasUrl(url)
   if (!c) return new Response('Not found', { status: 404 })
   try {
-    const res = await fetch(`${serverUrl()}/api/canvases/${c.id}/versions/${c.version}`, {
+    const res = await fetch(`${serverUrl()}/api/canvases/${encodeURIComponent(c.id)}/versions/${c.version}`, {
       headers: { authorization: `Bearer ${await checkedToken()}` },
     })
     if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })

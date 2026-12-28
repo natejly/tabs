@@ -416,6 +416,21 @@ test('a server joined by hand whose address goes silent is reached at the next o
   } finally { await m.close(); b.close() }
 })
 
+test('this computer\'s own server that starts again on another port is found, also when no other address of it was known at the start', async () => {
+  const a = stub({ cred: 'c' }), b = stub({ cred: 'c' })
+  const [ua, ub] = [await a.listen(), await b.listen()]
+  let at = ua
+  const m = mesh({ leaseMs: 600, leaseCheckMs: 100 })
+  try {
+    for (const also of [undefined, []]) {
+      m.sync([{ url: ua, own: true, ...(also ? { also } : {}), at: async () => at, mint: async () => 'c' }])
+      await until(() => a.got.hellos > 0)
+    }
+    a.close(); at = ub
+    await until(() => b.got.hellos > 0)
+  } finally { await m.close(); b.close() }
+})
+
 test('this computer\'s own server and one joined at the same address are two entries: the one that is not there neither blocks nor hides the other', async () => {
   const a = stub({ cred: 'c' }), ua = await a.listen()
   const seen: string[] = []

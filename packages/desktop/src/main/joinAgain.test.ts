@@ -18,7 +18,7 @@ mock.module(here('./server.ts'), { namedExports: { localToken: async () => 'owne
 mock.module(here('./paths.ts'), { namedExports: { dataRoot: () => root } })
 mock.module(here('./notify.ts'), { namedExports: { nativeNote: () => ({ show() {} }) } })
 mock.module(here('./workspaceMain.ts'), { namedExports: { switchBackend() {}, removeBackendAndSwitch: async () => ({ ok: true }) } })
-mock.module(here('./local-settings.ts'), { namedExports: { addBackend: (p: Parameters<typeof upsertRemote>[1]) => { const r = upsertRemote(list, p, 1, () => 'new'); list = r.backends; return r.id }, getBackendState: () => ({ activeId: 'local', backends: list }), renameBackend() {}, setBackendMachine() {}, getRemovedComputers: () => [], addRemovedComputer() {}, keepOutLists: (l: object) => l, setBackendRoutes() {} } })
+mock.module(here('./local-settings.ts'), { namedExports: { addBackend: (p: Parameters<typeof upsertRemote>[1]) => { const r = upsertRemote(list, p, 1, () => 'new'); list = r.backends; return r.id }, getBackendState: () => ({ activeId: 'local', backends: list }), renameBackend() {}, setBackendMachine() {}, getRemovedComputers: () => [], addRemovedComputer() {}, keepOutLists: (l: object) => l, setBackendRoutes() {}, dropRevoked: () => null, letServe: () => true, setBackendOneWay: () => true } })
 mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
   const auth = (init?.headers as Record<string, string> | undefined)?.authorization
   if (url.endsWith('/pair/complete')) return Response.json({ deviceToken: `fresh-${new URL(url).port}-${new URL(url).hostname}`, grant: 'device' })

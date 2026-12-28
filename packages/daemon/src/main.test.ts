@@ -207,6 +207,26 @@ test('this computer\'s own server is served when the daemon was given another sp
   p.kill('SIGTERM')
 })
 
+test('this computer\'s own server that is started for the first time after the background service is served, and makes link codes', async () => {
+  const far = await server(), later = await server(), root = dataRoot([{ url: far.url, deviceToken: 'dev-token' }]), port = later.port
+  later.close() // nothing there yet
+  for (const f of ['server.json', 'cli.json']) rmSync(join(root, f))
+  writeFileSync(join(root, 'settings.json'), JSON.stringify({ localToolPermission: 'always' }))
+  const { p, log } = daemon(root, port)
+  const offer = async (requestId: string) => { far.send('minted', { type: 'link_offer', requestId, authorizedBy: 'approval' } as never); await until(() => far.frames.some((f) => f.requestId === requestId)); return (far.frames.find((f) => f.requestId === requestId) as { reason?: string }).reason }
+  await until(() => far.hellos.length > 0)
+  assert.match((await offer('l1'))!, /^No Tabs server runs/)
+  const own = await server({ uses: root, port })
+  writeFileSync(join(root, 'cli.json'), JSON.stringify({ token: CLI })); writeFileSync(join(root, 'server.json'), JSON.stringify({ token: OWNER }))
+  await until(() => own.hellos.length > 0)
+  assert.ok(own.saw(`/api/uc/credential Bearer ${OWNER}`))
+  assert.match((await offer('l2'))!, /would not make a link code/) // the stand-in has none: it was asked
+  rmSync(join(root, 'server.json')) // a file that goes away ends nothing
+  await new Promise((r) => setTimeout(r, 2500))
+  assert.deepEqual([far.hellos.length, own.hellos.length, /left /.test(log())], [1, 1, false])
+  p.kill('SIGTERM')
+})
+
 test('the port this computer\'s own server wrote down wins over a PORT from some project shell', async () => {
   const root = dataRoot(), own = await server({ uses: root }), other = await server()
   writeLockNote(root, own.port)

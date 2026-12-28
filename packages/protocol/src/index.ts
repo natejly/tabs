@@ -1442,7 +1442,7 @@ export interface TailnetComputer { name: string; os: string; online: boolean; ur
 export interface PairBackOffer { id: string; url: string; code: string; name: string; machineId: string; ask: boolean }
 /** What came of setting up the other direction. `asked`: a question waits on that computer. `waiting`: its app has not answered. `off`: this computer's server is not open to others. `old`: that Tabs is too old. `limited`: paired without full control. `same`: another computer with the same machine id uses this one already, and a server takes one per id. */
 export type PairBack = 'both' | 'asked' | 'waiting' | 'off' | 'old' | 'limited' | 'same' | 'failed'
-/** `GET`/`PUT /api/bind`. `hosts` is what is actually listening; `tailnetIp` is the saved or live tailnet address. `taken`: another program on this computer holds that address. `autoPair`: whether the owner's other computers pair with this server by themselves (`wait`: not until the owner was told). */
+/** `GET`/`PUT /api/bind`. `hosts` is what is actually listening; `tailnetIp` is the saved or live tailnet address. `taken`: another program on this computer holds that address. `autoPair`: whether the owner's other computers pair with this server by themselves (`wait`: not until the owner was told). `cameIn`: those that did, by Tailscale's name (`gone`: its access has ended). `PUT` takes `{ host, told? }`; `told: true` only from a caller that just told the owner what opening it lets in. */
 /** What Settings > About shows about the `tabs` launcher. */
 export type UpdateChannel = 'stable' | 'nightly'
 export const UPDATE_CHANNELS: readonly UpdateChannel[] = ['stable', 'nightly']
@@ -1469,7 +1469,7 @@ export interface DesktopUpdateStatus {
   how?: string
 }
 export interface CliCommandStatus { /** This build has the command inside it. */ available: boolean; /** The launcher runs on the system's Node, and none is on PATH. */ needsNode: boolean; installed: boolean; current: boolean; path: string; onPath: boolean; shadowedBy?: string; foreign?: boolean }
-export interface BindStatus { hosts: string[]; tailnetIp?: string; restartRequired?: boolean; taken?: boolean; autoPair?: 'on' | 'off' | 'wait' }
+export interface BindStatus { hosts: string[]; tailnetIp?: string; restartRequired?: boolean; taken?: boolean; autoPair?: 'on' | 'off' | 'wait'; cameIn?: { name: string; gone?: true }[] }
 
 /** IPv4 inside 100.64.0.0/10. A leading `::ffff:` (the socket form of a mapped address) counts. */
 export function isTailnetIpv4(addr: string): boolean {

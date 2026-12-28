@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Backend, TailnetComputer } from '@tabs/protocol'
+import type { TailnetComputer } from '@tabs/protocol'
 import type { DeviceProof } from '@tabs/protocol/proof'
 import { AutoPair, type Answer, type AutoPairDeps } from './autopair'
+import type { Entry } from './backends'
 import { ownPairing, vouch, type Own, type ServingDeps } from './localserving'
 
 const A = 'http://100.64.0.2:4000', B = 'http://100.64.0.3:4000', MIN = 60_000
 const OPEN: Own = { open: true, on: true, revoked: [], inside: [], news: [] }
 const c = (url: string, more: Partial<TailnetComputer> = {}): TailnetComputer => ({ name: url === A ? 'studio' : 'box', os: 'linux', online: true, url, auto: true, machineId: url === A ? 'm-a' : 'm-b', ...more })
-const listed = (url: string, more: Partial<Backend> = {}): Backend => ({ id: url, name: 'n', url, token: 't', kind: 'remote', grant: 'owner', pairedAt: 0, lastUsedAt: 0, ...more })
+const listed = (url: string, more: Partial<Entry> = {}): Entry => ({ id: url, name: 'n', url, token: 't', kind: 'remote', grant: 'owner', pairedAt: 0, lastUsedAt: 0, ...more })
 function rig(list: TailnetComputer[] = [c(A), c(B)], answer: (x: TailnetComputer) => Answer | Promise<Answer> = () => 'paired') {
-  const s = { own: OPEN as Own | undefined, backends: [] as Backend[], removed: [] as string[][], at: 0, asked: [] as string[], looked: 0, list, proof: 'proved' as DeviceProof, checks: 0, followed: [] as string[], told: 0, news: [] as string[] }
+  const s = { own: OPEN as Own | undefined, backends: [] as Entry[], removed: [] as string[][], at: 0, asked: [] as string[], looked: 0, list, proof: 'proved' as DeviceProof, checks: 0, followed: [] as string[], told: 0, news: [] as string[], moved: 0 }
   const d: AutoPairDeps = {
-    own: async () => s.own, computers: async () => { s.looked++; return s.list }, backends: () => s.backends, removed: () => s.removed, remember: (n) => { s.removed.push(n) }, now: () => s.at,
+    readdress: async () => { s.moved++; throw new Error('no answer') }, own: async () => s.own, computers: async () => { s.looked++; return s.list }, backends: () => s.backends, removed: () => s.removed, remember: (n) => { s.removed.push(n) }, now: () => s.at,
     identify: async () => {}, check: async () => { s.checks++; return s.proof }, tell: async () => { s.told++ }, cameIn: async (n) => { s.news.push(...n.map((x) => x.name)) },
     follow: async (x) => { s.followed.push(x.url); s.list = s.list.map((y) => (y.url === x.url ? { ...y, moved: undefined } : y)) },
     pair: async (x, still) => {
@@ -177,6 +178,45 @@ test('paired one way: the other direction is expected for a few minutes, then of
   r.s.at = 0; r.s.own = { ...OPEN, revoked: [['dev', '100.64.0.2']] }
   assert.deepEqual(await row(r), { ...none, paired: true }) // the owner ended that direction here: it does not come by itself
   for (const own of [{ ...OPEN, on: false }, { ...OPEN, open: false }]) { r.s.at = 0; r.s.own = own; assert.equal((await row(r)).alone, undefined) }
+})
+
+test('no direction is promised that does not follow by itself: one from a join link, and one whose owner is asked first', async () => {
+  const r = rig([c(A, { paired: true, backendId: 'x' })])
+  r.s.backends = [listed(A, { id: 'x', oneWay: true })]
+  assert.deepEqual(await row(r), { ...none, paired: true })
+  r.s.own = { ...OPEN, inside: [['m-a', '100.64.0.2']] }
+  assert.deepEqual(await row(r), { ...none, paired: true, both: true })
+})
+
+test('one whose server may run nothing here says why, and is never shown as paired both ways', async () => {
+  const r = rig([c(A, { paired: true, backendId: 'x' })]), said = async (more: Partial<Entry>, inside: string[][] = []) => {
+    r.s.backends = [listed(A, { id: 'x', noServe: true, ...more })]
+    r.s.own = { ...OPEN, inside }
+    const x = await row(r)
+    assert.deepEqual([x.paired, x.both, x.alone], [true, undefined, undefined])
+    return [x.said, x.inside]
+  }
+  const link = [['link', '100.64.0.2']]
+  assert.deepEqual(await said({ ended: true }), ['This computer can use it. Its access here was ended, so it can neither use this computer nor run anything here.', undefined])
+  assert.deepEqual(await said({ ended: true }, link), ['This computer can use it. Its access here was ended and it can run no commands here, but it still has a sign-in for part of this computer, such as coding sessions.', 'link'])
+  assert.deepEqual(await said({}), ['This computer can use it. It may not run anything here, as you chose.', undefined])
+  assert.deepEqual(await said({}, link), ['Each can use the other\'s server, but it may not run commands directly here, as you chose.', undefined])
+})
+
+test('each round keeps this server at its Tailscale address, also with the switch off, and goes on when that fails', async () => {
+  const { s, auto } = rig()
+  await auto.run()
+  assert.deepEqual([s.moved, s.asked.length], [1, 2])
+  s.own = { ...OPEN, on: false }
+  await auto.run()
+  assert.equal(s.moved, 2)
+})
+
+test('one that gives another one\'s address as its own id is not taken for that one', async () => {
+  const r = rig([c(A, { paired: true, backendId: 'x', machineId: '100.64.0.3', names: ['100.64.0.2'] }), c(B, { paired: true, backendId: 'y', names: ['100.64.0.3'] })])
+  r.s.backends = [listed(A, { id: 'x', machineId: '100.64.0.3' }), listed(B, { id: 'y', machineId: 'm-b' })]
+  r.s.own = { ...OPEN, inside: [['m-b', '100.64.0.3']] }
+  assert.deepEqual((await r.auto.look()).map((x) => [x.name, x.both]), [['studio', undefined], ['box', true]])
 })
 
 test('one taken off the list that can still use this computer says so', async () => {

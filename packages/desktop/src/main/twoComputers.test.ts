@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -11,13 +11,13 @@ import { endAccess } from './localserving'
 
 // The owner's computers pairing by themselves, end to end: a real server each, on its own port and data folder, and the app's real pairing code against them. Only Tailscale, native windows and the
 // addresses are stand-ins: every computer is 100.64.0.x:4000 to the others and 127.0.0.1:4000 to itself. Needs --experimental-test-module-mocks.
-interface Pc { id: string; /** The machine id in its data folder: a copy of that folder has the same. */ mid: string; ip: string; root: string; port: number; token: string; ctx: any; app: any; ls: any; notes: string[]; /** What each note said below its title. */ bodies: string[]; open: boolean; asks: string[]; dropAnswer?: boolean; lag?: boolean; starts: number
+interface Pc { id: string; /** The machine id in its data folder: a copy of that folder has the same. */ mid: string; ip: string; root: string; port: number; token: string; ctx: any; app: any; ls: any; notes: string[]; /** What each note said below its title. */ bodies: string[]; open: boolean; asks: string[]; /** The address its server listens at: the one it was opened with, whatever Tailscale says now. */ bound: string; /** What its server was told to listen at. */ binds: object[]; /** How often its daemon was told that the servers it serves changed. */ synced: number; dropAnswer?: boolean; lag?: boolean; starts: number
   /** Its answer to a question of the app; the default says yes to pairing by hand, and no to the rest. */
   answer?: (message: string) => { response: number; checkboxChecked?: boolean } | Promise<{ response: number; checkboxChecked?: boolean }>
   /** Tabs is closed there, and another program on its address vouches for this machine id. */
   fake?: string
-  /** Its own server does not answer when access is to be ended. */
-  stuck?: boolean
+  /** Its own server does not answer when access is to be ended: any, or that of this sign-in. */
+  stuck?: boolean | string
   /** Its own server does not answer when it is told what the owner was shown. */
   deaf?: boolean }
 const me = new AsyncLocalStorage<Pc>(), on = () => me.getStore()!, here = (p: string) => new URL(p, import.meta.url).href
@@ -25,7 +25,7 @@ const net: Pc[] = [], closers: (() => void)[] = []
 const server = (p: string): Promise<any> => import(here(`../../../server/src/${p}`)) // by URL: the server's types are not this package's
 
 mock.module('electron', { defaultExport: {}, namedExports: { app: { on() {} }, BrowserWindow: { getFocusedWindow: () => null }, dialog: { showMessageBox: async (q: { message: string }) => on().answer?.(q.message) ?? { response: q.message.startsWith('Pair this computer') ? 0 : 1 } } } })
-mock.module(here('./daemon.ts'), { namedExports: { machineId: () => on().mid, syncDaemonServers: async () => {} } })
+mock.module(here('./daemon.ts'), { namedExports: { machineId: () => on().mid, syncDaemonServers: async () => { on().synced++ } } })
 mock.module(here('./server.ts'), { namedExports: { localToken: async () => on().token, checkedToken: async () => on().token, serverUrl: () => 'http://127.0.0.1:4000' } })
 mock.module(here('./paths.ts'), { namedExports: { dataRoot: () => on().root, dataFile: (n: string) => join(on().root, n) } })
 mock.module(here('./notify.ts'), { namedExports: { nativeNote: (n: { title: string; body: string }) => ({ show() { on().notes.push(n.title); on().bodies.push(n.body) } }) } })
@@ -38,10 +38,13 @@ const wire = globalThis.fetch
 mock.method(globalThis, 'fetch', async (input: string, init: RequestInit = {}) => {
   const from = on(), u = new URL(input), own = u.hostname === '127.0.0.1' || u.hostname === 'localhost', to = own ? from : net.find((p) => p.ip === u.hostname)
   if (to?.fake && u.pathname === '/pair/vouch') return Response.json({ machineId: to.fake })
-  if (own && from.stuck && init.method === 'DELETE') throw new TypeError('fetch failed')
+  if (own && init.method === 'DELETE' && (from.stuck === true || (from.stuck && u.pathname.endsWith(from.stuck)))) throw new TypeError('fetch failed')
   if (own && from.deaf && String(init.body).includes('"seen"')) throw new TypeError('fetch failed')
-  if (u.port !== '4000' || !to || (!own && !to.open)) throw new TypeError('fetch failed')
-  if (own && u.pathname === '/api/bind') return Response.json({ hosts: ['127.0.0.1', ...(from.open ? [from.ip] : [])], ...(from.open ? { tailnetIp: from.ip } : {}) })
+  if (u.port !== '4000' || !to || (!own && !(to.open && to.bound === to.ip))) throw new TypeError('fetch failed')
+  if (own && u.pathname === '/api/bind') {
+    if (init.method === 'PUT') { const b = JSON.parse(String(init.body)) as { host: string }; from.binds.push(b); from.bound = b.host; from.open = true }
+    return Response.json({ hosts: ['127.0.0.1', ...(from.open ? [from.bound] : [])], ...(from.open ? { tailnetIp: from.bound } : {}) })
+  }
   if (u.pathname === '/pair/tailnet' && init.method === 'POST') from.asks.push(to.id)
   const r = await wire(`http://127.0.0.1:${to.port}${u.pathname}${u.search}`, { ...init, headers: { ...(init.headers as Record<string, string>), 'x-test-from': own ? '127.0.0.1' : from.ip, 'x-test-host': u.host } })
   if (from.lag && u.pathname === '/pair/tailnet' && init.method === 'POST') { from.lag = false; await new Promise((f) => setTimeout(f, 200)) }
@@ -56,7 +59,7 @@ async function computer(id: string, ip: string, mid = id): Promise<Pc> {
   const [{ createApp }, { FakeClaude, makeCtx }, { ensureToken }, { tailnetSeam }, { serve }] = await Promise.all([server('http.ts'), server('testutil.ts'), server('config.ts'), server('plugins/devices/index.ts'), import(here('../../../server/node_modules/@hono/node-server/dist/index.mjs'))])
   tailnetSeam.callerAt = async (from: string) => { const p = net.find((x) => x.ip === from && x !== me.getStore()); return p ? { name: p.id, names: [`n-${p.id}`, `${p.id}.t1.ts.net`] } : 'other' }
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
-  const pc: Pc = { id, mid, ip, root, port: 0, token: ensureToken(root), ctx, app: null, ls: await import('./local-settings'), notes: [], bodies: [], open: true, asks: [], starts: 0 }
+  const pc: Pc = { id, mid, ip, root, port: 0, token: ensureToken(root), ctx, app: null, ls: await import('./local-settings'), notes: [], bodies: [], open: true, asks: [], bound: ip, binds: [], synced: 0, starts: 0 }
   const app = createApp(ctx, pc.token)
   const s = serve({ port: 0, hostname: '127.0.0.1', fetch: (r: Request, env: object) => {
     const headers = new Headers(r.headers), from = headers.get('x-test-from') ?? 'none'
@@ -396,23 +399,174 @@ test('a computer that has a copy of this one\'s data folder is not asked: its ro
   assert.deepEqual([a.asks, c.asks, (await seen(a)).twin, (await seen(c)).twin], [[], [], '', ''])
 })
 
-test('after Revoke, both rows say what is true: here that the other one was not told to follow, there who removed whom', async () => {
+const served = (pc: Pc) => list(pc).map((x) => !x.noServe)
+/** The owner says yes to whatever the app on `pc` asks while `f` runs. */
+async function yes<T>(pc: Pc, f: () => Promise<T>): Promise<T> {
+  pc.answer = () => ({ response: 0, checkboxChecked: true })
+  const t = setInterval(() => void me.run(pc, () => pc.app.takeOffers()).catch(() => {}), 50)
+  try { return await f() } finally { clearInterval(t); pc.answer = undefined }
+}
+
+test('after its access ended here the other one runs nothing here either, also after a restart, and both rows say what is true', async () => {
   const [a, b] = await two(32)
   await round(a, b); await round(a, b)
-  await me.run(b, () => endAccess(b.app.serving, a.id))
+  const synced = b.synced
+  assert.deepEqual(await me.run(b, () => b.app.endAccessOf(a.id)), { ok: true })
+  assert.deepEqual([live(b), served(b), b.synced > synced], [[], [false], true]) // the daemon hears it on the press
+  await start(b)
+  await round(a, b); await round(a, b)
+  assert.deepEqual([live(b), served(b)], [[], [false]])
   const onB = await seen(b), onA = (await start(a), await seen(a))
-  assert.deepEqual([onB.paired, onB.both, onB.alone], [true, undefined, undefined]) // it does not follow by itself
+  assert.deepEqual([onB.paired, onB.both, onB.alone, onB.inside], [true, undefined, undefined, undefined])
+  assert.match(onB.said!, /neither use this computer nor run anything here/)
   assert.deepEqual([onA.removed, onA.inside, onA.backendId], [true, b.id, list(a)[0]!.id]) // in the list still: the row must not say it is not
 })
 
-test('one whose Tailscale address changed is followed, at the new address first', async () => {
+test('Revoke pressed elsewhere counts too: the next look stops what that computer runs here, however the two paired, also when it was joined in the terminal', async () => {
+  for (const [n, how] of [[33, 'alone'], [34, 'code'], [35, 'terminal']] as const) {
+    const [a, b] = await two(n)
+    if (how === 'code') { assert.equal((await press(a, b, true)).back, 'both'); await round(a, b) } else { await round(a, b); await round(a, b) }
+    assert.deepEqual([live(b), served(b)], [[a.id], [true]], how)
+    const joins = join(b.root, 'daemon-servers.json'), other = { url: 'http://100.64.0.99:4000', deviceToken: 'other' }
+    if (how === 'terminal') writeFileSync(joins, JSON.stringify([{ url: `http://${a.ip}:4000`, deviceToken: list(b)[0]!.token }, other]))
+    await me.run(b, () => endAccess(b.app.serving, a.id)) // the plain call, as another app makes it
+    await round(b)
+    assert.deepEqual([served(b), (await seen(b)).both], [[false], undefined], how)
+    if (how === 'terminal') assert.deepEqual(JSON.parse(readFileSync(joins, 'utf8')), [other])
+  }
+})
+
+test('a link for coding sessions that ended is no Revoke: the two still use each other', async () => {
+  const [a, b] = await two(36)
+  await round(a, b); await round(a, b)
+  await me.run(b, () => endAccess(b.app.serving, 'nobody').catch(() => {}))
+  const link = await limited(a, b)
+  await me.run(b, () => endAccess(b.app.serving, link))
+  await round(a, b)
+  assert.deepEqual([served(b), (await seen(b)).both], [[true], true])
+})
+
+test('pairing the two by hand again lets the other one run things here again, whichever way it is done', async () => {
+  for (const [n, how] of [[37, 'both ways'], [38, 'a code from it'], [39, 'a code from here'], [40, 'a join link']] as const) {
+    const [a, b] = await two(n)
+    await round(a, b); await round(a, b)
+    await me.run(b, () => b.app.endAccessOf(a.id))
+    assert.deepEqual(served(b), [false], how)
+    if (how === 'both ways') assert.equal(await yes(b, () => yes(a, () => me.run(b, () => b.app.askPairBack(list(b)[0]!.id)))), 'both')
+    else if (how === 'a join link') assert.equal((await yes(b, async () => me.run(b, async () => b.app.joinNodes(encodeJoin([{ name: 'a', url: `http://${a.ip}:4000`, code: await code(a) }]))))).ok, true)
+    else assert.equal((await (how === 'a code from it' ? yes(b, () => press(b, a, true)) : press(a, b, true))).ok, true)
+    if (how === 'a code from here') await round(b) // the app here was asked nothing: it hears it from its server
+    assert.deepEqual(served(b), [true], how)
+    await start(b); await round(b); await round(a, b)
+    assert.deepEqual(served(b), [true], how) // the server here still has it as revoked until it is back in
+    if (how === 'a join link') continue // one way only: that computer has no sign-in here
+    assert.deepEqual([live(b), (await seen(b)).both], [[a.id], true], how)
+    await me.run(b, () => endAccess(b.app.serving, a.id)) // and the next Revoke counts again
+    await round(b)
+    assert.deepEqual(served(b), [false], how)
+  }
+})
+
+/** A sign-in at `to` for part of it, as the app makes for coding sessions. */
+async function limited(from: Pc, to: Pc): Promise<string> {
+  const { code: c } = (await (await as(to, to, to.token, '/api/devices/pair/start', 'POST', { url: `http://${to.ip}:4000`, grant: 'owner', scope: 'code' })).json()) as { code: string }
+  const r = (await (await me.run(from, () => fetch(`http://${to.ip}:4000/pair/complete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: c, label: 'coding link', platform: 'linux' }) }))).json()) as { deviceToken: string }
+  return ((await (await as(from, to, r.deviceToken, '/api/devices/me')).json()) as { deviceId: string }).deviceId
+}
+
+test('a code for less than full control does not let its server run things here again, and neither does what the owner chose before', async () => {
+  const [a, b] = await two(46)
+  await round(a, b); await round(a, b)
+  await me.run(b, () => b.app.endAccessOf(a.id))
+  const { code: less } = (await (await as(b, b, b.token, '/api/devices/pair/start', 'POST', { url: `http://${b.ip}:4000`, grant: 'device' })).json()) as { code: string }
+  assert.equal((await redeem(a, b, less, a.id)).status, 200)
+  await round(b)
+  assert.deepEqual([live(b), served(b)], [[a.id], [false]])
+
+  const [x, y] = await two(47)
+  y.answer = () => ({ response: 0, checkboxChecked: false })
+  assert.equal((await me.run(y, async () => y.app.joinNodes(encodeJoin([{ name: 'x', url: `http://${x.ip}:4000`, code: await code(x) }])))).ok, true)
+  y.answer = undefined
+  assert.equal((await redeem(x, y, await code(y), x.id)).status, 200)
+  await round(y); await round(y)
+  assert.deepEqual([live(y), served(y)], [[x.id], [false]])
+  assert.match((await seen(y)).said!, /it may not run commands directly here, as you chose/)
+})
+
+test('ending a computer\'s access ends every sign-in it has, also one for part of this server, and names those that did not end', async () => {
+  for (const [n, how] of [[41, 'end'], [42, 'remove']] as const) {
+    const [a, b] = await two(n)
+    await round(a, b); await round(a, b)
+    const link = await limited(a, b)
+    await sneak(a, b, 'second-id')
+    a.open = true; a.fake = undefined
+    assert.equal(live(b).length, 3)
+    b.stuck = link
+    const id = list(b)[0]!.id, r = await me.run(b, () => (how === 'end' ? b.app.endAccessOf(a.id) : b.app.removeServer(id, true)))
+    assert.deepEqual([r.ok, live(b)], [false, [link]], how)
+    assert.match(r.error, /can still use this computer\. Press Revoke under Paired devices next to: coding link\./)
+    const row = await seen(b)
+    assert.deepEqual([row.inside, row.paired], [link, how === 'end' ? true : undefined])
+    if (how === 'end') assert.match(row.said!, /still has a sign-in for part of this computer/)
+    b.stuck = undefined
+    assert.deepEqual(await me.run(b, () => b.app.endAccessOf(row.inside!)), { ok: true })
+    assert.deepEqual([live(b), (await seen(b)).inside], [[], undefined], how)
+  }
+})
+
+test('a computer that gives another one\'s address as its own id does not hide the notice about that other one, whichever of the two asked', async () => {
+  for (const [n, how] of [[43, 'this one'], [48, 'that one']] as const) {
+    net.length = 0
+    const a = await computer(`a${n}`, `100.64.${n}.1`), c = await computer(`c${n}`, `100.64.${n}.3`), b = await computer(`b${n}`, `100.64.${n}.2`, c.ip)
+    c.open = false
+    if (how === 'this one') await round(a)
+    else { await sneak(c, a); assert.equal((await press(b, a, true)).ok, true) } // it offers itself after that, and is taken with no question before the app here told of the other one
+    assert.deepEqual([a.notes, list(a).map((x) => x.machineId)], [[`Paired with ${b.id}`], [c.ip]], how)
+    if (how === 'this one') await sneak(c, a)
+    await round(a); await round(a)
+    assert.deepEqual(a.notes, [`Paired with ${b.id}`, `${c.id} can now use this computer`], how)
+  }
+})
+
+test('the other direction is not promised where nothing makes it: after a join link, and when the owner is asked there first', async () => {
+  const [a, b] = await two(44)
+  const j = await yes(a, () => me.run(a, async () => a.app.joinNodes(encodeJoin([{ name: 'b', url: `http://${b.ip}:4000`, code: await code(b) }]))))
+  assert.equal(j.ok, true)
+  assert.deepEqual([(await seen(a)).paired, (await seen(a)).both, (await seen(a)).alone], [true, undefined, undefined])
+
+  const [x, y] = await two(45)
+  await round(x, y)
+  await remove(y, true)
+  await round(x, y)
+  const r = await me.run(x, async () => x.app.pairWithHome({ url: `http://${y.ip}:4000`, code: await code(y) })) // nobody answers the question on y
+  assert.deepEqual([r.ok, r.back], [true, 'asked'])
+  assert.deepEqual([(await seen(x)).paired, (await seen(x)).both, (await seen(x)).alone], [true, undefined, undefined])
+})
+
+test('a computer whose Tailscale address changed opens its server at the new one by itself, in a round and at start, and is followed there', async () => {
   const [a, b] = await two(16)
   await round(a, b)
   const { id, token } = list(a)[0]!, old = b.ip
+  await round(b)
+  assert.deepEqual(b.binds, []) // nothing to do while the address is the same
   b.ip = '100.64.16.77'
-  await round(a, b)
+  await round(a)
+  assert.equal(list(a)[0]!.url, `http://${old}:4000`) // nobody answers at the new one yet
+  await round(b)
+  assert.deepEqual([b.bound, b.binds], [b.ip, [{ host: b.ip }]]) // no word that the owner was told something
+  await start(a); await round(a)
   assert.deepEqual(list(a).map((x) => [x.id, x.token, x.url, x.routes]), [[id, token, `http://${b.ip}:4000`, [`http://${old}:4000`]]])
   assert.deepEqual([(await seen(a)).both, live(b)], [true, [a.id]])
+
+  b.ip = '100.64.16.78'
+  const timers = [mock.method(globalThis, 'setTimeout', () => ({ unref() {} })), mock.method(globalThis, 'setInterval', () => ({ unref() {} }))]
+  me.run(b, () => b.app.watchAutoPair())
+  for (const t of timers) t.mock.restore()
+  await until(() => b.bound === b.ip)
+
+  b.open = false; b.ip = '100.64.16.79'
+  await round(b)
+  assert.equal(b.binds.length, 2) // one that is closed stays closed
 })
 
 test('an old "no" to another server that never said which computer it is keeps nothing from pairing once it said so', async () => {
