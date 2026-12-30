@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { openSessions, setLayout } from '../stage'
 
-// Neither the Bot chat nor a coding session has a tick rail, and only the pane beside the sidebar has round corners: a rounded corner never touches another, and the window rounds its own.
+// Neither the Bot chat nor a coding session has a tick rail, and no pane has round corners: they sit flush with the sidebar and each other, and the window rounds its own.
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
 
 async function boot(page: Page, env: { throwaway: string }) {
@@ -35,7 +35,7 @@ async function boot(page: Page, env: { throwaway: string }) {
 }
 const radii = (page: Page, sel: string) => page.locator(sel).first().evaluate((e) => { const s = getComputedStyle(e); return { tl: s.borderTopLeftRadius, tr: s.borderTopRightRadius, bl: s.borderBottomLeftRadius, br: s.borderBottomRightRadius } })
 
-test('no tick rail in the Bot chat or the coding session; only the corners beside the sidebar are round', async ({ page, env }, info) => {
+test('no tick rail in the Bot chat or the coding session; the panes are square', async ({ page, env }, info) => {
   await boot(page, env)
   await expect(page.locator('.qrail')).toHaveCount(0)
 
@@ -51,10 +51,8 @@ test('no tick rail in the Bot chat or the coding session; only the corners besid
   await page.screenshot({ path: info.outputPath('coding.png') })
 
   if (info.project.name.startsWith('large')) { // a small window floats the chat over the Stage: no two panes meet
-    const side = await page.locator('.chat-stage').getAttribute('data-side')
     const chat = await radii(page, '.cs-chat:not(.strip)'), stage = await radii(page, '.chat-stage .stage')
-    const [first, last] = side === 'left' ? [stage, chat] : [chat, stage]
-    expect([first.tr, first.br, last.tl, last.bl, last.tr, last.br]).toEqual(['0px', '0px', '0px', '0px', '0px', '0px'])
-    for (const r of [first.tl, first.bl]) expect(parseFloat(r)).toBeGreaterThan(0)
+    const square = { tl: '0px', tr: '0px', bl: '0px', br: '0px' }
+    expect({ chat, stage }).toEqual({ chat: square, stage: square })
   }
 })

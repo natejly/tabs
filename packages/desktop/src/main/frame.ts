@@ -2,8 +2,6 @@
 export const RAIL_MIN = 76
 /** Icon tile width (.rail-tile). The lights line up with its left edge. */
 export const RAIL_TILE = 48
-/** --s-2. Frame gap around the inset panel (left, right and bottom; the window row is above it). */
-export const FRAME_GAP = 8
 /** macOS standard window button since Big Sur. */
 export const TRAFFIC_BUTTON = 14
 

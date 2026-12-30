@@ -8,7 +8,7 @@ Before any UI change, read this. Reach for a component below before writing CSS.
 
 - Native Mac look (NM-A1, REFERENCE-HIG): the font is the system font (`--font` is `system-ui`, mono is Menlo), surfaces are neutral, text uses the alpha label colours (`--label` to `--label-4`), controls and links use the macOS accent. No bundled fonts, no beige, no blue-tinted greys.
 - Controls (buttons, inputs, selects, segmented) are 24 pt tall (`--ctl-h-medium`; 20 small in dense chrome, 16 mini) with radius 6 (`--r-control`); large (28) and extra large (36) controls are capsules. (Liquid Glass on: capsules and round buttons are full radius, from `--gr-*`.)
-- Cards 10 (`--r-card`). Dialogs, menus, popovers, bubbles and the composer 16. The main panel runs to the window's right and bottom edge, where the window rounds it; only its corners beside the sidebar are round (`--radius-panel`, `--window-r` minus the 8 px gap). Full radius only for chips, toggles, avatars, status dots.
+- Cards 10 (`--r-card`). Dialogs, menus, popovers, bubbles and the composer 16. The main panel is square and flush with the sidebar and the window's right and bottom edge; the window rounds its own corners. Full radius only for chips, toggles, avatars, status dots.
 - Focus is one global ring in `styles.css`: a 3px outline in `--focus-ring-color` (90 percent of the accent), offset 0 (-3px on rows), for keyboard focus on buttons and rows and any focus on text fields; hidden when the window is inactive. No `box-shadow` rings, no Bot-colour glow, no `--info` ring, no `outline: none` without a `:focus-visible` replacement.
 - No gradients, glows or glass highlights on controls inside the panel while Liquid Glass is off. With it on, the glass primitives (`.g-*`, `R/ui/glass.css`) are the only place a rim, sheen or backdrop blur may be declared. Cards and panels are flat with a hairline border; shadows only on floating surfaces (menus, popovers, dialogs, toasts, floating bars) and buttons darken on press (only icon-only buttons and Send also shrink a little; see docs/motion.md).
 - Menus and popovers: radius 16, padding 8, items radius 8 and 24px tall (the HIG menu row), full-bleed separators, one shadow. Use `ContextMenu`. (Liquid Glass on: menus 14, items 8, dialogs and palette 20.)
@@ -38,7 +38,6 @@ Read from the CSS custom properties in `styles.css` (the `:root` dark block, lig
 | `--radius-lg` | `16px` |
 | `--radius-xl` | `16px` |
 | `--radius-bubble` | `16px` |
-| `--radius-panel` | `calc(var(--window-r) - var(--s-2))` |
 | `--radius-full` | `999px` |
 | `--radius-icon` | `6px` |
 | `--r-inner` | `calc(var(--radius-xl) - var(--s-2))` |
@@ -171,7 +170,7 @@ L0 to L2 are flat with a border; only L3 (menus, dialogs) has a shadow (`--overl
 Motion tokens live in `motion.css` (it loads after `styles.css`, so the values above are fallbacks). One UI curve, `--ease-out` (`cubic-bezier(0.23, 1, 0.32, 1)`); `--spring-snappy` for layout and disclosure; `--spring-bouncy` (4.6% overshoot) only for the Bot character and rare first-time moments. Durations: `--dur-hover` 100, `--dur-snap`/`--dur-pop` 160, `--dur-reveal` 240, `--dur-spring` 280. UI motion stays under 300ms. Keyboard-driven changes (`html[data-input=key]`, `keyDriven()` in `lib/motion.ts`) never animate. Reduced motion keeps fades and spinners, drops movement. See `docs/motion.md`.
 
 ### Off-scale radius tokens
-`--radius-sm` (var(--r-control)), `--radius-md` (var(--r-card)), `--radius-panel` (calc(var(--window-r) - var(--s-2))), `--radius-icon` (6px). These exist for legacy surfaces; do not reach for them in new code.
+`--radius-sm` (var(--r-control)), `--radius-md` (var(--r-card)), `--radius-icon` (6px). These exist for legacy surfaces; do not reach for them in new code.
 
 ## Materials (Liquid Glass)
 

@@ -76,9 +76,12 @@ test('Settings search opens the Permissions tab, and another tab keeps the panel
   }
 })
 
-test('the panel runs to the window\'s right and bottom edge, and to the left one with the sidebar hidden', async ({ page }, info) => {
+test('the panel is square and flush: with the sidebar, the window\'s right and bottom edge, and the left one with the sidebar hidden', async ({ page }, info) => {
   const edges = () => page.locator('main.main').evaluate((e) => { const r = e.getBoundingClientRect(); return { right: Math.round(innerWidth - r.right), bottom: Math.round(innerHeight - r.bottom) } })
   await expect.poll(edges).toEqual({ right: 0, bottom: 0 })
+  const gap = () => page.evaluate(() => { const rail = document.querySelector('.rail')!, main = document.querySelector('main.main')!; return document.documentElement.hasAttribute('data-rail-sheet') ? 0 : Math.round(main.getBoundingClientRect().left - rail.getBoundingClientRect().right) })
+  await expect.poll(gap, 'no gap beside the sidebar').toBe(0)
+  for (const sel of ['main.main', '.cs-chat']) expect(await page.locator(sel).first().evaluate((e) => getComputedStyle(e).borderRadius), sel).toBe('0px')
   await shoot(page, 'edges', info.project.name)
   await page.evaluate(() => document.documentElement.setAttribute('data-rail-hidden', ''))
   await expect.poll(() => page.locator('main.main').evaluate((e) => Math.round(e.getBoundingClientRect().left))).toBe(0)

@@ -113,9 +113,9 @@ test('Settings text is never dimmed by opacity', () => {
 const allCss = (await import('node:fs')).readdirSync(new URL('../renderer/src/', import.meta.url), { recursive: true, withFileTypes: true })
   .filter((f) => f.isFile() && f.name.endsWith('.css')).map((f) => ({ name: f.name, css: strip(`${f.parentPath.split('renderer/src/')[1] ?? ''}/${f.name}`.replace(/^\//, '')) }))
 
-test('radius scale: xl is 16, the panel is concentric with the window corner (21 - 8 inset), bubbles 16', () => {
+test('radius scale: xl is 16, bubbles 16, the main panel is square and flush with the sidebar', () => {
   assert.match(css, /--radius-xl:\s*16px/)
-  assert.match(css, /--radius-panel:\s*calc\(var\(--window-r\) - var\(--s-2\)\)/)
+  assert.doesNotMatch(css, /--radius-panel/)
   assert.match(css, /--radius-bubble:\s*16px/)
 })
 
