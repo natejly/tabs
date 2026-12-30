@@ -42,7 +42,7 @@ test('rank computers, limit one, add an overnight profile, and it is still so af
     await openSettingsPage(page, 'backends')
     await expect(page.getByTestId('place-row')).toHaveText([/Laptop/, /Desk/])
     await page.getByRole('combobox', { name: 'Load profile' }).click()
-    await expect(page.getByRole('option')).toHaveText(['By time of day', 'Everyday', 'Overnight'])
+    await expect(page.getByRole('listbox', { name: 'Load profile' }).getByRole('option')).toHaveText(['By time of day', 'Everyday', 'Overnight'])
     await page.keyboard.press('Escape')
   } finally { await call(env, 'PUT', before) }
 })
