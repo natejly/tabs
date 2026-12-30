@@ -2956,6 +2956,8 @@ export interface DesktopApi {
     /** Prompt, then return a one-shot {nonce, proof} for loosening a Touch ID secret (no value is fetched). */
     authorize(secretId: string, reason: string): Promise<{ nonce: string; proof: string }>
   }
+  /** Open a coding session in its maker's own desktop app on this computer, by that engine's session id. */
+  coding?: { openNative(engine: 'claude-code' | 'codex', sessionId: string): Promise<'opened' | 'no-app' | 'failed'> }
   /** Talk mode (macOS): the microphone permission, this Mac's voice, and the fn push-to-talk and "Hey Tabby" helpers. Absent where the desktop build has no voice. */
   talk?: {
     micStatus(): Promise<string>

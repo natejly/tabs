@@ -1,4 +1,4 @@
-import type { CodeMachine } from '@tabs/protocol'
+import { CODE_LOCAL_MACHINE, type CodeMachine, type CodeSession } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useApp } from '../../context'
 import { nativePicker } from '../../lib/codeMachines'
@@ -14,6 +14,19 @@ export function useFilesHere(machineId?: string): boolean {
   if (!env || !loaded) return false
   const m = machines.find((x) => x.id === machineId) ?? machines.find((x) => x.server)
   return nativePicker(env.remote, m, env.here)
+}
+
+/** The same question for any session, also one a linked server runs: true only when its folder is on the computer running this app. */
+export function useHereCheck(): (s: Pick<CodeSession, 'machineId' | 'peer'>) => boolean {
+  const { machines, loaded } = useCodeMachines()
+  const [env, setEnv] = useState<{ remote: boolean; here?: string } | null>(null)
+  useEffect(() => { void Promise.all([isRemoteServer(), hereMachineId()]).then(([remote, here]) => setEnv({ remote, here })) }, [])
+  return (s) => {
+    if (!env || !loaded) return false
+    // What a linked server runs is on this computer only when that server is this computer's own.
+    const m = s.peer ? machines.find((x) => x.peerId === s.peer!.id) : !s.machineId || s.machineId === CODE_LOCAL_MACHINE ? machines.find((x) => x.server) : machines.find((x) => x.id === s.machineId)
+    return nativePicker(env.remote, m, env.here)
+  }
 }
 
 /** The coding environments (computers) and the server's default, from the shared start-coding cache (lib/startCoding.ts): instant when it was prefetched, refreshed quietly. Refetches when the app's machine list changes (SSE `machine`), so online state stays current. */
