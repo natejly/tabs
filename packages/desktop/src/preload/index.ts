@@ -245,6 +245,7 @@ const api: DesktopApi = {
     reveal: (id, reason) => ipcRenderer.invoke('desktop:touchidReveal', id, reason),
     authorize: (id, reason) => ipcRenderer.invoke('desktop:touchidAuthorize', id, reason),
   },
+  coding: { openNative: (engine, id) => ipcRenderer.invoke('coding:openNative', engine, id) },
   talk: {
     micStatus: () => ipcRenderer.invoke('talk:micStatus'),
     askMic: () => ipcRenderer.invoke('talk:askMic'),

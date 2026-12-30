@@ -293,7 +293,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     installHtmlPages({ handle: ipc.handle, getWindow: () => mainWindow, appUrls: () => appOrigins(serverUrl()) }) // HTML files as web pages (htmlPages.ts)
     startBotRelay({ handle: ipc.handle, getWindow: () => mainWindow, ready })
     desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
-    desktopPlugins.add(codingMainPlugin())
+    desktopPlugins.add(codingMainPlugin({ handle: ipc.handle }))
     installAppleSpeech({ handle: ipc.handle })
     desktopPlugins.add(dictationMainPlugin({ handle: ipc.handle }))
     desktopPlugins.add(commandsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow }))
