@@ -79,7 +79,7 @@ export async function startRemote(ctx: Ctx, t: Extract<Target, { kind: 'peer' }>
 }
 
 /** A tainted helper's words taint the reader, as a Bot's read of a tainted status does. */
-export function taintBy(ctx: Ctx, reader: Rec, c: Pick<CodeSession, 'tainted' | 'taintSources'>): void {
+export function taintBy(ctx: Ctx, reader: Rec, c: Pick<Rec, 'tainted' | 'taintSources'>): void {
   if (!c.tainted) return
   const p = liveRec(ctx, reader.id) ?? reader
   p.tainted = true
