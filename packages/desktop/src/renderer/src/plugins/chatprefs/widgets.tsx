@@ -8,6 +8,7 @@ import { useBotMode } from '../../lib/botMode'
 import { useChatPrefs } from '../../lib/chatPrefs'
 import { LEVEL_ITEMS, MODE_LABEL, type ComposerMode } from '../../lib/composerMode'
 import { Field } from '../../ui'
+import { Select } from '../../ui/Select'
 import { ActionButton, Actions, Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
 import { t } from '../../../../shared/i18n'
 
@@ -30,7 +31,7 @@ function EffortRow({ agentId, save }: { agentId: string; save: Save }) {
   const takes = useEffortSupport(useChatModel(agentId))
   const def = prefs?.botEffort ?? 'medium'
   if (!takes) return <Row><Meta>{t('This model has no thinking effort to set.')}</Meta></Row>
-  return <Field label={t('Thinking effort')}>{(id) => <select id={id} value={prefs?.effort ?? def} onChange={(e) => save(set({ effort: e.target.value === def ? null : e.target.value as Effort }))}>{LEVELS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select>}</Field>
+  return <Field label={t('Thinking effort')}>{(id) => <Select id={id} label={t('Thinking effort')} value={prefs?.effort ?? def} options={LEVELS.map((l) => ({ value: l.id, label: l.label }))} onChange={(v) => save(set({ effort: v === def ? null : v as Effort }))} />}</Field>
 }
 
 /** Skip permissions is not on offer here: a Bot asks for this card, so its loosest mode stays in the message box. */
@@ -38,10 +39,8 @@ function Permissions({ agentId, save }: { agentId: string; save: Save }) {
   const { mode, set } = useBotMode(agentId)
   return (
     <Field label={t('Permission mode')}>{(id) => (
-      <select id={id} value={mode} onChange={(e) => save(set(e.target.value as ComposerMode))}>
-        {LEVEL_ITEMS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
-        {mode === 'skip' && <option value="skip">{MODE_LABEL.skip}</option>}
-      </select>
+      <Select id={id} label={t('Permission mode')} value={mode} onChange={(v) => save(set(v as ComposerMode))}
+        options={[...LEVEL_ITEMS.map((l) => ({ value: l.id, label: l.label })), ...(mode === 'skip' ? [{ value: 'skip', label: MODE_LABEL.skip }] : [])]} />
     )}</Field>
   )
 }
