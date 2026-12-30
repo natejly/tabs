@@ -85,7 +85,7 @@ export function PlacementSettings() {
           </SettingRow>
           <SettingRow label={t('Hours')} desc={t('On the clock of the computer that runs Tabs.')}>
             <div className="place-row">
-              {(['from', 'to'] as const).map((k) => <Combobox key={k} label={k === 'from' ? t('From') : t('To')} value={cur.hours![k]} options={[...new Set([...TIMES, cur.hours![k]])].sort().map((x) => ({ value: x, label: x }))} onChange={(v) => patch({ hours: { ...cur.hours!, [k]: v } })} />)}
+              {(['from', 'to'] as const).map((k) => <Combobox key={k} label={k === 'from' ? t('From') : t('To')} value={cur.hours![k]} options={[...new Set([...TIMES, cur.hours![k]])].sort()} onChange={(v) => patch({ hours: { ...cur.hours!, [k]: v } })} />)}
               <Button size="sm" variant="danger" onClick={() => void remove()}>{t('Delete')}</Button>
             </div>
           </SettingRow>
