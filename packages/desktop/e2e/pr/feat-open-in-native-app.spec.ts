@@ -15,7 +15,7 @@ test('a session opens in its own app by its own id; Tabs lets go of it first, an
   await call(env, 'PUT', '/api/claude-code/config', { ...cfg, scratchRoot: join(realpathSync(mkdtempSync(join(tmpdir(), 'native-'))), 'scratch') })
   const s = await call(env, 'POST', '/api/claude-code/scratch', { prompt: 'Throwaway sketch' })
   const get = () => call(env, 'GET', `/api/claude-code/sessions/${s.id}`)
-  await expect.poll(async () => { const r = await get(); return [r.state, r.live] }, { timeout: 30_000 }).toEqual(['idle', true])
+  await expect.poll(async () => (await get()).live, { timeout: 30_000 }).toBe(true)
   await env.app.evaluate(({ app, shell }) => {
     const g = globalThis as any
     g.nat = { opened: [], name: 'Claude', open: shell.openExternal, get: app.getApplicationNameForProtocol }
@@ -24,13 +24,14 @@ test('a session opens in its own app by its own id; Tabs lets go of it first, an
   })
   const opened = () => env.app.evaluate(() => (globalThis as any).nat.opened as string[])
   try {
-    // The fake engine's session id is not a uuid, as the real ones are.
-    await stubApi(page, new RegExp(`/api/claude-code/sessions/${s.id}$`), async ({ method }) => (method === 'GET' ? { json: { ...(await get()), sdkSessionId: UUID } } : undefined))
+    // The fake engine's session id is not a uuid, as the real ones are, and its first turn never ends: shown as between turns while it is live.
+    await stubApi(page, new RegExp(`/api/claude-code/sessions/${s.id}$`), async ({ method }) => (method === 'GET' ? { json: await get().then((r) => ({ ...r, sdkSessionId: UUID, ...(r.live ? { state: 'idle' } : {}) })) } : undefined))
     await page.reload()
     await page.locator('.rail').waitFor()
     await openSessionTab(page, s.id)
     const btn = page.getByTestId('dp-native')
-    if (!(await btn.isVisible().catch(() => false))) await page.getByRole('button', { name: /details/i }).first().click()
+    await page.getByTestId('ct-details-toggle').waitFor()
+    if (!(await page.getByTestId('code-details').isVisible())) await page.getByTestId('ct-details-toggle').click()
     await expect(btn).toBeEnabled()
     await expect(btn).toHaveText('Open in Claude')
     await page.screenshot({ path: shotPath('open-in-native-app.png') })
