@@ -14,6 +14,7 @@ import { mem } from './memory.js'
 import { engineViews, ownerStartRoutes, setClaudeCliState } from './ownerstart.js'
 import { startEngines, startEnginesRoutes, watchStartEngines } from './startengines.js'
 import { modeLevel, ownerWords, skipOn } from './startmode.js'
+import { canOrchestrate } from './orchright.js'
 import { ask } from './prompts.js'
 import { newRec } from './fakesdk.js'
 import { create, stop } from './runner.js'
@@ -386,3 +387,19 @@ test('an engine the cached list still shows as ready is refused clearly at start
   assert.equal((await cc()).ready, false) // the refusal refreshed it
   stopWatch()
 }, 'cli'))
+
+test('a helper from a linked server keeps its parent\'s limits, whatever this server and its Bot allow', opts, () => world(async (w) => {
+  const helper = (over: Record<string, unknown> = {}, h: Record<string, unknown> = {}) => w.as('owner').request('/api/claude-code/start-helper', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body(over), workspace: 'new', helper: { parent: 'their-session', title: 'Port it', source: 'user', ...h } }) })
+  saveConfig(w.ctx, { ...config(w.ctx), defaultMode: 'skip' })
+  w.ctx.agents.update(w.ctx.agents.ensureMain().id, { skipPermissions: true })
+  assert.equal((await helper()).status, 400, 'no mode, no start')
+  assert.equal((await w.as('device').request('/api/claude-code/start-helper', { method: 'POST', body: '{}' })).status, 403)
+  const r = await helper({ mode: 'ask' }, { tainted: true, taintSources: ['web'], noSkip: true })
+  assert.equal(r.status, 200)
+  const s = sessions(w.ctx).get(((await r.json()) as { id: string }).id)!
+  assert.deepEqual([s.startMode, s.origin, s.tainted, s.taintSources, s.noSkip, s.delegatedBy], ['ask', 'agent', true, ['web'], true, 'their-session'])
+  assert.equal(skipOn(w.ctx, s), false)
+  assert.equal(canOrchestrate(s), false)
+  const full = sessions(w.ctx).get(((await (await helper({ mode: 'skip' })).json()) as { id: string }).id)!
+  assert.equal(skipOn(w.ctx, full), true, 'a parent with Full access has helpers with it')
+}))

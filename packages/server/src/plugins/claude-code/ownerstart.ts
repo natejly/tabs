@@ -1,5 +1,5 @@
 import { CODE_BYPASS_MODE, CODE_ENGINES, CODE_ENGINE_LABELS, CODE_MODES, CODE_WORKFLOW_WHY, decidesSentence, engineLabel, startModeFor, type CodeEngineId, type CodeEngineView, type CodeStartRes } from '@tabs/protocol'
-import type { Hono } from 'hono'
+import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { ownerSeen } from '../../ownerseen.js'
 import { denyCli, denyNonOwner, isCli } from '../../auth.js'
@@ -7,6 +7,7 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { adopt, resolve, STAGE } from './attach.js'
 import { assemble } from './attachmap.js'
+import { assertAttended } from './attended.js'
 import { claudeCli, engineChanged } from './clistate.js'
 import { addBot } from './control.js'
 import { engineFor, registeredEngine, type EngineStatus } from './engines.js'
@@ -26,7 +27,7 @@ import { denyPhone } from './ownerphone.js'
 import { peerForMachine, startOnPeer } from './peers.js'
 import { addRepo, repoMachine } from './repos.js'
 import { unskippable } from './startmode.js'
-import { config, repoOf, sessions } from './store.js'
+import { config, repoOf, sessions, type Rec } from './store.js'
 import { preparePr } from './prcheckout.js'
 import { linkPr } from './prwatch.js'
 import { git } from './git.js'
@@ -117,19 +118,42 @@ const Start = z.object({
   /** Files uploaded from the start page under `stage` (routes.attach.ts start-attachments). */ stage: z.string().regex(STAGE).optional(), attachments: z.array(z.string().max(64)).max(CODE_ATTACH_LIMITS.perMessage).optional(),
 })
 
+/** A helper that a session on a linked server started here (delegatemachine.ts): what its parent may not do, it may not either. */
+const Helper = z.object({
+  parent: z.string().min(1).max(100), title: z.string().max(200), source: z.enum(['user', 'routine', 'task', 'heartbeat', 'agent']),
+  tainted: z.boolean().optional(), taintSources: z.array(z.string().max(100)).max(20).optional(), noSkip: z.boolean().optional(),
+})
+/** Started like a local helper (delegate.ts): never the owner's own words, the picked mode holds over this server's Bot, and it has no helpers of its own. */
+const helperOf = (h: z.infer<typeof Helper>, botId: string) => ({
+  source: h.source, origin: 'agent' as const, ownerMode: true as const, delegatedBy: h.parent, parent: { agentId: botId, name: `session "${h.title}" on a linked computer` },
+  ...(h.tainted ? { tainted: true, taintSources: h.taintSources?.length ? h.taintSources : ['linked-parent'] } : {}), ...(h.noSkip ? { noSkip: true as const } : {}),
+})
+const HelperStart = Start.extend({ mode: z.enum(CODE_MODES), title: z.string().max(200).optional(), helper: Helper })
+
 /**
  * The owner's own start (New tab, Coding session). The owner pressing Enter is the approval, so there is no start card; everything at run time is the same as a
  * Bot start: per-call cards by mode, attended-only engines, one worker per worktree, worktree provenance, secret-dir policy. Owner only: a paired phone is refused.
  * The record is hosted by the main Bot (approval cards land in its chat, usage counts there) but is `origin: 'user'` with parent `owner`; no Bot is a participant unless the owner picked "With" (`bots: []` at create, then addBot).
  */
 export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
+  // A route of its own, not a field of the start below: a linked server from before it answers 404, so no helper ever starts there without its parent's limits.
+  app.post('/api/claude-code/start-helper', async (c) => {
+    const no = denyNonOwner(c) ?? denyCli(c); if (no) return no
+    const p = HelperStart.safeParse(await c.req.json().catch(() => null))
+    if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
+    if (p.data.machineId && !isServerMachine(ctx, p.data.machineId)) throw new HttpError(400, 'A helper started from a linked server runs on this computer.')
+    await assertAttended(ctx, p.data.helper.source, { engine: p.data.engine } as Rec)
+    return begin(c, p.data, p.data.helper)
+  })
   app.post('/api/claude-code/sessions', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const p = Start.safeParse(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
-    const b = p.data
+    return begin(c, p.data)
+  })
+  async function begin(c: Context, b: z.infer<typeof Start> & { title?: string }, helper?: z.infer<typeof Helper>): Promise<Response> {
     const cli = isCli(c.get('principal' as never) as Parameters<typeof isCli>[0])
-    if (!cli) ownerSeen(ctx)
+    if (!cli && !helper) ownerSeen(ctx)
     if (cli && (b.mode === 'skip' || b.mode === 'act' || b.mode === 'edits')) return c.json({ error: 'The tabs command can only start a session in Supervised or Auto. Pick the mode in the app.' }, 403)
     // The chosen computer runs its own Tabs server: that server creates and owns the session (it keeps running when this computer closes), with its own Claude login.
     // A computer with a daemon here and a Tabs server of its own is linked on the spot (its daemon offers a code): the session is then created and owned there.
@@ -158,7 +182,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     if (b.pr && b.worktreePath) throw new HttpError(400, 'Pick a new worktree or the current folder for a pull request, not an existing worktree.')
     const pr = b.pr && repo ? await preparePr(repo.path, b.pr) : undefined
     if (pr && repo && b.workspace === 'current') await git(repo.path, ['switch', '-c', pr.branch, pr.startRef]).catch((e) => { throw new HttpError(409, `Could not switch this folder to the pull request: ${String(e instanceof Error ? e.message : e).split('\n')[0]!.slice(0, 200)}`) })
-    const r = await create(ctx, { agentId: host.id, machineId: mach.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(pr ? { worktree: b.workspace === 'current' ? 'none' : 'new', ...(b.workspace === 'current' ? {} : { branch: pr.branch, startRef: pr.startRef }), title: `PR #${pr.number}: ${pr.title}`.slice(0, 200) } : b.scratch ? { scratch: true } : b.worktreePath ? { worktree: b.worktreePath } : b.workspace ? { worktree: b.workspace === 'current' ? 'none' : 'new' } : {}), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}), ...(extra ? { extra } : {}), ...(cc ? { cc } : {}), ...(b.base ? { base: b.base } : {}), ...(b.repos?.length && b.workspace === 'new' && !pr && !b.worktreePath ? { repos: b.repos } : {}), setup: beginSetup(ctx, b.setupId) })
+    const r = await create(ctx, { agentId: host.id, machineId: mach.id, engine: b.engine, ...(helper ? helperOf(helper, host.id) : { source: 'user' as const, origin: 'user' as const }), ...(b.title ? { title: b.title } : {}), bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(pr ? { worktree: b.workspace === 'current' ? 'none' : 'new', ...(b.workspace === 'current' ? {} : { branch: pr.branch, startRef: pr.startRef }), title: `PR #${pr.number}: ${pr.title}`.slice(0, 200) } : b.scratch ? { scratch: true } : b.worktreePath ? { worktree: b.worktreePath } : b.workspace ? { worktree: b.workspace === 'current' ? 'none' : 'new' } : {}), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}), ...(extra ? { extra } : {}), ...(cc ? { cc } : {}), ...(b.base ? { base: b.base } : {}), ...(b.repos?.length && b.workspace === 'new' && !pr && !b.worktreePath ? { repos: b.repos } : {}), setup: beginSetup(ctx, b.setupId) })
     if ('needsConfirmation' in r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Close other apps or sessions, or start anyway.`)
     const rec = liveRec(ctx, r.id) ?? sessions(ctx).get(r.id) ?? r
     if (pr) try { linkPr(ctx, rec.id, pr.url) } catch { /* the session still starts; the link is a convenience */ }
@@ -166,7 +190,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     { const via = (c.get('principal' as never) as { via?: string } | undefined)?.via; if (via) ctx.audit.log('code_session_started_by_device', rec.id, { deviceId: via }) } // another server driving this one: named in the audit trail, never the prompt
     if (b.botId) addBot(ctx, rec, b.botId, 'owner') // "With: <Bot>": the owner adding a Bot needs no card; the Bot gets the hand-over brief
     return c.json({ id: rec.id, agentId: rec.agentId, title: rec.title } satisfies CodeStartRes)
-  })
+  }
   // The Permissions menu in the session tab: the session's own mode from here on, whether or not it was started with one.
   app.patch('/api/claude-code/sessions/:id/mode', async (c) => {
     const no = denyNonOwner(c) ?? denyPhone(ctx, c); if (no) return no
