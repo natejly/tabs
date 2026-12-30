@@ -26,12 +26,19 @@ const LOAD_STALE = 90_000
 export const AUTO_MACHINE = 'auto'
 export const ALL_FULL = 'Every computer that has this project is at its session limit. Pick a computer to start there anyway, or wait for a session to finish.'
 
+/** A linked server is listed as `peer:<id>` until it has told its own computer id, then under that. A rule saved under either one is about the same computer. */
+function currentIds(ctx: Ctx, p: CodePlacement): CodePlacement {
+  const { machines } = listCodeMachines(ctx)
+  const now = (id: string): string => { const peer = peerForMachine(ctx, id); return (peer && machines.find((m) => m.peerId === peer.id)?.id) ?? id }
+  return { ...p, profiles: p.profiles.map((x) => ({ ...x, computers: x.computers.map((c) => ({ ...c, id: now(c.id) })).filter((c, i, l) => l.findIndex((y) => y.id === c.id) === i) })) }
+}
+
 export function placement(ctx: Ctx): CodePlacement {
-  try { const v = kvGet(ctx.db, KEY); if (v) return JSON.parse(v) as CodePlacement } catch { /* unreadable: the default */ }
+  try { const v = kvGet(ctx.db, KEY); if (v) return currentIds(ctx, JSON.parse(v) as CodePlacement) } catch { /* unreadable: the default */ }
   // Settings from before the ranked list: preferred computers first, manual ones never.
   const s = ctx.settings.get(), rank = { prefer: 0, normal: 1, less: 2, manual: 3 }
   const computers = Object.entries(s.loadWeights).sort((a, b) => rank[a[1]] - rank[b[1]]).map(([id, w]) => ({ id, ...(w === 'manual' ? { never: true as const } : {}) }))
-  return { ...DEFAULT_PLACEMENT, on: s.loadBalancing, profiles: [{ ...DEFAULT_PLACEMENT.profiles[0]!, ...(s.loadBalancing ? { pick: 'spread' as const } : {}), computers }] }
+  return currentIds(ctx, { ...DEFAULT_PLACEMENT, on: s.loadBalancing, profiles: [{ ...DEFAULT_PLACEMENT.profiles[0]!, ...(s.loadBalancing ? { pick: 'spread' as const } : {}), computers }] })
 }
 
 const coming = new CtxWeakMap<Map<string, number>>() // starts on their way: not a session anywhere yet

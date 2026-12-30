@@ -6,23 +6,13 @@ import { SettingRow } from '../../pages/settingRow'
 import { askConfirm, Banner, Button, Field, Segmented, Skeleton, Switch } from '../../ui'
 import { t } from '../../../../shared/i18n'
 import { codeApi, type PlacementView } from './api'
+import { moved, rankedComputers } from './placementList'
 import { useCodeMachines } from './useCodeMachines'
+import './codetab.css'
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const TIMES = Array.from({ length: 48 }, (_, i) => `${String(i >> 1).padStart(2, '0')}:${i % 2 ? '30' : '00'}`)
 const LIMITS = [1, 2, 3, 4, 6, 8, 12, 16, 24]
-
-/** The list as shown: the profile's own order, then computers it does not name yet. */
-export function rankedComputers(p: PlacementProfile, ids: readonly string[]): PlacementComputer[] {
-  return [...p.computers, ...ids.filter((id) => !p.computers.some((c) => c.id === id)).map((id) => ({ id }))]
-}
-export function moved<T>(l: readonly T[], from: number, by: -1 | 1): T[] {
-  const to = from + by
-  if (to < 0 || to >= l.length) return [...l]
-  const out = [...l]
-  ;[out[from], out[to]] = [out[to]!, out[from]!]
-  return out
-}
 
 /** Settings > Serving: which computer a coding session runs on when nobody picks one. */
 export function PlacementSettings() {
