@@ -1,5 +1,5 @@
 import os from 'node:os'
-import { activeProfile, choosePlacement, DEFAULT_PLACEMENT, PLACEMENT_LIMITS, placementProblem, type CodeEngineId, type CodeMachine, type CodePlacement, type CodeRepo, type PlacementCandidate, type StartEnginesRes } from '@tabs/protocol'
+import { activeProfile, choosePlacement, DEFAULT_PLACEMENT, PLACEMENT_LIMITS, placementProblem, type CodeEngineId, type CodeMachine, type CodePlacement, type CodeRepo, type PlacementCandidate } from '@tabs/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyCli, denyNonOwner } from '../../auth.js'
@@ -13,6 +13,7 @@ import { mem } from './memory.js'
 import { engineView } from './ownerstart.js'
 import { peerById, peerForMachine, peerSessions, relayJson } from './peers.js'
 import { repoMachine } from './repos.js'
+import type { StartEnginesRes } from './startengines.js'
 import { config, sessions } from './store.js'
 
 /**
