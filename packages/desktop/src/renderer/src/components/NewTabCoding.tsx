@@ -11,7 +11,7 @@ import { codeApi } from '../plugins/claude-code/api'
 import { EnvPicker } from '../plugins/claude-code/EnvPicker'
 import { hereMachineId, useFolderPicker } from '../plugins/claude-code/FolderBrowser'
 import { useCodeMachines, useFilesHere } from '../plugins/claude-code/useCodeMachines'
-import { chooseMachine, forPicker, reposOn, serverMachineId } from '../lib/codeMachines'
+import { AUTO_MACHINE, chooseMachine, forPicker, reposOn, serverMachineId } from '../lib/codeMachines'
 import { tabApi } from '../plugins/claude-code/tab/api'
 import { AttachStrip, mentionAt, Picker, useAttach, type AttachIo, type Row } from '../plugins/claude-code/tab/ComposerExtras'
 import { enterSends, folderPathText, promptLengthError } from '../lib/composerPrefs'
@@ -219,7 +219,9 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   const [here, setHere] = useState<string | undefined>()
   useEffect(() => { let dead = false; void hereMachineId().then((id) => { if (!dead) setHere(id) }); return () => { dead = true } }, [])
   const [pickedMachine, setPickedMachine] = useState<string | undefined>() // this box's own pick; otherwise the computer this app is on, so a folder is chosen there
-  const machineId = env.machines.length ? chooseMachine(env.machines, pickedMachine, env.defaultId, here) : undefined // none listed (an older server): every repo, no machine sent
+  const [listOn, setListOn] = useState(false) // the owner's ranked list is on: Auto is what the box opens with
+  useEffect(() => { let dead = false; void codeApi.placement().then((p) => { if (!dead) setListOn(p.placement.on) }).catch(() => undefined); return () => { dead = true } }, [])
+  const machineId = env.machines.length ? chooseMachine(env.machines, pickedMachine === AUTO_MACHINE ? undefined : pickedMachine, env.defaultId, here) : undefined // none listed (an older server): every repo, no machine sent
   const machine = env.machines.find((m) => m.id === machineId)
   const away = !!machine && !machine.server // another computer: its own CLIs, and the folder itself (no worktree is made there)
   const awayId = away ? machine.id : undefined
@@ -386,6 +388,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
   useEffect(() => { setPick(0); setHush(false) }, [text])
 
   const tooLong = promptLengthError(text)
+  const auto = env.machines.length > 1 && !!repo && !scratch && !existingWt && (pickedMachine ? pickedMachine === AUTO_MACHINE : listOn)
   const can = !tooLong && (!!text.trim() || !att.ids.length) && (!!repo || scratch) && !!engine && !busy && !att.busy // an empty box opens the folder idle; files need words to ride
   const go = async (override?: string, confirm = false, background = false) => {
     const body = skillForEngine((override ?? text).trim(), engine?.id, found.filter((f) => f.source === 'skill').map((f) => f.name))
@@ -396,7 +399,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
     const sid = crypto.randomUUID()
     setSetupId(sid)
     try {
-      const once = (eng: CodeEngineId, mdl: string | undefined, decides: boolean | undefined, stg: string | undefined) => codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(machineId ? { machineId } : {}), ...(scratch ? { scratch: true } : {}), engine: eng, ...(mdl ? { model: mdl } : {}), ...(effort && eng === engine.id ? { effort } : {}), ...(ccOpts && eng === engine.id ? { cc: ccOpts } : {}), ...(!decides ? { mode } : {}), ...(scratch ? {} : existingWt ? { workspace: 'current' as const, worktreePath: existingWt.path } : { workspace }), ...(!scratch && !existingWt && workspace === 'new' && isMulti ? { repos: chosenRepos } : {}), ...(body ? { prompt: plan && override === undefined ? planPrompt(body) : body } : {}),...(withBot !== 'none' ? { botId: withBot } : {}), ...(stg && att.ids.length ? { stage: stg, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
+      const once = (eng: CodeEngineId, mdl: string | undefined, decides: boolean | undefined, stg: string | undefined) => codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(auto ? { machineId: AUTO_MACHINE } : machineId ? { machineId } : {}), ...(scratch ? { scratch: true } : {}), engine: eng, ...(mdl ? { model: mdl } : {}), ...(effort && eng === engine.id ? { effort } : {}), ...(ccOpts && eng === engine.id ? { cc: ccOpts } : {}), ...(!decides ? { mode } : {}), ...(scratch ? {} : existingWt ? { workspace: 'current' as const, worktreePath: existingWt.path } : { workspace }), ...(!scratch && !existingWt && workspace === 'new' && isMulti ? { repos: chosenRepos } : {}), ...(body ? { prompt: plan && override === undefined ? planPrompt(body) : body } : {}),...(withBot !== 'none' ? { botId: withBot } : {}), ...(stg && att.ids.length ? { stage: stg, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
       const r = await once(engine.id, model, engine.decides, stage.current)
       const others = extras.filter((x) => !samePick(x, { engine: engine.id, model }))
       if (others.length) { // the same prompt to each picked model, each its own session (and worktree); the lot shown as one group in the sidebar. Files ride with the first session only.
@@ -513,7 +516,7 @@ export function NewTabCoding({ agent, headline = false, onStarted }: { agent: Ag
         {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label={t('Plan first is on. Turn off')} tip={t('Plan first, then wait for your approval. Click to turn off')} onClick={() => setPlan(false)}>{t('Plan first')}<Icon name="x" size={11} /></Button>}
         {withBot !== 'none' && <span className="ncs-with" data-testid="ncs-with">{t('With {v0}', { v0: bots.find((a) => a.id === withBot)?.name ?? 'a Bot' })}</span>}
         <span className="grow" />
-        {computers && <EnvPicker machines={env.machines} value={machineId} onChange={(id) => { if (prefs.repoId === SCRATCH && id !== serverId) set({ repoId: undefined }); setPickedMachine(id); void codeApi.setMachine(id).catch(() => undefined) }} />}
+        {computers && <EnvPicker machines={env.machines} auto value={auto ? AUTO_MACHINE : machineId} onChange={(id) => { if (id === AUTO_MACHINE) return setPickedMachine(id); if (prefs.repoId === SCRATCH && id !== serverId) set({ repoId: undefined }); setPickedMachine(id); void codeApi.setMachine(id).catch(() => undefined) }} />}
       </div>
       <ComposerShell className="ncs-card" barClass="ncs-bar" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); const files = !machine || machine.server ? dropFolders(e) : Array.from(e.dataTransfer.files); if (files.length) take(files) }}
         top={<>

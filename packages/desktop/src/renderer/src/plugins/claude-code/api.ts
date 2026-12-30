@@ -1,4 +1,4 @@
-import type { CodeCleanupReport, CodeLayoutView, CodeProjectRepos, CodeScanCandidate, CodeScriptsView, CodeSessionRepo, CodeSessionRepos, CodeSetupView, EngineLaunch, LaunchEngine } from '@tabs/protocol'
+import type { CodePlacement, CodeCleanupReport, CodeLayoutView, CodeProjectRepos, CodeScanCandidate, CodeScriptsView, CodeSessionRepo, CodeSessionRepos, CodeSetupView, EngineLaunch, LaunchEngine } from '@tabs/protocol'
 import type { CodePermissionId, CodeEngineId, CodeProjectDefaults, ProjectRow, CodeGroup, CodeLinkedPr, CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, SkillBodyRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@tabs/protocol'
 import { req } from '../../api'
 import { forgetKept } from './tab/viewKeep'
@@ -32,6 +32,8 @@ export const profilesApi = {
 /** A background clone (server clonejobs.ts). */
 export interface CloneSnapshot { id: string; url: string; destinationPath: string; phase: 'running' | 'done' | 'failed' | 'cancelled'; stage: 'connecting' | 'counting' | 'receiving' | 'resolving' | 'checkout'; percent: number | null; detail: string | null; stalled: boolean; error: string | null; repoId?: string; label: string }
 
+/** `activeId`: the load profile that applies now. `running`: sessions at work on each computer. */
+export interface PlacementView { placement: CodePlacement; activeId: string; running: Record<string, number> }
 export const codeApi = {
   summary: () => req<CodeSummary>('GET', `${B}/summary`),
   config: () => req<CodeConfig>('GET', `${B}/config`),
@@ -53,6 +55,8 @@ export const codeApi = {
   revokeLayout: (repo: string) => req<CodeLayoutView>('DELETE', `${B}/repos/${encodeURIComponent(repo)}/layout/approve`),
   putConfig: (c: CodeConfig) => req<CodeConfig>('PUT', `${B}/config`, c),
   setPermissionDefault: (mode: CodePermissionId | null, confirmed: boolean) => req<CodeConfig>('PUT', `${B}/permission-default`, { mode, ...(confirmed ? { confirm: true } : {}) }),
+  placement: () => req<PlacementView>('GET', `${B}/placement`),
+  putPlacement: (p: CodePlacement) => req<PlacementView>('PUT', `${B}/placement`, p),
   candidates: (machineId?: string) => req<CodeCandidate[]>('GET', `${B}/repos/candidates${machineId ? `?machineId=${encodeURIComponent(machineId)}` : ''}`),
   addRepo: (path: string, machineId?: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos`, { path, ...(machineId ? { machineId } : {}) }),
   /** Add a project (P25), server's own computer, owner only. Each answers like addRepo. */

@@ -12,6 +12,7 @@ import { ownedElsewhere } from './routes.peers.js'
 import { linkSoon } from './autolink.js'
 import { autoMoveTick, confirmLink } from './automove.js'
 import { sessions } from './store.js'
+import { loadHere } from './place.js'
 import { isServerMachine, listCodeMachines, remoteExec, resolveMachine, setLastMachine } from './machines.js'
 
 /** One folder of a computer: the server's own through its fs, any other through its daemon's `ls` (the path does not exist here). Directories only. */
@@ -59,6 +60,8 @@ export function machineRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const res = listCodeMachines(ctx)
     linkSoon(ctx, res.machines) // a computer with its own Tabs server gets linked in the background: the next poll shows it as owned there
+    const mine = res.machines.find((m) => m.server)
+    if (mine) mine.load = loadHere()
     return c.json(res)
   })
   // The one-time yes for a computer: this server may link to its own Tabs server and move the sessions it drives there (automove.ts).

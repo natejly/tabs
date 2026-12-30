@@ -10,6 +10,7 @@ import { ExtraModelsRow, InSessionRows, LimitRow, LongSessionRows, TerminalRows 
 import { ForgeStatus, useForges } from './ForgeStatus'
 import { NotifySettings } from './NotifySettings'
 import { OutsideAgents } from './OutsideAgents'
+import { PlacementSettings } from './PlacementSettings'
 import { ProjectDefaults } from './ProjectDefaults'
 import { EngineSetupRows, PermissionRows, ReposSettings, SessionHostRows } from './ReposSettings'
 import { RowLayoutSettings } from './RowLayoutSettings'
@@ -79,6 +80,7 @@ function GitHosts() {
 }
 
 export const settingsPages: Record<string, SettingsBlock> = {
+  placement: { page: 'backends', order: 3, Page: () => <PlacementSettings /> },
   // Coding agents: how the CLIs are set up, and who else may drive sessions
   engineSetup: { page: 'coding', group: 'engine-setup', Page: () => <><GlobalSetup /><EngineSetupRows /><ExtraModelsRow /></> },
   outsideAgents: { page: 'coding', order: 50, more: true, Page: () => <OutsideAgents /> },

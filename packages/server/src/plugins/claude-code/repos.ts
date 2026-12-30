@@ -17,16 +17,17 @@ const real = (p: string): string => { try { return fs.realpathSync(p) } catch { 
 
 /** The repo's computer; a record without one is the server's own. */
 export const repoMachine = (r: { machineId?: string }): string => r.machineId ?? CODE_LOCAL_MACHINE
-const sameMachine = (ctx: Ctx, a: string | undefined, b: string | undefined): boolean => (isServerMachine(ctx, a) && isServerMachine(ctx, b)) || a === b
+const sameMachine = (ctx: Ctx, a: string | undefined, b: string | undefined): boolean => (isServerMachine(ctx, a) && isServerMachine(ctx, b)) || a === b || (!!peerForMachine(ctx, a) && peerForMachine(ctx, a)?.id === peerForMachine(ctx, b)?.id)
 /** A path compares by realpath only where the server can see it; on another computer it is the string the daemon reported. */
 const samePath = (ctx: Ctx, machineId: string | undefined, a: string, b: string): boolean => (isServerMachine(ctx, machineId) ? real(a) === real(b) : a === b)
 
 /** A configured repo by id or label (any case) or by its absolute path (on `machineId`, default the server's own). */
+/** An approved project by id, name or path. With `machineId` only that computer's: two computers often have a project of the same name. */
 export function matchRepo(ctx: Ctx, v: string | undefined, machineId?: string): CodeRepo | undefined {
   const q = v?.trim()
   if (!q) return
   const l = q.toLowerCase()
-  return config(ctx).repos.find((r) => r.id.toLowerCase() === l || r.label.toLowerCase() === l || (path.isAbsolute(q) && sameMachine(ctx, r.machineId, machineId) && samePath(ctx, machineId, r.path, q)))
+  return config(ctx).repos.find((r) => (!machineId || sameMachine(ctx, r.machineId, machineId)) && (r.id.toLowerCase() === l || r.label.toLowerCase() === l || (path.isAbsolute(q) && sameMachine(ctx, r.machineId, machineId) && samePath(ctx, machineId, r.path, q))))
 }
 
 /** Is `p` the top of a git work tree on that computer? The server's own folders are read directly; any other computer is asked through its daemon, never the server's fs. */

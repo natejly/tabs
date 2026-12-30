@@ -8,6 +8,7 @@ import { HttpError } from '../../util.js'
 import { adopt, resolve, STAGE } from './attach.js'
 import { assemble } from './attachmap.js'
 import { assertAttended } from './attended.js'
+import { AUTO_MACHINE, place } from './place.js'
 import { claudeCli, engineChanged } from './clistate.js'
 import { addBot } from './control.js'
 import { engineFor, registeredEngine, type EngineStatus } from './engines.js'
@@ -121,11 +122,11 @@ const Start = z.object({
 /** A helper that a session on a linked server started here (delegatemachine.ts): what its parent may not do, it may not either. */
 const Helper = z.object({
   parent: z.string().min(1).max(100), title: z.string().max(200), source: z.enum(['user', 'routine', 'task', 'heartbeat', 'agent']),
-  tainted: z.boolean().optional(), taintSources: z.array(z.string().max(100)).max(20).optional(), noSkip: z.boolean().optional(),
+  tainted: z.boolean().optional(), taintSources: z.array(z.string().max(100)).max(20).optional(), noSkip: z.boolean().optional(), /** A Bot started it, not a session: it may have helpers of its own. */ bot: z.boolean().optional(),
 })
 /** Started like a local helper (delegate.ts): never the owner's own words, the picked mode holds over this server's Bot, and it has no helpers of its own. */
 const helperOf = (h: z.infer<typeof Helper>, botId: string) => ({
-  source: h.source, origin: 'agent' as const, ownerMode: true as const, delegatedBy: h.parent, parent: { agentId: botId, name: `session "${h.title}" on a linked computer` },
+  source: h.source, origin: 'agent' as const, ownerMode: true as const, ...(h.bot ? {} : { delegatedBy: h.parent }), parent: { agentId: botId, name: `${h.bot ? `Bot ${h.title}` : `session "${h.title}"`} on a linked computer` },
   ...(h.tainted ? { tainted: true, taintSources: h.taintSources?.length ? h.taintSources : ['linked-parent'] } : {}), ...(h.noSkip ? { noSkip: true as const } : {}),
 })
 const HelperStart = Start.extend({ mode: z.enum(CODE_MODES), title: z.string().max(200).optional(), helper: Helper })
@@ -151,7 +152,15 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     return begin(c, p.data)
   })
-  async function begin(c: Context, b: z.infer<typeof Start> & { title?: string }, helper?: z.infer<typeof Helper>): Promise<Response> {
+  type Ask = z.infer<typeof Start> & { title?: string }
+  /** "Auto" in the start box: the owner's ranked list decides, even with it off for Bots. What exists only in one folder (a worktree, a pull request, several repositories) stays with its project. */
+  async function begin(c: Context, b: Ask, helper?: z.infer<typeof Helper>): Promise<Response> {
+    if (b.machineId !== AUTO_MACHINE) return beginAt(c, b, helper)
+    const repo = b.repoId && !b.scratch ? repoOf(ctx, b.repoId) : undefined
+    const at = repo && !b.worktreePath && !b.pr && !b.repos?.length ? await place(ctx, repo, { worktree: b.workspace !== 'current', peers: !b.stage && !b.botId, force: true, engine: b.engine }) : undefined
+    try { return await beginAt(c, { ...b, repoId: at?.repo.id ?? b.repoId, machineId: at ? at.repo.machineId ?? at.machine.id : repo ? repoMachine(repo) : undefined }) } finally { at?.release() }
+  }
+  async function beginAt(c: Context, b: Ask, helper?: z.infer<typeof Helper>): Promise<Response> {
     const cli = isCli(c.get('principal' as never) as Parameters<typeof isCli>[0])
     if (!cli && !helper) ownerSeen(ctx)
     if (cli && (b.mode === 'skip' || b.mode === 'act' || b.mode === 'edits')) return c.json({ error: 'The tabs command can only start a session in Supervised or Auto. Pick the mode in the app.' }, 403)
