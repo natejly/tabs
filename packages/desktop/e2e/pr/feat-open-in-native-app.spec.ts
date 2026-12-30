@@ -46,7 +46,7 @@ test('a session opens in its own app by its own id; Tabs lets go of it first, an
     expect(await opened()).toHaveLength(1)
 
     const list = await openSessions(page)
-    await list.locator(`[data-session="${s.id}"]`).first().click({ button: 'right' })
+    await list.locator(`[data-session="${s.id}"]`).first().dispatchEvent('contextmenu', { clientX: 200, clientY: 200 }) // in a small window the chat lies over the list
     await expect(page.getByRole('menuitem', { name: /Open in Claude/ })).toBeVisible()
   } finally {
     await env.app.evaluate(({ app, shell }) => { const n = (globalThis as any).nat; shell.openExternal = n.open; app.getApplicationNameForProtocol = n.get })
