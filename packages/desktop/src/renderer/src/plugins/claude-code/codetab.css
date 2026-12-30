@@ -82,4 +82,5 @@ html.glass .ct .ct-plan .ct-text { padding: 0; background: none; border-radius: 
 html.glass .ct .ct-text .codeblock { margin-inline: 0; }
 /* Settings > Computers for coding: the ranked list */
 .place-list { display: flex; flex-direction: column; gap: var(--s-2); margin: 0; padding: var(--s-2) 0; list-style: none; }
-.place-list > li > select { width: auto; }
+.place-row { display: flex; align-items: center; gap: var(--s-2); }
+.place-row > select { width: auto; }

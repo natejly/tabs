@@ -53,7 +53,7 @@ export function PlacementSettings() {
           </select>
         </SettingRow>
         <SettingRow label={t('Edit')}>
-          <div className="row">
+          <div className="place-row">
             <select aria-label={t('Profile to edit')} value={cur.id} onChange={(e) => setShown(e.target.value)}>{p.profiles.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
             <Button size="sm" icon="plus" onClick={add}>{t('Add a profile')}</Button>
           </div>
@@ -67,7 +67,7 @@ export function PlacementSettings() {
             const name = machines.find((m) => m.id === c.id)?.label ?? t('A computer that is no longer linked')
             const n = view.running[c.id] ?? 0
             return (
-              <li key={c.id} className="row" data-testid="place-row">
+              <li key={c.id} className="place-row" data-testid="place-row">
                 <span className="hint">{i + 1}</span>
                 <span className="grow truncate">{name}{n > 0 && <span className="hint"> · {t('{n} running', { n })}</span>}</span>
                 <select aria-label={t('Limit on {name}', { name })} value={c.never ? 'never' : c.max ?? ''} onChange={(e) => { const v = e.target.value; set(c.id, v === 'never' ? { never: true, max: undefined } : { never: undefined, max: v ? Number(v) : undefined }) }}>
@@ -83,10 +83,10 @@ export function PlacementSettings() {
         </ol>
         {cur.hours && <>
           <SettingRow label={t('Days')}>
-            <div className="row">{DAYS.map((d, i) => <Button key={d} size="sm" variant={cur.hours!.days.includes(i) ? 'primary' : 'ghost'} aria-pressed={cur.hours!.days.includes(i)} onClick={() => { const days = cur.hours!.days.includes(i) ? cur.hours!.days.filter((x) => x !== i) : [...cur.hours!.days, i].sort(); if (days.length) patch({ hours: { ...cur.hours!, days } }) }}>{t(d)}</Button>)}</div>
+            <div className="place-row">{DAYS.map((d, i) => <Button key={d} size="sm" {...(cur.hours!.days.includes(i) ? {} : { variant: 'ghost' as const })} aria-pressed={cur.hours!.days.includes(i)} onClick={() => { const days = cur.hours!.days.includes(i) ? cur.hours!.days.filter((x) => x !== i) : [...cur.hours!.days, i].sort(); if (days.length) patch({ hours: { ...cur.hours!, days } }) }}>{t(d)}</Button>)}</div>
           </SettingRow>
           <SettingRow label={t('Hours')} desc={t('On the clock of the computer that runs Tabs.')}>
-            <div className="row">
+            <div className="place-row">
               {(['from', 'to'] as const).map((k) => <select key={k} aria-label={k === 'from' ? t('From') : t('To')} value={cur.hours![k]} onChange={(e) => patch({ hours: { ...cur.hours!, [k]: e.target.value } })}>{[...new Set([...TIMES, cur.hours![k]])].sort().map((x) => <option key={x}>{x}</option>)}</select>)}
               <Button size="sm" variant="danger" onClick={() => void remove()}>{t('Delete')}</Button>
             </div>
