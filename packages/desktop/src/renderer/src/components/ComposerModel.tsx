@@ -1,6 +1,6 @@
 import { modelDisplay } from '../lib/modelDisplay'
 import type { Effort, ModelCapsInfo, ProviderInfo } from '@tabs/protocol'
-import { useEffect, useId, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'
@@ -87,7 +87,7 @@ export function useChatModel(agentId: string): string {
 export const isModelPickerKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
   e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
 
-const LEVELS: { id: Effort; label: string; desc: string }[] = [
+export const LEVELS: { id: Effort; label: string; desc: string }[] = [
   { id: 'low', get label() { return t('Low') }, get desc() { return t('Quick answers, little thinking') } },
   { id: 'medium', get label() { return t('Medium') }, get desc() { return t('Balanced') } },
   { id: 'high', get label() { return t('High') }, get desc() { return t('Thinks longest; slowest and costliest') } },
@@ -103,13 +103,11 @@ const Star = ({ on }: { on: boolean }) => (
 /** How the + menu reaches a control whose chip is hidden. */
 export interface ComposerCtl { label: string; open(): void }
 
-/** Chats whose picker was used in this window: their button stays, so a pick of the Bot's own model does not take it away. */
-const usedIn = new Set<string>()
 
 type Section = { key: string; title?: string; rows: Row[]; fold?: boolean }
 
 /** Model chip inside the composer: model name and effort. A pick belongs to this chat (the Bot keeps its own model); the Bot's configured model carries the "Default" mark, and one "Reset to Bot default" drops the chat's picks. */
-export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string; /** The simple message box: no chip while the chat follows the Bot's own model (a pick for this chat, a model that is gone, or a picker that was used here still shows it). */ quiet?: boolean; /** What the picker opens from while the chip is hidden. */ anchor?: RefObject<HTMLElement | null>; /** Filled in with the current model's name and a way to open the picker. */ ctl?: MutableRefObject<ComposerCtl | null> }) {
+export function ComposerModel({ agentId, ctl }: { agentId: string; /** Filled in with the current model's name and a way to open the picker. */ ctl?: MutableRefObject<ComposerCtl | null> }) {
   const { agents, settings, devMode } = useApp()
   const { prefs, set, reset } = useChatPrefs(agentId)
   const { list } = useProviders()
@@ -172,7 +170,7 @@ export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string
     const r = curRow?.route ?? routes[0]?.key ?? ''
     // Sit above the whole composer: lift by the distance from the trigger to the composer's top edge.
     const box = root.current?.closest('.composer')?.getBoundingClientRect()
-    const at = (trigger.current ?? anchor?.current)?.getBoundingClientRect()
+    const at = trigger.current?.getBoundingClientRect()
     setLift(box && at ? Math.max(4, at.top - box.top + 8) : 4)
     setRoute(r); setQ(''); setErr(''); setOlderOpen(false)
     setActive(0)
@@ -182,8 +180,8 @@ export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string
   const close = () => setOpen(false) // Popover returns focus to the trigger
   const fail = (e: unknown) => setErr(e instanceof Error ? e.message : 'Could not save the choice')
   // The Bot's own model is stored as no pick, so the chat keeps following the Bot if the Bot's model changes.
-  const pick = (id: string) => { usedIn.add(agentId); set({ model: id === defaultId ? null : id }).then(close, fail) } // stays open on failure so the error shows
-  const pickEffort = (e: Effort) => { usedIn.add(agentId); set({ effort: e === effortDef ? null : e }).catch(fail) } // stays open: the effort sits beside the list
+  const pick = (id: string) => { set({ model: id === defaultId ? null : id }).then(close, fail) } // stays open on failure so the error shows
+  const pickEffort = (e: Effort) => { set({ effort: e === effortDef ? null : e }).catch(fail) } // stays open: the effort sits beside the list
   const picked = !!prefs?.model || !!prefs?.effort
   const toggleFav = (id: string) => setFavs((cur) => { const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]; try { localStorage.setItem(FAV_KEY, JSON.stringify(next)) } catch { /* private window: favorites last for this session */ } return next })
   // Mod+Shift+L opens (or closes) the picker of the composer that has focus; it yields to anything that already took the key, an open dialog or menu, and a composer that is not on screen.
@@ -227,12 +225,11 @@ export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string
   const sub = shown?.pays
   const fullLabel = (r: Row) => r.label
 
-  const hidden = quiet && !dead && !picked && !usedIn.has(agentId)
   if (ctl) ctl.current = { label: `${name}${hasEffort && !dead ? ` · ${lvl.label}` : ''}`, open: toggle }
 
   return (
-    <span className={`mp${hidden ? ' mp-hidden' : ''}`} ref={root}>
-      {!hidden && <Tip label={list && routes.length === 0 ? t('Connect a model provider') : dead ? `${name} is no longer connected. This chat uses the Bot's own model.` : tipText} side="top">
+    <span className="mp" ref={root}>
+      <Tip label={list && routes.length === 0 ? t('Connect a model provider') : dead ? `${name} is no longer connected. This chat uses the Bot's own model.` : tipText} side="top">
         <Button ref={trigger} variant="ghost" size="sm" className={`mp-trigger cshell-txt cshell-model${open ? ' on' : ''}${dead ? ' dead' : ''}`} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open} data-effort={hasEffort ? effort : undefined} data-picked={picked || undefined}
           disabled={!list} onClick={toggle}>
           <ProviderLogo model={current} size={14} fallback={<Mark id={cur?.mark ?? 'custom'} size={14} />} />
@@ -240,9 +237,9 @@ export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string
           {dead && <Icon name="warn" size={13} />}
           {hasEffort && !dead && <span className="mp-effort"><span className="mp-effort-word">{lvl.label}</span></span>}
         </Button>
-      </Tip>}
+      </Tip>
       {open && shown && (
-        <Popover anchor={hidden && anchor ? anchor : trigger} onClose={close} side="top" align="start" offset={lift} role="dialog" label={t('Choose a model')} className="mp-card">
+        <Popover anchor={trigger} onClose={close} side="top" align="start" offset={lift} role="dialog" label={t('Choose a model')} className="mp-card">
           <div className="mp-rail" role="group" aria-label={t('Where the model runs')}>
             {routes.map((r) => (
               <Button key={r.key} variant="ghost" className={`mp-route${r.key === shown.key && !needle ? ' on' : ''}`} aria-label={r.tip} aria-pressed={r.key === shown.key} onClick={() => pickRoute(r.key)}><ProviderLogo model={RAIL_LOGO[r.key]} size={16} fallback={<Mark id={r.mark} size={16} />} /><span className="mp-route-name">{r.title}</span></Button>
@@ -295,7 +292,7 @@ export function ComposerModel({ agentId, quiet, anchor, ctl }: { agentId: string
           )}
           <div className="mp-foot">
             <span>{dead ? t('Not connected: using the Bot\'s model') : picked ? t('Set for this chat') : t('Following the Bot')}</span>
-            <Button variant="ghost" size="sm" className="mp-reset" disabled={!picked} onClick={() => { usedIn.add(agentId); reset().then(close, fail) }}>{t('Reset to Bot default')}</Button>
+            <Button variant="ghost" size="sm" className="mp-reset" disabled={!picked} onClick={() => { reset().then(close, fail) }}>{t('Reset to Bot default')}</Button>
           </div>
         </Popover>
       )}

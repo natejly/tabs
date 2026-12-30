@@ -9,8 +9,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
 import { cardInView, revealCard } from '../lib/transcriptScroll'
-import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, needsActConfirmation } from '@tabs/protocol'
-import { isModeCycleKey, modeLabel, modeOf, modePatch, nextMode, updateAgentOptimistic, SKIP_CONFIRM_COPY, type ComposerMode as Mode } from '../lib/composerMode'
+import { isModeCycleKey, modeLabel, nextMode, updateAgentOptimistic, type ComposerMode as Mode } from '../lib/composerMode'
+import { useBotMode } from '../lib/botMode'
 import { enterSend, isApproveKey } from '../lib/choiceKeys'
 import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
@@ -285,14 +285,12 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   const plan = !isCrew && !!me?.planMode
   const sessionId = me?.currentSessionId ?? ''
   const setPlan = (on: boolean) => updateAgentOptimistic(me, agentId, { planMode: on }, { patchAgent, update: api.updateAgent, refresh: refreshAgents })
-  const mode = modeOf(me, settings.autonomy)
+  const { mode, set: switchMode } = useBotMode(agentId)
   const setMode = async (m: Mode) => {
     if (m === mode) return
     // The confirm opens from a menu row that is already gone, so its focus return lands on the page body: put focus back in the composer either way.
     const back = () => requestAnimationFrame(() => area.current?.focus())
-    if (m === 'skip' && !await askConfirm({ title: t('Skip permissions?'), body: SKIP_CONFIRM_COPY, confirmLabel: t('Skip permissions'), danger: true })) return back()
-    if (m !== 'skip' && needsActConfirmation(mode === 'skip' ? 'act' : chatStep(me, settings.autonomy), m) && !await askConfirm({ title: t('Act on its own?'), body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: t('Turn on') })) return back()
-    await updateAgentOptimistic(me, agentId, modePatch(m), { patchAgent, update: api.updateAgent, refresh: refreshAgents })
+    await switchMode(m)
     back()
   }
   const cycleMode = () => { setMode(nextMode(mode)).catch((e) => setError(errText(e))).finally(() => area.current?.focus()) }
@@ -685,8 +683,8 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
           {stash.button}
         </>}
         right={!isCrew ? <>
-          {(!simple || plan || mode !== modeOf(undefined, settings.autonomy)) && <ComposerMode mode={mode} plan={plan} mac={mac} onMode={(m) => { setMode(m).catch((e) => setError(errText(e))) }} onPlan={(on) => { setPlan(on).catch((e) => setError(errText(e))) }} />}
-          <ComposerModel agentId={agentId} quiet={simple} anchor={plusBtn} ctl={modelCtl} />
+          <ComposerMode mode={mode} plan={plan} mac={mac} onMode={(m) => { setMode(m).catch((e) => setError(errText(e))) }} onPlan={(on) => { setPlan(on).catch((e) => setError(errText(e))) }} />
+          <ComposerModel agentId={agentId} ctl={modelCtl} />
           {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} quiet={simple} ctl={ctxCtl} />}
         </> : undefined}
         send={<>

@@ -11,7 +11,7 @@
 | Computer says Docker is not available | Start Docker, then refresh. |
 | A skill says it changed | Open it in Connections, review and accept. |
 | Plan limit reached | **Settings > Usage > Plan limits** shows when your plan resets. Tabs itself never stops a Bot because of money. |
-| Another computer cannot be reached | **Settings > Serving** says why; check your private network. |
+| Another computer cannot be reached | Open Tabs on that computer, and check that it is awake and Tailscale is on there. If its Tabs uses this computer's server, its own port is closed, which is normal. **Settings > Serving** says why. |
 | Coding agent unsupported or missing | **Settings > Coding agents > Coding CLIs**: update or set up. |
 | `tabs-daemon update` says origin/build is not ahead of this checkout | The history on GitHub was rewritten once, in December 2026. In that checkout, with no commits of your own on it, run `git fetch origin && git reset --keep origin/build` once. |
 | A Bot says the database may be damaged | Tabs checks each daily copy of its database, and the last one failed. To go back to the newest good copy, quit Tabs, move `server.db` out of the data folder (`~/.boathouse`) and start Tabs again. Anything newer than that copy is lost. Do this on the computer that runs the server, and only once the server has stopped: one that is still running does not notice the move, and what you do after it goes missing at its next start. If **Settings > General > Keep running after quit** is on, the server goes on after you quit: turn it off and restart the computer first. Stop a server started with `tabs serve` or `tabs up` too. |

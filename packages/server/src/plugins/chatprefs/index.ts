@@ -8,6 +8,7 @@ import { onProvidersChanged, usableModels } from '../../providers/keys.js'
 import { CtxWeakMap, rawCtx } from '../../rawctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
+import { CONTROLS, controlsWidget, showControls } from './controls.js'
 
 const COLL = 'chat_prefs'
 interface Row extends ChatPrefs { id: string; agentId: string }
@@ -90,9 +91,10 @@ const plugin: PluginManifest = {
   id: 'chatprefs',
   name: 'Chat model and effort',
   icon: 'brain',
-  version: '1.2.0',
+  version: '1.3.0',
   description: "A chat's own model and thinking effort",
-  tools: [],
+  tools: [showControls],
+  widgets: { [CONTROLS]: controlsWidget },
   hot: [],
   outbound: [],
   hidden: true,

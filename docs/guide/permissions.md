@@ -12,7 +12,7 @@ Ctrl+Shift+A jumps to the card that is waiting. Typing "yes" in the chat never a
 
 ## Modes
 
-Pick one from the mode button in the message box, or cycle with Ctrl+Shift+M. The default for every Bot is in **Settings > Safety**.
+Pick one from the mode button in the message box, which always says what this chat uses, or cycle with Ctrl+Shift+M. You can also ask the Bot for a card with the choices. The default for every Bot is in **Settings > Safety**.
 
 | Mode | What happens |
 | --- | --- |

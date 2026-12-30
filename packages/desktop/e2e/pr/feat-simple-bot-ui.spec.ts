@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { expect, test, SHOWN_CHAT } from '../fixtures'
 import { shotPath } from '../shot'
 
-// The simple Bot chat: a one-line message box whose + holds mode, model and context, and a Details panel that opens on the Bot and folds its settings away.
+// The simple Bot chat: a one-line message box that shows mode and model, with context in the + menu, and a Details panel that opens on the Bot and folds its settings away.
 const shoot = async (page: Page, name: string, project: string) => { const p = shotPath('simple-bot-ui', `${name}-${project}.png`); mkdirSync(dirname(p), { recursive: true }); await page.screenshot({ path: p }) }
 const save = (page: Page, env: { url: string; token: string }, patch: Record<string, unknown>) => page.evaluate(async ({ url, token, patch }) => {
   const h = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
@@ -20,9 +20,11 @@ test.beforeEach(async ({ page, env }) => {
 })
 test.afterEach(async ({ page, env }) => { await save(page, env, { composerControls: 'full' }) })
 
-test('message box: one line with +, the text and Send; mode, model and context are in the + menu', async ({ page }, info) => {
+test('message box: one line with +, the text, the mode, the model and Send; context is in the + menu', async ({ page }, info) => {
   const c = box(page)
-  await expect(c.locator('.mp-trigger, .mode-chip, .ctx-btn')).toHaveCount(0)
+  await expect(c.locator('.mode-chip')).toBeVisible()
+  await expect(c.locator('.mp-trigger')).toBeVisible()
+  await expect(c.locator('.ctx-btn')).toHaveCount(0)
   const [plus, text, send] = [c.getByRole('button', { name: 'Attach files, mode and model' }), c.locator('textarea'), c.getByRole('button', { name: 'Send', exact: true })]
   const at = async () => { const [p, t, s, b] = await Promise.all([plus, text, send, c].map((l) => l.boundingBox())); return { p: p!, t: t!, s: s!, b: b! } }
   const one = await at()
@@ -48,14 +50,15 @@ test('message box: one line with +, the text and Send; mode, model and context a
   await expect(page.getByRole('menuitemcheckbox', { name: /Plan first/ })).toBeVisible()
   await shoot(page, 'plus-menu', info.project.name)
   await page.getByRole('menuitemcheckbox', { name: /Plan first/ }).click()
-  await expect(c.locator('.mode-chip')).toContainText('Plan') // a mode that is not the usual one shows, so nobody forgets it is on
+  await expect(c.locator('.mode-chip')).toContainText('Plan')
   await plus.click()
   await page.getByRole('menuitem', { name: /^Mode: / }).click()
   await page.getByRole('menuitemcheckbox', { name: /Plan first/ }).click()
-  await expect(c.locator('.mode-chip')).toHaveCount(0)
+  await expect(c.locator('.mode-chip')).not.toContainText('Plan')
+  await expect(c.locator('.mode-chip')).toBeVisible() // the usual mode shows too
 })
 
-test('the + menu opens the model picker; a model picked for this chat shows as a chip, which stays with the Bot\'s own model after a reset', async ({ page }, info) => {
+test('the + menu opens the model picker; the chip shows a model picked for this chat, and the Bot\'s own after a reset', async ({ page }, info) => {
   const c = box(page), plus = c.getByRole('button', { name: 'Attach files, mode and model' })
   await plus.click()
   await page.getByRole('menuitem', { name: /^Model: / }).click()
@@ -70,7 +73,7 @@ test('the + menu opens the model picker; a model picked for this chat shows as a
   await c.locator('.mp-trigger').click()
   await card.getByRole('button', { name: 'Reset to Bot default' }).click()
   await expect(card).toBeHidden()
-  await expect(c.locator('.mp-trigger')).toBeVisible() // the button just pressed does not vanish: it says what the Bot runs
+  await expect(c.locator('.mp-trigger')).toBeVisible()
   await expect(c.locator('.mp-trigger')).not.toHaveAttribute('data-picked')
 })
 

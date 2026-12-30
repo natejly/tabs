@@ -51,7 +51,7 @@ test('chat: names are whole, and the button stays when the Bot\'s own model is p
     const box = page.locator(`${SHOWN_CHAT} .composer-meta`)
     const chip = box.getByRole('button', { name: /^Model:/ })
     const pop = page.getByRole('dialog', { name: 'Choose a model' })
-    await expect(chip).toHaveCount(0) // the simple message box: the model is in the + menu until it is picked
+    await expect(chip).toBeVisible() // the simple message box shows the model too
     await page.locator(`${SHOWN_CHAT} form`).getByRole('button', { name: 'Attach files, mode and model' }).click()
     await page.getByRole('menuitem', { name: /^Model/ }).click()
     await pop.waitFor()
