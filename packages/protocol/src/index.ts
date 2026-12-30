@@ -952,8 +952,6 @@ export const RUN_ON = ['cloud', 'local'] as const
 export type RunOn = (typeof RUN_ON)[number]
 /** Load balancing: `prefer` doubles a computer's score, `less` halves it, `manual` keeps it out of automatic picks. */
 export type LoadWeight = 'prefer' | 'normal' | 'less' | 'manual'
-export const LOAD_WEIGHTS: readonly LoadWeight[] = ['prefer', 'normal', 'less', 'manual']
-export const LOAD_WEIGHT_LABELS: Record<LoadWeight, string> = { prefer: 'Prefer', normal: 'Normal', less: 'Less often', manual: 'Manual only' }
 export type RunOnSetting = 'auto' | RunOn
 export const CODE_RUNS_ON = ['mac', 'box'] as const
 export type CodeRunsOn = (typeof CODE_RUNS_ON)[number]
@@ -3972,6 +3970,7 @@ export * from './codeSession.js'
 export * from './chatgptLimit.js'
 export * from './codeClaude.js'
 export * from './codeStart.js'
+export * from './codePlacement.js'
 export * from './projectDefaults.js'
 export * from './codeMode.js'
 export * from './codeCommands.js'
@@ -4007,6 +4006,8 @@ export interface CodeMachine {
   canRun: boolean
   /** Why `canRun` is false, in plain words, for the disabled option. */
   reason?: string
+  /** How busy the server's own computer is (its row only): CPU use 0 to 1 and free memory in percent. A linked server reads it to choose a computer. */
+  load?: { cpu: number; memFreePct: number }
 }
 export interface CodeMachinesRes { machines: CodeMachine[]; /** The last one the owner started on, else the server's own. */ defaultId: string }
 /** GET /api/claude-code/browse: one folder of a computer, for the folder picker. Directories only, `.git` repos flagged. */

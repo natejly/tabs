@@ -1,7 +1,7 @@
 import { SETTINGS_PATHS, type CodeMachine, type CodeRepo, type CodeSession } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
-import { balanced } from './balance.js'
+import { sendWake, wakeText } from './botwake.js'
 import { isServerMachine, listCodeMachines } from './machines.js'
 import { peerById, peerForMachine, peerSession, peerSessions, relayJson, startOnPeer, type PeerRow } from './peers.js'
 import { repoMachine } from './repos.js'
@@ -21,17 +21,12 @@ export type Target =
 
 const sameName = (a: CodeRepo, b: CodeRepo): boolean => a.label.toLowerCase() === b.label.toLowerCase() && a.vcs !== 'none' && b.vcs !== 'none'
 
-/** "auto", a computer's id or name. Throws a plain sentence naming the choices when it cannot run there. */
+/** A computer's id or name ("auto" is place.ts's to answer first). Throws a plain sentence naming the choices when it cannot run there. */
 export function delegateTarget(ctx: Ctx, repo: CodeRepo, want: string): Target {
   const { machines } = listCodeMachines(ctx)
   const names = machines.map((m) => `${m.label} (${m.id})`).join(', ')
   const w = want.trim().toLowerCase()
-  let m: CodeMachine | undefined
-  if (w === 'auto') {
-    const pick = balanced(ctx, repo, Date.now(), true)
-    m = pick ? machines.find((x) => x.id === pick.machineId) : undefined
-    if (!m) return { kind: 'here' }
-  } else m = machines.find((x) => x.id.toLowerCase() === w || x.label.toLowerCase() === w)
+  const m = machines.find((x) => x.id.toLowerCase() === w || x.label.toLowerCase() === w)
   if (!m) throw new Error(`No computer "${want.slice(0, 60)}". The ones this server knows: ${names}.`)
   if (!m.canRun) throw new Error(m.reason ?? `${m.label} cannot run coding sessions right now.`)
   const peer = m.peerId ? peerById(ctx, m.peerId) : peerForMachine(ctx, m.id)
@@ -53,12 +48,12 @@ export function machineLines(ctx: Ctx, repo: CodeRepo | undefined): string[] {
 }
 
 // ---- helpers owned by a linked server ----
-interface Remote { id: string; peerId: string; parentId: string; title: string }
+interface Remote { id: string; peerId: string; /** The session that started it; for a Bot's, the chat. */ parentId: string; title: string; /** A Bot started it, not a session: that Bot hears how it ended. */ agentId?: string }
 const KEY = 'claude_code.remote_tasks'
 const all = (ctx: Ctx): Remote[] => { try { const v = JSON.parse(kvGet(ctx.db, KEY) ?? '[]') as Remote[]; return Array.isArray(v) ? v : [] } catch { return [] } }
 const put = (ctx: Ctx, l: Remote[]): void => kvSet(ctx.db, KEY, JSON.stringify(l.slice(-200)))
 const forget = (ctx: Ctx, r: Remote): void => put(ctx, all(ctx).filter((x) => x.id !== r.id || x.peerId !== r.peerId))
-export const remoteTasksOf = (ctx: Ctx, parentId: string): Remote[] => all(ctx).filter((r) => r.parentId === parentId)
+export const remoteTasksOf = (ctx: Ctx, parentId: string): Remote[] => all(ctx).filter((r) => r.parentId === parentId && !r.agentId)
 
 /** Its helpers there that have not reported back yet: each holds one of the parent's slots. */
 export const remoteLive = (ctx: Ctx, parentId: string): number => remoteTasksOf(ctx, parentId).length
@@ -78,6 +73,19 @@ export async function startRemote(ctx: Ctx, t: Extract<Target, { kind: 'peer' }>
   return b.id
 }
 
+/** A Bot's coding session on a linked server: started like a helper, in the Bot's mode, but it may have helpers of its own there. */
+export async function startForBot(ctx: Ctx, peer: PeerRow, repo: CodeRepo, o: { agentId: string; chat: string; source: Rec['source']; prompt: string; title?: string; engine: string; model?: string; effort?: string; current?: boolean; tainted?: string[] }): Promise<string> {
+  const bot = ctx.agents.get(o.agentId)
+  if (!bot) throw new Error('Not started: that Bot no longer exists.')
+  const helper = { parent: o.chat, title: bot.name.slice(0, 200), source: o.source, bot: true, ...(o.tainted ? { tainted: true, taintSources: o.tainted.slice(0, 20).map((x) => x.slice(0, 100)) } : {}) }
+  const r = await startOnPeer(ctx, peer, { mode: modeNow(ctx, { agentId: o.agentId } as Rec), helper, repoId: repo.id, workspace: o.current ? 'current' : 'new', engine: o.engine, prompt: o.prompt, ...(o.title ? { title: o.title.slice(0, 200) } : {}), ...(o.model ? { model: o.model } : {}), ...(o.effort ? { effort: o.effort } : {}) }, 'agent', '/api/claude-code/start-helper')
+  const b = r.body as { id?: string; title?: string; message?: string }
+  if (r.status === 404 && !b.id) throw new Error(`Not started: Tabs on ${peer.name} is too old to keep the session to this Bot's permissions. Ask the owner to update Tabs there.`)
+  if (r.status >= 300 || !b.id) throw new Error(`Not started: ${peer.name} said: ${b.message ?? `HTTP ${r.status}`}`)
+  put(ctx, [...all(ctx), { id: b.id, peerId: peer.id, parentId: o.chat, agentId: o.agentId, title: (b.title ?? o.title ?? 'Coding session').slice(0, 120) }])
+  return b.id
+}
+
 /** A tainted helper's words taint the reader, as a Bot's read of a tainted status does. */
 export function taintBy(ctx: Ctx, reader: Rec, c: CodeSession & Pick<Rec, 'tainted' | 'taintSources'>): void {
   if (!c.tainted) return
@@ -85,6 +93,18 @@ export function taintBy(ctx: Ctx, reader: Rec, c: CodeSession & Pick<Rec, 'taint
   p.tainted = true
   p.taintSources = [...new Set([...(p.taintSources ?? []), ...(c.taintSources ?? [])])]
   save(ctx, p)
+}
+
+/** Its Bot hears how it ended, once. Not readable now: next tick. */
+async function tellBot(ctx: Ctx, r: Remote): Promise<void> {
+  const p = peerById(ctx, r.peerId)
+  if (!p || !ctx.agents.get(r.agentId!)) return forget(ctx, r)
+  const c = await peerSession(ctx, p, r.id)
+  if (!c || !OVER.has(c.phase ?? '') || c.live) return
+  forget(ctx, r)
+  const kind = c.phase === 'failed' ? 'failed' : c.phase === 'stopped' ? 'stopped' : 'finished'
+  const s = { ...c, agentId: r.agentId!, parent: { agentId: r.agentId!, sessionId: r.parentId } } as Rec
+  sendWake(ctx, s, [r.agentId!], `It ran on ${p.name}, on that computer's own Tabs. To add to it, the owner writes in its tab.\n${wakeText(ctx, s, kind)}`, `Coding session "${r.title.slice(0, 80)}" on ${p.name} ${kind}`, true)
 }
 
 const OVER = new Set(['ready', 'no_changes', 'failed', 'stopped', 'done'])
@@ -96,13 +116,14 @@ export async function remoteTick(ctx: Ctx): Promise<void> {
   ticking = true
   try {
     const seen = await peerSessions(ctx)
-    const { wakeText } = await import('./delegate.js') // delegate.ts imports this file
+    const { wakeText: taskText } = await import('./delegate.js') // delegate.ts imports this file
     const rowOf = (r: Remote): CodeSession | undefined => seen.find((x) => x.id === r.id && x.peer?.id === r.peerId)
     const isOver = (c: CodeSession | undefined): c is CodeSession => !!c && OVER.has(c.phase ?? '') && !c.live
     const parentOf = (r: Remote): Rec | undefined => { const p = liveRec(ctx, r.parentId) ?? sessions(ctx).get(r.parentId); return p && !p.discardedAt && p.state !== 'stopped' ? p : undefined }
     const over: Remote[] = []
     for (const r of list) {
       if (!isOver(rowOf(r))) continue
+      if (r.agentId) { await tellBot(ctx, r); continue }
       const p = parentOf(r)
       if (!p) forget(ctx, r)
       else if (liveRec(ctx, p.id) || (p.state === 'idle' && !p.archivedAt)) over.push(r) // any other parent takes nothing now: not worth reading the helper for
@@ -114,7 +135,7 @@ export async function remoteTick(ctx: Ctx): Promise<void> {
       if (!p) { forget(ctx, r); continue }
       if (!isOver(full)) continue // not reachable now, or at work again: next tick
       try {
-        const text = wakeText(full as never).replace(/^Delegated task/, `Delegated task (on ${rowOf(r)!.peer!.label})`)
+        const text = taskText(full as never).replace(/^Delegated task/, `Delegated task (on ${rowOf(r)!.peer!.label})`)
         taintBy(ctx, p, full)
         if (liveRec(ctx, p.id)) await steer(ctx, p.id, text, 'next', undefined, undefined, { from: 'system' })
         else if (p.state !== 'idle' || (await resume(ctx, p.id, text, undefined, undefined, { from: 'system' }))) continue
@@ -145,8 +166,8 @@ export async function remoteDetail(ctx: Ctx, parent: Rec, r: Remote): Promise<st
   const c = await peerSession(ctx, onPeer(ctx, r), r.id)
   if (!c) return `${r.id} · ${r.title} · not reachable now. Its result still comes to you when that computer is back.`
   taintBy(ctx, parent, c)
-  const { wakeText } = await import('./delegate.js')
-  return wakeText(c as Rec)
+  const { wakeText: taskText } = await import('./delegate.js')
+  return taskText(c as Rec)
 }
 
 /** task_cancel for one of them. */

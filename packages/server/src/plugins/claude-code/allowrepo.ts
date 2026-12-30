@@ -1,4 +1,4 @@
-import { CODE_ENGINES, PROFILE_ID, type CodeEngineId, type Initiator } from '@tabs/protocol'
+import { CODE_ENGINES, CODE_LOCAL_MACHINE, PROFILE_ID, type CodeEngineId, type Initiator } from '@tabs/protocol'
 import type { WidgetType } from '../types.js'
 import { HttpError } from '../../util.js'
 import { cloneProject, cloneUrl } from './addproject.js'
@@ -39,7 +39,7 @@ export const allowRepoWidget: WidgetType = {
         const { repo } = d.cloneUrl ? await cloneProject(ctx, d.cloneUrl, undefined, safeDir) : await addRepo(ctx, d.path, undefined, d.machineId)
         const brief = Object.fromEntries(Object.entries(d.brief).filter(([, v]) => v !== undefined)) as unknown as Brief
         const legacy = !d.source // an old card has no record of what raised it: unattended and tainted, never a clean owner session
-        const s = await create(ctx, { ...brief, agentId: w.agentId, source: d.source ?? 'agent', origin: 'agent', repoId: repo.id, ...(legacy || d.tainted ? { tainted: true } : {}), ...(d.taintSources?.length ? { taintSources: d.taintSources } : {}) })
+        const s = await create(ctx, { ...brief, agentId: w.agentId, source: d.source ?? 'agent', origin: 'agent', repoId: repo.id, machineId: repo.machineId ?? CODE_LOCAL_MACHINE, ...(legacy || d.tainted ? { tainted: true } : {}), ...(d.taintSources?.length ? { taintSources: d.taintSources } : {}) })
         if ('needsConfirmation' in s) throw new HttpError(409, `Free memory is ${s.freeMemoryPct}%, below 20%. Close other apps and tap Allow again.`)
         return { data: { ...d, result: { sessionId: s.id, repo: repo.label, title: s.title } }, state: 'done', note: `Started in ${repo.label}` }
       },

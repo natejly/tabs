@@ -3,7 +3,7 @@ import { loadNote } from '../health/host.js'
 import path from 'node:path'
 import type { CodeEngineId, CodeEvent, CodeForge, CodeRepo, EngineProfile } from '@tabs/protocol'
 import { z } from 'zod'
-import { CODE_ENGINE_LABELS, SCRATCH_REPO, chatStep, SCRATCH_WHY, decidesSentence, type CodeStatusWait } from '@tabs/protocol'
+import { CODE_ENGINE_LABELS, CODE_LOCAL_MACHINE, SCRATCH_REPO, chatStep, SCRATCH_WHY, decidesSentence, type CodeStatusWait } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { WRITES_SURFACE } from '../types.js'
@@ -15,6 +15,9 @@ import { markSent, resolve } from './attach.js'
 import { addRepo, matchRepo, resolveBotRepo } from './repos.js'
 import { cloneUrl, DEFAULT_PROJECTS_ROOT, folderName } from './addproject.js'
 import { isServerMachine, machineLabel } from './machines.js'
+import { startForBot } from './delegatemachine.js'
+import { peerForMachine } from './peers.js'
+import { place } from './place.js'
 import { engineFor, pickEngine, shipsItself } from './engines.js'
 import { getProfile, matchProfile } from './profiles.js'
 import { offerImport } from './importcard.js'
@@ -468,15 +471,28 @@ export const codeTools: ToolDef[] = [
         if (!posted) return `Not started: ${label} is not an approved repo and no card could be shown. Ask the owner to add it in the Claude Code app.`
         return `Waiting for the owner: an Allow card for ${label} is in the chat, and the session starts when they tap Allow. Do not retry or ask again.`
       }
-      const repo = approved ?? ('repo' in r ? r.repo : undefined)!
+      const asked = approved ?? ('repo' in r ? r.repo : undefined)!
+      const tree = opt(i.worktree)
+      // A computer the call named stays; else the owner's ranked list may pick another copy of the project. An account, bypass mode, a resume or an existing folder belongs to where it is.
+      const at = !opt(i.machine) && !resume && !approved && (!tree || tree === 'new' || tree === 'none') ? await place(c.ctx, asked, { worktree: tree !== 'none', peers: !brief.profile && !bypass, engine: eff }) : undefined
+      try {
+      const repo = at?.repo ?? asked
+      const peer = peerForMachine(c.ctx, repo.machineId)
+      if (peer) {
+        if (brief.profile || bypass || resume) throw new Error(`Not started: ${peer.name} runs its own Tabs, so ${brief.profile ? 'an account of this computer' : bypass ? 'bypass-permissions mode' : 'a conversation from here'} cannot be used there.`)
+        if (!prompt) throw new Error('Not started: a session on another computer needs its brief.')
+        const id = await startForBot(c.ctx, peer, repo, { agentId: c.t.agent.id, chat: c.t.tSessionId || c.t.agent.currentSessionId || c.t.agent.id, source: c.source, prompt, title: brief.title, engine: eff, model: brief.model, effort: brief.effort, current: tree === 'none', ...(c.turn.tainted ? { tainted: [...c.turn.sources] } : {}) })
+        return `Started session ${id} on ${peer.name}, in ${repo.label} there, on ${CODE_ENGINE_LABELS[eff]}. It runs on that computer's own Tabs and shows in Sessions here. You are woken when it ends: do not poll. You cannot message it; the owner can, in its tab.`
+      }
       const wt = opt(i.worktree) ?? (!resume && isServerMachine(c.ctx, repo.machineId) ? 'new' : undefined) // another computer's session works in the folder itself
       noClash(c, startCwd(repo.path, wt, resume), resume)
       const key = startKey(c.t.agent.id, i)
       const authorised = startApproved.has(key) && (i.shipPreview as Preview | undefined)?.mode === 'pr'
-      const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, authorised, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
+      const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, machineId: repo.machineId ?? CODE_LOCAL_MACHINE, ...brief, authorised, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
       if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again in a few minutes, do not give up on the task; this cannot be overridden from here.`
       if (bypass) auditMode(c.ctx, s, BYPASS, c.t.agent.id, 'start')
       return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}${bypass ? ' in bypass-permissions mode (no approval cards)' : ''}${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}${s.profile ? ` (${s.profile.name} account)` : ''}. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}${s.ship ? `${shipNote(s.ship)} ` : ''}When it ends, fails, is stopped by the owner or waits on the owner, they are notified directly with measured facts and you are woken to tell them in plain words: do not poll. Use code_status only when the owner asks.${await loadNote(c.ctx, s.machineId).catch(() => '')}`
+      } finally { at?.release() }
       } finally { if (i.action === 'start') startApproved.delete(startKey(c.t.agent.id, i)) } // an early return (an Allow card, a clash, an account problem) must not leave the approval behind for a later start
     },
   },

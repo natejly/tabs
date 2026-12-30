@@ -170,6 +170,7 @@ const CLASS: Record<string, Class> = {
   'DELETE /api/claude-code/outside-agents/:id': 'owner',
   'POST /api/claude-code/repos': 'owner',
   'POST /api/claude-code/sessions': 'owner',
+  'PUT /api/claude-code/placement': 'owner', // which computer a session starts on
   'POST /api/claude-code/start-helper': 'owner', // a linked server's helper, with its parent's limits
   'PATCH /api/claude-code/sessions/:id/mode': 'owner',
   'POST /api/claude-code/sessions/:id/discard': 'owner',

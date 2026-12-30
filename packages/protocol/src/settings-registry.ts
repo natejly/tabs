@@ -243,7 +243,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Devices
   e('devices.paired', 'Paired devices', 'backends', { kw: ['pair a phone', 'tailscale', 'qr', 'code', 'phone', 'revoke'], was: ['Pair a phone', 'Add a phone'] }),
-  e('devices.load-balancing', 'Load balancing', 'backends', { key: 'loadBalancing', kw: ['machines', 'cpu', 'memory', 'prefer', 'less often', 'manual only', 'weights', 'auto', 'computers'] }),
+  e('devices.load-balancing', 'Computers for coding', 'backends', { kw: ['load balancing', 'load profile', 'priority', 'order', 'limit', 'hours', 'overnight', 'machines', 'cpu', 'memory', 'prefer', 'less often', 'manual only', 'weights', 'auto', 'computers'], was: ['Load balancing'] }),
   e('devices.ssh', 'SSH environments', 'backends', { scope: 'mac', kw: ['ssh', 'remote', 'host', 'tunnel', 'known_hosts', 'ssh config', 'wsl', 'update server', 'forward port', 'password'] }),
   e('devices.sources', 'Device sources', 'backends', { scope: 'mac', kw: ['simulator', 'ssh', 'cloud', 'pool', 'remote device', 'expo', 'check versions', 'test connection', 'session cap'] }),
   e('devices.serve', 'Let other computers use this server', 'backends', { scope: 'mac', cond: true, kw: ['tailscale', 'open', 'share', 'network', 'turn on', 'other computers'] }),

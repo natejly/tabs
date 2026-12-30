@@ -13,6 +13,7 @@ import { git } from './git.js'
 import { commandRefusal } from './goal.js'
 import { admit, detail, fresh, safe, slide, table, untrusted, UNTRUSTED_NOTE, waitFor, type View } from './outside.js'
 import { delegateTarget, machineLines, remoteCancel, remoteDetail, remoteLive, remoteStatus, remoteTasksOf, startRemote, taintBy, type Target } from './delegatemachine.js'
+import { AUTO_MACHINE, place } from './place.js'
 import { engineView, engineViews } from './ownerstart.js'
 import { continueOnMachine, moveProblem } from './movecode.js'
 import { listCodeMachines } from './machines.js'
@@ -108,6 +109,12 @@ async function start(ctx: Ctx, parent: Rec, args: Record<string, unknown>, signa
   const effort = opt(args.effort) as Rec['effort']
   if (effort && !['low', 'medium', 'high', 'xhigh', 'max'].includes(effort)) throw new Error('"effort" must be low, medium, high, xhigh or max')
   const want = opt(args.machine)
+  const auto = want?.toLowerCase() === AUTO_MACHINE ? await place(ctx, repo, { worktree: true, peers: true, force: true, engine }).catch((e) => { throw new Error(`Not started: ${errMsg(e)}`) }) : undefined
+  try { return await startAt(ctx, parent, args, signal, touched, { repo, typed, task, title, engine, effort, want: auto ? auto.machine.id : want?.toLowerCase() === AUTO_MACHINE ? undefined : want }) } finally { auto?.release() }
+}
+
+async function startAt(ctx: Ctx, parent: Rec, args: Record<string, unknown>, signal: AbortSignal, touched: { id?: string }, o: { repo: NonNullable<ReturnType<typeof repoOf>>; typed: ReturnType<typeof parseSchema>; task: string; title?: string; engine: CodeEngineId; effort: Rec['effort']; want?: string }): Promise<string> {
+  const { repo, typed, task, title, engine, effort, want } = o
   const target: Target = want ? (() => { try { return delegateTarget(ctx, repo, want) } catch (e) { throw new Error(`Not started: ${errMsg(e)}`) } })() : { kind: 'here' }
   const model = opt(args.model)
   if (model && !/^[A-Za-z0-9][\w.:/[\]-]{0,99}$/.test(model)) throw new Error('"model" must be a model id (letters, digits and . : / - _ [ ]).') // never a flag
