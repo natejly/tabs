@@ -3,7 +3,7 @@ import type { CodePlacement, PlacementComputer, PlacementProfile } from '@tabs/p
 import { errText } from '../../api'
 import { Sec } from '../../pages/common'
 import { SettingRow } from '../../pages/settingRow'
-import { askConfirm, Banner, Button, Field, Segmented, Skeleton, Switch } from '../../ui'
+import { askConfirm, Banner, Button, Combobox, Field, Segmented, Select, Skeleton, Switch } from '../../ui'
 import { t } from '../../../../shared/i18n'
 import { codeApi, type PlacementView } from './api'
 import { moved, rankedComputers } from './placementList'
@@ -21,7 +21,7 @@ export function PlacementSettings() {
   const [err, setErr] = useState<string | null>(null)
   const [shown, setShown] = useState<string | null>(null)
   useEffect(() => { codeApi.placement().then(setView).catch((e) => setErr(errText(e))) }, [])
-  if (!view) return <Sec title={t('Computers for coding')} setting="devices.load-balancing">{err ? <Banner kind="error">{err}</Banner> : <Skeleton />}</Sec>
+  if (!view) return err ? <Banner kind="error">{err}</Banner> : <Skeleton />
   const p = view.placement
   const save = (next: CodePlacement) => { setErr(null); setView({ ...view, placement: next }); codeApi.putPlacement(next).then(setView).catch((e) => { setErr(errText(e)); setView(view) }) }
   const cur = p.profiles.find((x) => x.id === (shown ?? view.activeId)) ?? p.profiles[0]!
@@ -38,6 +38,7 @@ export function PlacementSettings() {
     setShown(null)
     save({ ...p, active: p.active === cur.id ? 'auto' : p.active, profiles: p.profiles.filter((x) => x.id !== cur.id) })
   }
+  const names = p.profiles.map((x) => ({ value: x.id, label: x.name }))
   const activeName = p.profiles.find((x) => x.id === view.activeId)?.name ?? ''
   return (
     <Sec title={t('Computers for coding')} setting="devices.load-balancing">
@@ -47,14 +48,11 @@ export function PlacementSettings() {
       </SettingRow>
       {p.on && <>
         <SettingRow label={t('Load profile')} desc={t('In use now: {name}', { name: activeName })}>
-          <select aria-label={t('Load profile')} value={p.active} onChange={(e) => save({ ...p, active: e.target.value })}>
-            <option value="auto">{t('By time of day')}</option>
-            {p.profiles.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>
+          <Select label={t('Load profile')} value={p.active} options={[{ value: 'auto', label: t('By time of day') }, ...names]} onChange={(active) => save({ ...p, active })} />
         </SettingRow>
         <SettingRow label={t('Edit')}>
           <div className="place-row">
-            <select aria-label={t('Profile to edit')} value={cur.id} onChange={(e) => setShown(e.target.value)}>{p.profiles.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+            <Select label={t('Profile to edit')} value={cur.id} options={names} onChange={setShown} />
             <Button size="sm" icon="plus" onClick={add}>{t('Add a profile')}</Button>
           </div>
         </SettingRow>
@@ -70,11 +68,11 @@ export function PlacementSettings() {
               <li key={c.id} className="place-row" data-testid="place-row">
                 <span className="hint">{i + 1}</span>
                 <span className="grow truncate">{name}{n > 0 && <span className="hint"> · {t('{n} running', { n })}</span>}</span>
-                <select aria-label={t('Limit on {name}', { name })} value={c.never ? 'never' : c.max ?? ''} onChange={(e) => { const v = e.target.value; set(c.id, v === 'never' ? { never: true, max: undefined } : { never: undefined, max: v ? Number(v) : undefined }) }}>
-                  <option value="">{t('No limit')}</option>
-                  {[...new Set([...LIMITS, ...(c.max ? [c.max] : [])])].sort((a, b) => a - b).map((x) => <option key={x} value={x}>{x === 1 ? t('1 session') : t('{x} sessions', { x })}</option>)}
-                  <option value="never">{t('Only when I pick it')}</option>
-                </select>
+                <Select label={t('Limit on {name}', { name })} value={c.never ? 'never' : String(c.max ?? '')} onChange={(v) => set(c.id, v === 'never' ? { never: true, max: undefined } : { never: undefined, max: v ? Number(v) : undefined })} options={[
+                  { value: '', label: t('No limit') },
+                  ...[...new Set([...LIMITS, ...(c.max ? [c.max] : [])])].sort((a, b) => a - b).map((x) => ({ value: String(x), label: x === 1 ? t('1 session') : t('{x} sessions', { x }) })),
+                  { value: 'never', label: t('Only when I pick it') },
+                ]} />
                 <Button variant="ghost" size="sm" className="icon" icon="chevronUp" aria-label={t('Move {name} up', { name })} disabled={i === 0} onClick={() => patch({ computers: moved(list, i, -1) })} />
                 <Button variant="ghost" size="sm" className="icon" icon="chevronDown" aria-label={t('Move {name} down', { name })} disabled={i === list.length - 1} onClick={() => patch({ computers: moved(list, i, 1) })} />
               </li>
@@ -87,7 +85,7 @@ export function PlacementSettings() {
           </SettingRow>
           <SettingRow label={t('Hours')} desc={t('On the clock of the computer that runs Tabs.')}>
             <div className="place-row">
-              {(['from', 'to'] as const).map((k) => <select key={k} aria-label={k === 'from' ? t('From') : t('To')} value={cur.hours![k]} onChange={(e) => patch({ hours: { ...cur.hours!, [k]: e.target.value } })}>{[...new Set([...TIMES, cur.hours![k]])].sort().map((x) => <option key={x}>{x}</option>)}</select>)}
+              {(['from', 'to'] as const).map((k) => <Combobox key={k} label={k === 'from' ? t('From') : t('To')} value={cur.hours![k]} options={[...new Set([...TIMES, cur.hours![k]])].sort().map((x) => ({ value: x, label: x }))} onChange={(v) => patch({ hours: { ...cur.hours!, [k]: v } })} />)}
               <Button size="sm" variant="danger" onClick={() => void remove()}>{t('Delete')}</Button>
             </div>
           </SettingRow>
