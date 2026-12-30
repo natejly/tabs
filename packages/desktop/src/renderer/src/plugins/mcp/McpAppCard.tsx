@@ -86,11 +86,11 @@ export function McpAppCard({ data }: WidgetProps) {
   useEffect(() => () => { pendingLink.current?.(false); void host.current?.teardown() }, [])
   const frameProps = useMemo(() => (doc ? { srcDoc: doc.html, allow: doc.allow, csp: doc.csp } : null), [doc])
 
-  if (err) return <div className="wg-card mcpapp"><span className="wg-fallback">{t('This app view is not available: {err}', { err })}</span></div>
-  if (!doc || !frameProps) return <div className="wg-card mcpapp" aria-busy="true"><Skeleton lines={3} /></div>
-  if (closed) return <div className="wg-card mcpapp"><span className="wg-fallback">{t('{title} was closed by the app.', { title: doc.title })}</span></div>
+  if (err) return <div className="wg-card mcpapp g-card"><span className="wg-fallback">{t('This app view is not available: {err}', { err })}</span></div>
+  if (!doc || !frameProps) return <div className="wg-card mcpapp g-card" aria-busy="true"><Skeleton lines={3} /></div>
+  if (closed) return <div className="wg-card mcpapp g-card"><span className="wg-fallback">{t('{title} was closed by the app.', { title: doc.title })}</span></div>
   return (
-    <div className="wg-card mcpapp">
+    <div className="wg-card mcpapp g-card">
       <div className="mcpapp-head"><span className="wg-title">{doc.title}</span><span className="mcpapp-from">{t('App view from {server}', { server: doc.server })}</span></div>
       {link && (
         <div className="mcpapp-link" role="group" aria-label={t('Open link')}>

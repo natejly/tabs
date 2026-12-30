@@ -52,6 +52,9 @@ html.glass {
   --glass-sep: rgb(255 255 255 / .11);
   --g-bg-rgb: 23 23 23; --g-bg: rgb(var(--g-bg-rgb));
   --glass-rim: linear-gradient(180deg, var(--glass-rim-top) 0%, color-mix(in srgb, var(--glass-rim-top) 30%, transparent) 28%, transparent 50%, transparent 68%, var(--glass-rim-bottom) 100%);
+  --glass-card-lift: 7%;
+  --glass-waits: rgb(255 184 56); --glass-waits-mix: 5%; /* the amber of a card that needs an answer: the light theme's own warn is a brown, which greys a fill */
+  --glass-card-sheen: linear-gradient(180deg, color-mix(in srgb, var(--glass-rim-top) 22%, transparent) 0, transparent 56px); /* in px: a tall card keeps a short highlight at its top edge */
 }
 html.glass[data-theme='light'] {
   --material-sidebar: rgb(246 246 248 / max(.34, calc(var(--glass-k) * .46)));
@@ -72,6 +75,7 @@ html.glass[data-theme='light'] {
   --glass-sheen: linear-gradient(180deg, rgb(255 255 255 / .55) 0, rgb(255 255 255 / 0) 30%, rgb(20 22 26 / .02) 70%, rgb(255 255 255 / .30) 100%);
   --glass-control-edge: rgb(20 22 26 / .50);
   --glass-keyline: rgb(20 22 26 / .14);
+  --glass-card-lift: 3%; --glass-waits-mix: 9%;
   --glass-shadow: 0 1px 2px rgb(20 22 26 / .08), 0 6px 16px rgb(20 22 26 / .10);
   --glass-shadow-pop: 0 10px 30px rgb(20 22 26 / .16), 0 2px 6px rgb(20 22 26 / .08);
   --glass-sep: rgb(20 22 26 / .10);
@@ -113,7 +117,7 @@ html.glass .rail { background: var(--material-sidebar); }
 
 /* ---------- rim: a 1px gradient ring cut out with a mask, so the translucent fill under it is untouched ---------- */
 html.glass .g-rim { position: relative; isolation: isolate; box-shadow: 0 0 0 var(--hairline) var(--glass-keyline); }
-html.glass .g-rim::after, html.glass .g-panel::after, html.glass .g-capsule::after, html.glass .g-round::after, html.glass .g-bar::after, html.glass .g-surface::after {
+html.glass .g-rim::after, html.glass .g-panel::after, html.glass .g-card::after, html.glass .g-capsule::after, html.glass .g-round::after, html.glass .g-bar::after, html.glass .g-surface::after {
   content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--glass-rim);
   -webkit-mask: linear-gradient(var(--black) 0 0) content-box, linear-gradient(var(--black) 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 1;
 }
@@ -125,6 +129,19 @@ html.glass .g-panel {
   position: relative; isolation: isolate; border-radius: var(--gr-4);
   background-color: var(--material-chrome); background-image: var(--glass-sheen);
   box-shadow: 0 0 0 var(--hairline) var(--glass-keyline), var(--glass-shadow);
+}
+
+/* card: one a chat shows in its flow (a permission, a question, a plan, a widget). The page behind it is solid, so it spends no blur: an opaque fill, the rim, a short sheen. .waits: it needs the owner's answer.
+   --surface is the card's own fill inside it, so a sticky footer or a fade on the card matches. */
+html.glass .g-card {
+  --g-card: color-mix(in srgb, var(--text) calc(var(--glass-card-lift) * var(--glass-k)), var(--bg)); --surface: var(--g-card);
+  position: relative; isolation: isolate; border: 0; border-radius: var(--gr-bubble);
+  background-color: var(--g-card); background-image: var(--glass-card-sheen);
+  box-shadow: 0 0 0 var(--hairline) var(--g-card-line, var(--glass-keyline)), var(--glass-shadow);
+}
+html.glass .g-card.waits {
+  --g-card: color-mix(in srgb, var(--glass-waits) var(--glass-waits-mix), color-mix(in srgb, var(--text) calc(var(--glass-card-lift) * var(--glass-k)), var(--bg)));
+  --g-card-line: color-mix(in srgb, var(--needs, var(--warn)) 60%, transparent);
 }
 
 /* capsule input: sidebar search, composer field, omnibox */
@@ -179,7 +196,7 @@ html.glass .g-surface.toast { -webkit-backdrop-filter: none; backdrop-filter: no
 /* ---------- fallbacks ---------- */
 /* Reduce Transparency (live via main, or the media query before main's message arrives): solid fills, no blur, no sheen. The rim stays: it is a hairline. */
 html.glass.glass-solid .g-surface, html.glass.glass-solid .g-panel { -webkit-backdrop-filter: none; backdrop-filter: none; }
-html.glass.glass-solid[data-theme] { --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); --material-sidebar: var(--glass-rail-bg); --glass-sheen: none; }
+html.glass.glass-solid[data-theme] { --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); --material-sidebar: var(--glass-rail-bg); --glass-sheen: none; --glass-card-sheen: none; }
 /* the rail is solid too: plates and round buttons keep their hairline rim, the tint stays */
 html.glass.glass-solid .rail-tile { background-image: none; }
 /* NM-060 begin */
@@ -187,7 +204,7 @@ html.glass.glass-solid .rail-tile { background-image: none; }
    A selector that declares backdrop-filter must be listed here (guard G-24); the list is written twice: for the media query and for the live state main reports (html.glass-solid, vibrancy off). */
 @media (prefers-reduced-transparency: reduce) {
   :root, [data-theme] { --glass-bg: var(--surface-2); --glass-bg-strong: var(--surface-2); --glass-blur: 0px; --glass-saturate: 1; --rail-glass-bg: var(--bg-sunk); --tab-raised-bg: var(--surface); }
-  html.glass[data-theme] { --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); --material-sidebar: var(--glass-rail-bg); --glass-sheen: none; }
+  html.glass[data-theme] { --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); --material-sidebar: var(--glass-rail-bg); --glass-sheen: none; --glass-card-sheen: none; }
   html.glass .rail-tile { background-image: none; }
   html.vibrant, html.vibrant body, html.vibrant #root { background: var(--bg); }
   html.vibrant .app { background: var(--glass-rail-bg); }
@@ -211,11 +228,11 @@ html.glass-solid .top-rail { background: var(--bg-sunk); }
 html.glass-solid .sp-dock { background: var(--surface); }
 /* NM-060 end */
 /* Increase Contrast: opaque fills, a solid control border for the rim, no sheen or blur, a stronger focus ring. */
-html.glass.hi-contrast[data-theme] { --glass-rim: linear-gradient(var(--control-border), var(--control-border)); --glass-sheen: none; --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); }
+html.glass.hi-contrast[data-theme] { --glass-rim: linear-gradient(var(--control-border), var(--control-border)); --glass-sheen: none; --glass-card-sheen: none; --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); }
 html.glass.hi-contrast .g-surface { -webkit-backdrop-filter: none; backdrop-filter: none; }
 html.glass.hi-contrast .g-capsule:focus-within, html.glass.hi-contrast .g-round:focus-visible, html.glass.hi-contrast .rail-tile[data-nav-item]:focus-visible { outline: 3px solid var(--text); }
 @media (prefers-contrast: more) {
-  html.glass[data-theme] { --glass-rim: linear-gradient(var(--control-border), var(--control-border)); --glass-sheen: none; --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); }
+  html.glass[data-theme] { --glass-rim: linear-gradient(var(--control-border), var(--control-border)); --glass-sheen: none; --glass-card-sheen: none; --material-chrome: var(--bg); --material-control: var(--surface-2); --material-control-hover: var(--surface-hover); --material-overlay: var(--surface-2); }
   html.glass .g-surface { -webkit-backdrop-filter: none; backdrop-filter: none; }
   html.glass .g-capsule:focus-within, html.glass .g-round:focus-visible, html.glass .rail-tile[data-nav-item]:focus-visible { outline: 3px solid var(--text); }
 }

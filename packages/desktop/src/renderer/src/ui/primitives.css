@@ -147,6 +147,9 @@ html[data-input='key'] .ui-option[data-active] { outline: 3px solid var(--focus-
 label.ui-row:not(#ui) { display: flex; flex-direction: row; align-items: center; gap: var(--s-2); min-height: 32px; font-size: var(--t-13); line-height: 20px; font-weight: 400; color: var(--text); }
 label.ui-row:not(#ui)[data-disabled] { color: var(--text-3); }
 .ui-radios { display: flex; flex-direction: column; }
+label.ui-row.has-desc:not(#ui) { align-items: flex-start; padding-block: var(--s-1); }
+.has-desc .ui-row-label { padding-top: 2px; } /* the label's line is centred on the 24px hit area */
+.ui-row-desc { display: block; color: var(--text-3); font-size: var(--t-12); line-height: var(--lh-0); }
 .ui-hit { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; }
 .ui-hit.sw { width: 32px; }
 .ui-hit input:not(#ui), .ui-hit input:not(#ui):checked, .ui-hit input:not(#ui):disabled { background: transparent; border: 0; opacity: 1; width: 100%; height: 100%; }

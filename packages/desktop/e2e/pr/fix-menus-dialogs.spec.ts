@@ -90,6 +90,6 @@ test('dialog 16 / 24 / widths, menu 16 / 8 / 32 / 8, control radius 8, segmented
 })
 
 test('no glass: highlight and backdrop blur are gone outside the Quick panel and the top rail; scale tokens', async ({ page }) => {
-  const t = await page.evaluate(() => { const c = getComputedStyle(document.documentElement); const bf = [...document.querySelectorAll('*')].filter((e) => { const s = getComputedStyle(e).backdropFilter; return s && s !== 'none' && !e.closest('.top-rail, .tr-tabs, .tr-tab, [class*="browserstrip"], [class*="bstrip"]') /* glass on the top rail and tabs is the owner's call (#920) */ }).map((e) => e.className || e.tagName); return { xl: c.getPropertyValue('--radius-xl').trim(), panel: c.getPropertyValue('--radius-panel').trim(), bf, main: getComputedStyle(document.querySelector('.main')!).borderTopLeftRadius } })
-  expect(t).toEqual({ xl: '16px', panel: '16px', bf: [], main: '16px' })
+  const t = await page.evaluate(() => { const c = getComputedStyle(document.documentElement); const bf = [...document.querySelectorAll('*')].filter((e) => { const s = getComputedStyle(e).backdropFilter; return s && s !== 'none' && !e.closest('.top-rail, .tr-tabs, .tr-tab, [class*="browserstrip"], [class*="bstrip"]') /* glass on the top rail and tabs is the owner's call (#920) */ }).map((e) => e.className || e.tagName); return { xl: c.getPropertyValue('--radius-xl').trim(), bf, main: getComputedStyle(document.querySelector('.main')!).borderTopLeftRadius } })
+  expect(t).toEqual({ xl: '16px', bf: [], main: '0px' })
 })

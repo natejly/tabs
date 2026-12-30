@@ -51,7 +51,7 @@
 /* ---------- main window: native sidebar vibrancy ---------- */
 /* main/window.ts puts NSVisualEffectView (sidebar) behind a transparent page; only the rail lets it show. The content pane stays solid. */
 html.vibrant, html.vibrant body, html.vibrant #root { background: transparent; }
-/* The frame (the Bot rail and the margin around the inset panel) is one tint over the vibrancy, so the desktop shows through softly; the panel itself stays solid. Solid again under Reduce Transparency (below) and off macOS (no .vibrant). */
+/* The frame (the Bot rail and the window row) is one tint over the vibrancy, so the desktop shows through softly; the panel itself stays solid. Solid again under Reduce Transparency (below) and off macOS (no .vibrant). */
 html.vibrant .app { background: color-mix(in oklab, var(--glass-rail-bg) var(--frame-tint), transparent); }
 html.vibrant .main { background: var(--bg); }
 /* Linux: the window is see-through but nothing blurs what is behind it, so the frame keeps most of its colour (84% at the default Glass opacity, solid at 100, never under the 52% the rail labels need) and the window draws its own corners and edge. */

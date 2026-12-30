@@ -113,9 +113,9 @@ test('Settings text is never dimmed by opacity', () => {
 const allCss = (await import('node:fs')).readdirSync(new URL('../renderer/src/', import.meta.url), { recursive: true, withFileTypes: true })
   .filter((f) => f.isFile() && f.name.endsWith('.css')).map((f) => ({ name: f.name, css: strip(`${f.parentPath.split('renderer/src/')[1] ?? ''}/${f.name}`.replace(/^\//, '')) }))
 
-test('radius scale: xl is 16, the panel is concentric with the window corner (21 - 8 inset), bubbles 16', () => {
+test('radius scale: xl is 16, bubbles 16, the main panel is square and flush with the sidebar', () => {
   assert.match(css, /--radius-xl:\s*16px/)
-  assert.match(css, /--radius-panel:\s*calc\(var\(--window-r\) - var\(--s-2\)\)/)
+  assert.doesNotMatch(css, /--radius-panel/)
   assert.match(css, /--radius-bubble:\s*16px/)
 })
 
@@ -245,7 +245,7 @@ test('plan dock: radius 12 hairline, frosted, 28px rows of 13px text, 16px icons
 // Liquid Glass (ui/glass.css, liquid-*.css): gated on html.glass, a fixed blur budget, and the token set (docs/ui/REFERENCE.md, Materials).
 // NM-060: the one Reduce Transparency block in ui/glass.css lists selectors from every file (a selector that blurs must be in it), so it is exempt from the html.glass prefix rule
 const strip2 = (f: string) => readFileSync(new URL(`../renderer/src/${f}`, import.meta.url), 'utf8').replace(/\/\* NM-060 begin \*\/[\s\S]*?\/\* NM-060 end \*\//, '').replace(/\/\*[\s\S]*?\*\//g, '')
-const glassFiles = ['ui/glass.css', 'liquid-sidebar.css', 'liquid-chat.css', 'liquid-overlay.css', 'liquid-tabs.css'].map((name) => ({ name, css: strip2(name) }))
+const glassFiles = ['ui/glass.css', 'liquid-sidebar.css', 'liquid-chat.css', 'liquid-overlay.css', 'liquid-tabs.css', 'liquid-cards.css'].map((name) => ({ name, css: strip2(name) }))
 const rules = (c: string): { sel: string; body: string }[] => [...c.matchAll(/(?:^|(?<=[}{;]))\s*([^{}@;]+?)\s*\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }))
 
 test('glass is gated: every rule in the glass files starts with html.glass, no -pop/-menu classes', () => {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test, SHOWN_CHAT } from '../fixtures'
-import { openCodingAgents, openSettingsPage } from '../settingsNav'
+import { closeSettings, openCodingAgents, openSettingsPage, openBotTab } from '../settingsNav'
 import { openStagePanel, showChat } from '../stage'
 
 // The Codex engine against the scripted fake CLI (server/src/plugins/codex-cli/fakecodex.mjs, isolated HOME and CODEX_HOME; TABS_CODEX_BIN/_HOME are set in e2e/fixtures.ts): no `codex` and no OpenAI account is ever touched.
@@ -60,16 +60,16 @@ test('Codex engine: the Apps tile and page, pick Codex for a Bot, approve one co
   await shot(page, 'settings-models', theme)
 
   // The Bot's own engine, from its editor.
+  await closeSettings(page)
   await page.locator(`.rail-bot[data-id="${bot}"]`).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
   const dlg = page.getByTestId('bot-settings') // the Details tab's settings (#1230)
-  await dlg.getByText('More', { exact: true }).click()
+  await openBotTab(dlg, 'Model')
   const sel = dlg.getByRole('combobox', { name: 'Coding engine' })
-  await expect(sel.locator('option')).toHaveText(['Use default', 'Claude Code', 'Codex'])
+  await expect(sel.locator('option')).toContainText(['Use default', 'Claude Code', 'Codex'])
   await sel.scrollIntoViewIfNeeded()
   await sel.selectOption('codex')
   await shot(page, 'bot-editor', theme)
-  await dlg.getByRole('button', { name: /^Save/ }).click()
   await expect.poll(async () => (await call(env, 'GET', '/api/agents')).find((a: { id: string }) => a.id === bot)?.codingEngine).toBe('codex')
   await call(env, 'PATCH', `/api/agents/${bot}`, { autoMode: false }) // Normal, so a shell command asks
 

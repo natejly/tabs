@@ -40,8 +40,6 @@ import { RewindDialog } from './RewindDialog'
 import { openSession } from './Handoff'
 import { limitUntil } from '../status'
 import { emit, on } from '../../../lib/bus'
-import { TurnRail } from './TurnRail'
-import { activeMark, turnMarks } from './turnMarks'
 import { keepScroll, keptScroll } from './viewKeep'
 import { rowInView, seekRow } from './scrollAnchor'
 import { CodingFind } from './CodingFind'
@@ -287,36 +285,6 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
     if (t !== undefined) b.scrollTo({ top: b.scrollTop + t, behavior: 'smooth' })
     else if (dir > 0) b.scrollTo({ top: b.scrollHeight, behavior: 'smooth' })
   }
-  const marks = useMemo(() => turnMarks(rows), [rows])
-  const [onMark, setOnMark] = useState(0)
-  const wantJump = useRef<number | null>(null)
-  const scrollToTurn = (seq: number, smooth: boolean): boolean => {
-    const b = box.current, el = b?.querySelector<HTMLElement>(`.ct-owner[data-seq="${seq}"]`)
-    if (!b || !el) return false
-    b.scrollTo({ top: b.scrollTop + el.getBoundingClientRect().top - b.getBoundingClientRect().top, behavior: smooth ? 'smooth' : 'auto' })
-    return true
-  }
-  /** A mark on the rail (or a step): scroll to that owner message, drawing the rows above first when the window dropped them. */
-  const jumpMark = (i: number, smooth = false) => {
-    const m = marks[i]
-    if (!m) return
-    stick.current = false
-    setOnMark(i)
-    if (scrollToTurn(m.seq, smooth)) return
-    const at = holder(all, m.seq)
-    if (at >= 0) { wantJump.current = m.seq; setLimit(all.length - at) }
-  }
-  useLayoutEffect(() => { if (wantJump.current !== null) { const q = wantJump.current; wantJump.current = null; scrollToTurn(q, false) } }, [limit]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { // the mark the view is on follows the scroll
-    const b = box.current
-    if (!b || marks.length < 2) return
-    let raf = 0
-    const read = () => { raf = 0; const top = b.getBoundingClientRect().top; setOnMark(activeMark(marks.map((m) => { const el = b.querySelector<HTMLElement>(`.ct-owner[data-seq="${m.seq}"]`); return el ? el.getBoundingClientRect().top - top : -1e9 }))) }
-    const sched = () => { if (!raf) raf = requestAnimationFrame(read) }
-    b.addEventListener('scroll', sched, { passive: true })
-    sched()
-    return () => { b.removeEventListener('scroll', sched); if (raf) cancelAnimationFrame(raf) }
-  }, [marks, limit])
   useEffect(() => on('code:step-turn', (d) => { const x = d as { dir: -1 | 1; done?: boolean } | undefined; if (x && wrap.current?.offsetParent && !x.done) { stepTurn(x.dir); x.done = true } }), []) // eslint-disable-line react-hooks/exhaustive-deps -- the bindable Previous turn / Next turn keys (Settings > Keybindings)
   const hasFork = !!onFork
   const lastTurn = useMemo(() => rows.filter((r) => r.kind === 'turn').pop()?.seq, [rows])
@@ -352,7 +320,6 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
       </FindTarget.Provider>
       </SideBriefCtx.Provider>
     </div>
-    {marks.length >= 2 && <TurnRail marks={marks} active={Math.min(onMark, marks.length - 1)} onJump={(i) => jumpMark(i)} />}
     {turnRows >= 2 && <div className="ct-turnnav" role="group" aria-label={t('Turn navigation')}>
       <Button variant="ghost" size="sm" icon="chevron" className="ct-turnnav-prev" data-testid="ct-prev-turn" aria-label={t('Previous turn')} tip="Previous turn" onClick={() => stepTurn(-1)} />
       <Button variant="ghost" size="sm" icon="chevron" className="ct-turnnav-next" data-testid="ct-next-turn" aria-label={t('Next turn')} tip="Next turn" onClick={() => stepTurn(1)} />

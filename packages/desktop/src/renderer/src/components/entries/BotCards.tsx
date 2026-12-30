@@ -96,7 +96,7 @@ function MessageCard({ entry, tool }: { entry: Entry; tool: Tool }) {
   }
   const long = text.length > 180 || text.split('\n').length > 3
   return (
-    <div className="botcard">
+    <div className="botcard g-card">
       <div className="botcard-head">
         <Avatar agent={sender ?? { name: 'Bot' }} size="sm" />
         <span className="botcard-title truncate">{rich('→ <b>{from}</b> messaged <b>{name}</b>', { b: (c) => <strong>{c}</strong> }, { from: sender?.name ?? t('A Bot'), name: tname })}</span>
@@ -154,7 +154,7 @@ function AskCard({ entry, tool, nested }: { entry: Entry; tool: Tool; nested: En
   const answer = ex?.replyText ?? (tool.status === 'done' ? tool.output : undefined)
   const tname = target?.name ?? (str(i.bot) || str(i.agent) || 'a Bot')
   return (
-    <div className={`botcard ask${open ? ' open' : ''}`}>
+    <div className={`botcard ask g-card${open ? ' open' : ''}`}>
       <button type="button" className="botcard-head botcard-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
         <Avatar agent={asAvatar(target, agents)} size="sm" />

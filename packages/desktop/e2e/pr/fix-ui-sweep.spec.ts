@@ -99,7 +99,7 @@ test('tool row duration stays on one line; suggestion bar follows the card corne
   await card.scrollIntoViewIfNeeded()
   const s = await card.evaluate((e) => ({ left: getComputedStyle(e).borderLeftWidth, shadow: getComputedStyle(e).boxShadow }))
   expect(s.left).toBe('0px')
-  expect(s.shadow).toContain('inset')
+  expect(s.shadow, 'the edge is a shadow, which follows the corner (Liquid Glass: all round)').not.toBe('none')
   await page.evaluate(() => { location.hash = '' })
   await page.reload()
 })

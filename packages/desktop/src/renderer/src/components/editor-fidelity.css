@@ -38,7 +38,29 @@
 .ed .crew-mood:not(.on):hover { background-image: linear-gradient(var(--hv-fill), var(--hv-fill)); }
 .ed .crew-mood.on { border-color: var(--ed); background: var(--ed-gap); box-shadow: none; }
 
-/* Everything the mockup omits (role, instructions, tools, model, ...) lives in More. */
+.ed-tabs { display: flex; align-items: center; gap: var(--s-2); }
+.ed-tabs > .ui-tabs { flex: 1; min-width: 0; }
+.ed-tabs > .ui-btn { flex: none; color: var(--text-3); }
+
+/* An existing Bot: its look is one part of General, so the preview, tiles and swatches are small. */
+.ed-look { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px; }
+.ed-look > .ed-card { position: static; flex: none; width: 128px; min-height: 128px; padding: 12px; }
+.ed-look > .ed-fields { flex: 1 1 280px; gap: 16px; }
+.ed-edit .crew-row.ed-shapes { grid-template-columns: repeat(auto-fill, 48px); }
+.ed-edit .crew-opt { height: 48px; border-radius: var(--radius-lg); }
+.ed-edit .crew-opt svg { width: 32px; height: 32px; }
+.ed-edit .crew-swatch { width: 28px; height: 28px; }
+/* Its groups are flat: a title over its rows, like the rows beside them. */
+.ed-edit > fieldset { gap: var(--s-1); padding: 0; border: 0; border-radius: 0; }
+.ed-edit > fieldset > legend { padding: 0; margin-bottom: var(--s-2); }
+div.ed-edit > fieldset { margin-block: var(--s-2); }
+div.ed-edit > fieldset > legend { margin-bottom: var(--s-1); font-size: var(--t-13); color: var(--text); }
+.ed-edit > fieldset .ui-row { margin-left: -4px; } /* the box, not its 24px hit area, starts at the edge */
+.ed-edit > fieldset > .row { min-height: 32px; }
+.ed-edit > .ed-apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0 var(--s-4); }
+.ed-apps > :is(.hint, .error-text) { grid-column: 1 / -1; }
+
+/* A new Bot: everything the first screen can do without (role, instructions, tools, model) is in More. */
 .ed-more { border-top: var(--hairline) solid var(--border); padding-top: 16px; }
 .ed-more > summary { margin-inline: -8px; padding-inline: 8px; border-radius: 8px; font-size: var(--t-12); font-weight: 500; letter-spacing: 0; color: var(--text-3); }
 .ed-more > summary:hover { background: var(--hv-card); }

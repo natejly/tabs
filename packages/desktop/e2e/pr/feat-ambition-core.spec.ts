@@ -1,24 +1,24 @@
 import { expect, test, SHOWN_CHAT } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { closeSettings, openSettingsPage, openBotTab } from '../settingsNav'
 
 const DATA = { altitude: 'Crash-free app', depth: 'Read the crash logs first', range: 'SRE postmortems', verify: 'Run the tests', verdict: 'unverified', judge: 'owner', evidence: 'looks right' }
 
 test('Bot editor Ambition select defaults to High and persists', async ({ page, env }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'General')
+  await closeSettings(page)
   await page.locator('.rail-bot[aria-label="Bot 13"]').click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
   const dlg = page.getByTestId('bot-settings') // Bot settings are the lower half of the Details tab (#1230)
-  await dlg.getByText('More', { exact: true }).click() // Ambition sits under More in the editor
+  await openBotTab(dlg, 'Model')
   const sel = dlg.getByRole('combobox', { name: 'Ambition' })
   await expect(sel).toHaveValue('high')
   await expect(sel.locator('option')).toHaveText(['Off', 'Normal', 'High'])
   const patch = page.waitForRequest((r) => r.method() === 'PATCH' && /\/api\/agents\//.test(r.url()))
   await sel.selectOption('normal')
-  await dlg.getByRole('button', { name: /^Save/ }).click()
   expect((await patch).postDataJSON()).toMatchObject({ ambition: 'normal' })
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect.poll(async () => { // Save keeps the page now, so poll for the write
+  await expect.poll(async () => {
     const list = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { name: string; ambition?: string }[]
     return list.find((a) => a.name === 'Bot 13')!.ambition
   }).toBe('normal')

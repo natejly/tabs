@@ -7,12 +7,13 @@ When a Bot wants to do something sensitive it puts a **card** in the chat saying
 - **Approve** (Ctrl+Enter), sometimes after editing it (an email or event): **Approve with changes**.
 - **Not now** (Esc) to refuse.
 - **Allow for this chat**, or, under **More**, **Always allow** or make a rule.
+- **Change permissions** to open that Bot's Permissions. The card keeps waiting.
 
 Ctrl+Shift+A jumps to the card that is waiting. Typing "yes" in the chat never approves anything; replying skips the card and tells the Bot what you said. Some cards need Touch ID on a Mac.
 
 ## Modes
 
-Pick one from the mode button in the message box, or cycle with Ctrl+Shift+M. The default for every Bot is in **Settings > Safety**.
+Pick one from the mode button in the message box, or cycle with Ctrl+Shift+M. That changes this chat only. To change a Bot's mode for this chat and every new one, open **Bot settings > Permissions** (press **Advanced** if you don't see it). The default for every Bot is in **Settings > Safety**.
 
 | Mode | What happens |
 | --- | --- |

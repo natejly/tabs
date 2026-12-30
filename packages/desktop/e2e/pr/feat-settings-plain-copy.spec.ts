@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { test, expect, SHOWN_CHAT } from '../fixtures'
 import { shotPath } from '../shot'
-import { openSettingsPage } from '../settingsNav'
+import { openSettingsPage, openBotTab } from '../settingsNav'
 
 // No provider keys anywhere (fixtures `keys: false`): the empty states a brand-new user sees.
 // A worker option cannot go in a describe, so the whole file runs keyless; a test that needs keys belongs in another spec file.
@@ -64,8 +64,7 @@ test.use({ keys: false })
     await page.locator('.rail-bot[aria-label="Bot 13"]').click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
     const dlg = page.getByTestId('bot-settings')
-    const more = dlg.locator('details', { has: page.locator('summary', { hasText: /^More$/ }) }) // the Model field sits under the editor's More
-    if (!(await more.evaluate((d) => (d as HTMLDetailsElement).open))) await more.locator('summary').click()
+    await openBotTab(dlg, 'Model')
     await expectEmptyPicker(dlg, 'Model', page)
     await expectLandsOnModels(page, dlg.getByRole('button', { name: 'Connect a model provider' }))
   })

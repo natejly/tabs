@@ -34,7 +34,7 @@ Right-click a Bot for **Duplicate** and **Export to a file**. **Import from a fi
 - You see the whole file first, with the full instructions and routine prompts. Nothing is created until you press Create Bot. Hidden characters are taken out, and the window says so. A file that tries to set a permission is refused.
 - The new Bot starts in Ask first. Apps, the heartbeat and routines are off unless you pick them. A model that is not connected here becomes your default, and an app or skill you do not have is left out.
 - Like every Bot, it can open web pages, and read your shared memory and profile, without asking. Only import a file from someone you trust.
-- It cannot message or ask your other Bots, or change what they all know about you, because they would act on that with their own permissions. What it learns stays in its own memory. **Bot settings > General > More > Message other Bots and change shared memory** turns both on.
+- It cannot message or ask your other Bots, or change what they all know about you, because they would act on that with their own permissions. What it learns stays in its own memory. **Bot settings > Permissions > Message other Bots and change shared memory** turns both on (press **Advanced** if you don't see Permissions).
 
 While that switch is off, for this or any other Bot:
 

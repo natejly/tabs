@@ -44,7 +44,7 @@ export function ElicitCard({ sessionId, e, onDone }: { sessionId: string; e: Cod
   }
   const set = (k: string, v: string | boolean) => setVals((p) => ({ ...p, [k]: v }))
   return (
-    <section className="ct-question ct-askroot ct-elicit" data-testid="ct-elicit" data-mode={e.mode} aria-label={`Request from ${e.server}`} tabIndex={-1}>
+    <section className="ct-question ct-askroot ct-elicit g-card waits" data-testid="ct-elicit" data-mode={e.mode} aria-label={`Request from ${e.server}`} tabIndex={-1}>
       <header className="ct-plan-head"><strong className="truncate">{t('{v0} asks', { v0: visible(e.server) })}</strong></header>
       {e.message && <p className="ct-elicit-msg">{visible(e.message)}</p>}
       {e.mode === 'url'

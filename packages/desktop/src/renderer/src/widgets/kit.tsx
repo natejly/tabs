@@ -69,7 +69,7 @@ export function openUrl(url: unknown): void {
 
 // ---- building blocks (tokens only, text nodes only) ----
 export function Card({ children, label }: { children: ReactNode; label?: string }) {
-  return <div className="wg-card" aria-label={label}>{children}</div>
+  return <div className="wg-card g-card" aria-label={label}>{children}</div>
 }
 export function Row({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <div className={`wg-row ${className}`.trim()}>{children}</div>

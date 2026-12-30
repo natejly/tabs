@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { fakeMcpServer } from '../../../server/src/plugins/integrations/testkit'
 import { expect, test } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { openSettingsPage, openBotTab } from '../settingsNav'
 
 // A connection is every Bot's: old, new, made by a Bot, an automation and a group chat can all use it; a switch the owner flipped off stays off.
 type Env = { url: string; token: string }
@@ -78,7 +78,7 @@ test('a connected server reaches every Bot and a switched-off one stays off', as
     await page.locator('.rail-bot[aria-label="Switched"]').click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
     const editor = page.getByTestId('bot-settings')
-    await editor.getByText('More', { exact: true }).click()
+    await openBotTab(editor, 'Permissions')
     const apps = editor.getByRole('group', { name: 'Apps this Bot can use' })
     await expect(apps.getByRole('checkbox', { name: 'kit' })).not.toBeChecked()
     for (const name of ['Messages', 'Issues', 'Tabs browser']) await expect(apps.getByText(name)).toHaveCount(1)

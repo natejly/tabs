@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { closeSettings, openSettingsPage, openBotTab } from '../settingsNav'
 
 const openAutonomy = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -26,11 +26,12 @@ test('Settings > Autonomy: no "Needs you" roll-up and a Bot\'s standing permissi
   await expect(page.locator('[data-setting="autonomy.waiting"]')).toHaveCount(0)
   const r = await fetch(`${env.url}/api/agents/${bot.id}`, { method: 'PATCH', headers, body: JSON.stringify({ allowTools: ['box_write_file'] }) })
   expect(r.ok).toBe(true)
-  // The roll-up on Settings is gone: a Bot's standing permissions are edited in its Bot editor (General, under More).
+  // The roll-up on Settings is gone: a Bot's standing permissions are on the Permissions tab of its settings.
+  await closeSettings(page)
   await page.locator(`.rail-bot[data-id="${bot.id}"]`).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
   const editor = page.getByTestId('bot-settings')
-  await editor.getByText('More', { exact: true }).click() // the section is closed for an existing Bot; click waits for the editor to render (a count() check raced it)
+  await openBotTab(editor, 'Permissions')
   await editor.getByRole('button', { name: 'Remove box_write_file' }).click()
   await expect(editor.getByText('Nothing yet.').first()).toBeVisible()
   await page.keyboard.press('Escape')
