@@ -46,7 +46,7 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
   const full = layout !== 'hidden' && (narrow || strip) // the Stage has the window; the chat is one of its tabs
   const members = selectedCrew ? selectedCrew.memberIds.flatMap((id) => agents.find((a) => a.id === id) ?? []) : []
   void crews
-  const cols = layout === 'hidden' ? '1fr' : full ? 'auto 1fr' : left ? `${stageW}px 1fr` : `1fr calc(${stageW}px + var(--s-2) - var(--row-end, var(--s-2)))` // the window buttons (Windows, Linux) sit over the Stage's column, so the row ends before the panel does; hidden: the pill is centred over the whole chat; the right controls overlay its end
+  const cols = layout === 'hidden' ? '1fr' : full ? 'auto 1fr' : left ? `${stageW}px 1fr` : `1fr calc(${stageW}px - var(--row-end, 0px))` // the Stage runs to the window's edge, the row stops --row-end before it (a small gap, or the window buttons); hidden: the pill is centred over the whole chat; the right controls overlay its end
   const showDetails = () => { const id = selectedCrew?.id ?? selected?.id; if (id) openPanel(id, 'Details') } // a normal tab: opened, or focused if it is already there; a hidden Stage comes back with it in front
   const pillClick = full ? onChat : showDetails // Full has no chat on screen: its name is the way to it; Details stays in the menu
   const pillShows = full ? 'Chat' as const : 'Details' as const
