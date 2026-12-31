@@ -48,7 +48,7 @@ function Composer({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
     <Sec title={t('Composer')}>
-      <SettingRow setting="chat.composer-controls" label={t('Message box')} desc={t('Simple tucks mode, model and context into the + menu.')}>
+      <SettingRow setting="chat.composer-controls" label={t('Message box')} desc={t('Simple is one line, with context in the + menu. Mode and model show in both.')}>
         <Segmented<string> label={t('Message box')} value={settings.composerControls ?? 'simple'} options={[{ value: 'simple', label: t('Simple') }, { value: 'full', label: t('Full') }]} onChange={(v) => void save({ composerControls: v as SettingsT['composerControls'] })} />
       </SettingRow>
       <SettingRow setting="chat.send-shortcut" label={t('Send shortcut')} desc={t('Shift+Enter always adds a new line.')}>

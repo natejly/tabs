@@ -34,6 +34,7 @@ jobs:
         with: { node-version: 22, cache: pnpm } # server tests need Node 22 (better-sqlite3 13 prebuilds)
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter ./packages/${{ matrix.pkg }} typecheck
+        env: { NODE_OPTIONS: --max-old-space-size=4096 } # the server's types need more than the runner's 2 GB default
       - run: pnpm --filter ./packages/${{ matrix.pkg }} --if-present test # siwc has no test script
         env: { TEST_PART: "${{ matrix.part && format('--test-shard={0}', matrix.part) }}" }
   ios:

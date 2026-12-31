@@ -37,6 +37,11 @@ Type in the composer and press Enter to send (Shift+Enter adds a new line). Past
 - Select words in a reply to Quote, Explain, Shorten, Rewrite or Copy them. All but Copy fill the message box; you send. In a long chat the right edge lists your questions, to jump to one.
 - If a send fails, Retry sends that same message again, once. Text you have typed since stays in the box. The banner says "Something went wrong." The same sentence is used when a chat will not load. Dev mode shows the server's own words.
 
+- **Model and permission mode**: two buttons beside the text in every Bot's message box show what this chat uses now. Click one to change it for this chat. The **+** menu also opens the model list and the context meter.
+- **Message box size**: Settings > Chat > Message box. **Simple** (the default) is one line, with context in the + menu. **Full** is taller and shows context too.
+- **For every chat with one Bot**: **Bot settings > Permissions** and **Bot settings > Model** (press **Advanced** if you don't see them). For every Bot: Settings > Safety and Settings > Models.
+- **Ask the Bot for the buttons**: say "switch the model" or "where is that setting", and it can post a card (`show_controls`) with the model, thinking effort and permission mode of this chat, or a link to one setting. Only your click changes anything. The card needs the Tabs app on the computer that is your home device; a phone shows it as text.
+
 ## Slash commands
 
 Type `/` in the composer to see them. Use `/help` to list them.
@@ -45,7 +50,7 @@ Type `/` in the composer to see them. Use `/help` to list them.
 - `/stop`: stop the Bot's current work.
 - `/plan [text]`: plan first. The Bot explores and asks questions, then proposes a plan for you to approve before it changes anything. Plan is its own toggle: the Plan button under the message box, or ⌘⇧P (Ctrl+Shift+P off the Mac).
 - `/btw <text>`: add a side note without derailing the current work.
-- Permission step (the mode button under the message box): **Ask first**: the Bot asks before every write or send. **Auto (review, then act)**: a reviewer checks writes and sends. **Act on its own**: runs without asking after a confirm, except sending as you, payments and saved secrets (force pushes and hard resets are approved too) **Skip permissions** is picked from the same menu and turns every card off except sending as you, payments and saved secrets. ⌘⇧M (Ctrl+Shift+M off the Mac) cycles the three steps; the button shows the chat's step, or your Settings > Safety level when the chat has none of its own.
+- Permission step (the mode button in the message box): **Ask first**: the Bot asks before every write or send. **Auto (review, then act)**: a reviewer checks writes and sends. **Act on its own**: runs without asking after a confirm, except sending as you, payments and saved secrets (force pushes and hard resets are approved too) **Skip permissions** is picked from the same menu and turns every card off except sending as you, payments and saved secrets. ⌘⇧M (Ctrl+Shift+M off the Mac) cycles the three steps; the button shows the chat's step, or your Settings > Safety level when the chat has none of its own.
 - `/remember <text>`: save a memory for this Bot without a model turn.
 - `/remember-all <text>`: save a fact about you to the shared memory so every Bot knows it, without a model turn.
 - `/memory`: open what Bots remember (Bot settings > Memory).
@@ -261,6 +266,8 @@ Drag any divider to resize it: the sidebar, the Settings sidebar, the Bot detail
 - **A Bot does nothing and waits**: check for an approval card (Ctrl+Shift+A, Cmd+Shift+A on a Mac).
 - **Limit errors**: these come from your plan or provider. Settings > Usage > "Plan limits" shows when a plan resets. Tabs has no spending limits of its own.
 - **Remote server unreachable**: check Settings > Serving and your private network.
+- **Another computer does not connect**: go in this order. (1) Tailscale is on, on both, with the same account. (2) Tabs is open on the other computer: with it closed, that computer still shows in Tailscale but nothing answers. Which server that Tabs uses also matters: while it uses this computer's server, its own is not running, so its port 4000 refuses connections. That is normal, and it is connected if it shows as connected here. (3) Settings > Serving > Let other computers use this server is on there. (4) That computer is awake: a laptop asleep, or with its lid closed, drops the connection until it wakes. (5) On this computer, Settings > Serving lists it under Your other computers, with what is wrong and Pair. On a computer with the `tabs` command, `tabs status` and `tabs doctor` check its own server.
+- **Update or restart Tabs**: quit it and open it again to restart. On Linux, an installed Tabs is updated from its checkout with `pnpm install-local`, which builds, tests, installs and opens it, and keeps the last version in `~/.local/opt/Tabs.prev`. Running turns stop while it restarts; waiting approval cards and chats stay. If it says it timed out waiting for Tabs to quit, nothing was changed: run it again.
 
 ## Context and tool search
 

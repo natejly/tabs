@@ -95,7 +95,8 @@ test('a session whose socket an older daemon deleted when it quit is ended, not 
   for (const id of ['lost', 'swept']) unlinkSync(join(root, 'sup', `${id}.sock`))
   const two = daemon(root, ['http://100.99.2.52:4000'])
   await two.host.sweep((r) => r.id !== 'swept')
-  assert.ok(!alive(swept) && alive(lost))
+  await until(() => !alive(swept)) // the kill is sent; the process may take a moment to go
+  assert.ok(alive(lost))
   const next = daemon(root, [A])
   await next.ex.adopted
   assert.deepEqual(next.ex.liveSpawns(), [])

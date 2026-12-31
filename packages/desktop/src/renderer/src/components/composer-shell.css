@@ -39,7 +39,8 @@
 .cshell-inline .cshell-right { grid-column: 3; min-height: 32px; margin-left: 0; flex-wrap: nowrap; }
 .cshell.cshell.cshell-inline.cshell-inline textarea { min-height: 32px; padding: 5px 4px; }
 .cshell.cshell.cshell-inline.cshell-inline .rich-field { min-height: 32px; }
-.mp-hidden { width: 0; }
+/* Too narrow for the text beside the mode and model: the text takes its own line, the buttons sit under it. */
+@container (max-width: 560px) { .cshell-inline:has(.mode-chip) > :is(textarea, .field-wrap, .rich-field) { grid-column: 1 / -1; } .cshell-inline:has(.mode-chip) .cshell-right { grid-column: 2 / -1; } }
 
 /* The context dial (ContextRing), the same in the Bot and coding composers. */
 .cshell .ctx { align-self: auto; margin: 0; flex: none; }
