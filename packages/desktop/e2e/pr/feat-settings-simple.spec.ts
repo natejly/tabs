@@ -72,8 +72,7 @@ test('a Bot setting that moved onto the Bot saves to the same place', async ({ p
   await fetch(`${env.url}/api/agents/${bot.id}`, { method: 'PATCH', headers: headers(env), body: JSON.stringify({ allowTools: ['web_search'] }) })
   await openSettings(page)
   await (await search(page, 'standing permissions')).getByRole('option').first().click()
-  const level = page.locator('[data-setting="autonomy.skip-permissions"]').getByRole('combobox')
-  await level.selectOption('ask')
+  await page.locator('[data-setting="autonomy.skip-permissions"]').getByRole('radio', { name: 'Ask first', exact: true }).click()
   await expect.poll(async () => (await agents()).find((a) => a.id === bot.id)?.autonomy).toBe('careful')
   // the always-allowed list is the same stored list the old Standing permissions roll-up read
   await expect(page.locator('[data-setting="autonomy.standing"]')).toContainText(/web|search/i)
