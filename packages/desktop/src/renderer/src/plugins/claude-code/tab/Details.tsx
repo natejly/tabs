@@ -11,7 +11,9 @@ import { Combobox } from '../../../ui/Select' // the new one: grouped SelectOpti
 import { useApp } from '../../../context'
 import { codeApi } from '../api'
 import { prsOf } from './prState'
-import { useFilesHere } from '../useCodeMachines'
+import { nativeOpen } from '../nativeApp'
+import { openNative } from '../openNative'
+import { useFilesHere, useHereCheck } from '../useCodeMachines'
 import { tabApi } from './api'
 import { handChoices, splitLineage } from './orchestration'
 import { previewLabel } from '../../../../../shared/previewUrl'
@@ -121,6 +123,8 @@ export function DetailsPanel({ children, views, s, devMode, onView, goal, onGoal
   const stopTask = async (tid: string) => { setNote(null); try { await tabApi.control(id, { op: 'stopTask', value: tid }) } catch (e) { setNote({ ok: false, text: errText(e) }) } finally { emit('code:update', { sessionId: id }) } }
   const desk = typeof window !== 'undefined' ? window.desktop : undefined
   const filesHere = useFilesHere(s.machineId)
+  const isHere = useHereCheck()
+  const native = window.desktop?.coding ? nativeOpen(s, isHere(s)) : undefined
 
   const act = async (what: string, fn: () => Promise<string>) => {
     setBusy(what); setNote(null)
@@ -193,6 +197,7 @@ export function DetailsPanel({ children, views, s, devMode, onView, goal, onGoal
             <div className="dp-row static" data-testid="dp-folder"><Icon name="folder" /><Tip label={d.cwd}><span className="dp-label truncate" tabIndex={0}>{base(d.cwd)}</span></Tip>
               {filesHere && typeof desk?.revealPath === 'function' && <Button variant="ghost" className="dp-icon-btn" aria-label={t('Show the folder in Finder')} tip={d.cwd} onClick={() => void desk.revealPath(d.cwd).catch(() => {})}><Icon name="popout" /></Button>}
             </div>
+            {native && <Button variant="ghost" className="dp-row" data-testid="dp-native" disabled={!!native.why} tip={native.why ?? t('The same conversation, in its own app')} onClick={() => void openNative(s).catch((e) => setNote({ ok: false, text: errText(e) }))}><Icon name="popout" /><span className="dp-label truncate">{t('Open in {app}', { app: native.app })}</span></Button>}
             <SessionRepos s={s} />
             {actionMenu.length > 0 && (
               <div className="dp-split" data-testid="dp-actions">

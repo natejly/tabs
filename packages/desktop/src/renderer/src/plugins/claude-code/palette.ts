@@ -8,6 +8,7 @@ import { codeApi } from './api'
 import { tabApi } from './tab/api'
 import { startHere } from './tab/SideChat'
 import { canMoveAway, copyPr } from './sessions/actions'
+import { resumeCommand } from './nativeApp'
 import { threadLink } from './sessions/threadLink'
 import { viewApi } from './tab/viewApi'
 import { confirmAndRun } from './tab/runAction'
@@ -50,6 +51,7 @@ export async function paletteActions(): Promise<PaletteAction[]> {
     ...(s.branch ? [one('copy-branch', 'Copy session branch', (env) => copy(s.branch!, 'Branch copied', env), 'copy git')] : []),
     one('copy-thread-link', 'Copy link to this session', (env) => copy(threadLink(s), 'Link copied', env), 'copy url share thread'),
     one('copy-link', 'Copy link to this chat', (env) => copy(`boathouse://chat/${s.agentId}`, 'Link copied', env), 'copy url share'),
+    ...(resumeCommand(s) ? [one('copy-resume', 'Copy terminal command for this session', (env) => copy(resumeCommand(s)!, 'Command copied', env), 'copy resume claude codex cli terminal')] : []),
     one('restart', 'Restart agent session', async (env) => { await codeApi.stop(s.id).catch(() => undefined); await codeApi.resume(s.id, true); env.toast('Restarting the agent') }, 'agent resume stop'),
     one('pin', s.pinnedAt ? 'Unpin session' : 'Pin session', async (env) => { await codeApi.pin(s.id, !s.pinnedAt); env.toast(s.pinnedAt ? 'Unpinned' : 'Pinned') }, 'pin favorite top'),
     one('settle', s.settledAt ? 'Unsettle session' : 'Settle session', async (env) => { await codeApi.settle(s.id, !s.settledAt); env.toast(s.settledAt ? 'Back in the list' : 'Settled') }, 'done archive finish'),

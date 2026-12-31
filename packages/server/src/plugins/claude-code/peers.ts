@@ -306,13 +306,13 @@ function pathOnPeer(ctx: Ctx, p: PeerRow, repoId: string): string {
 }
 
 /** Start a session on the linked server (it creates and owns it, with its own Claude login). Only the fields the start box sets travel; Bots, staged files and this server's repo ids do not exist there. */
-export async function startOnPeer(ctx: Ctx, p: PeerRow, b: Record<string, unknown>, by: string): Promise<{ status: number; body: unknown }> {
+export async function startOnPeer(ctx: Ctx, p: PeerRow, b: Record<string, unknown>, by: string, route = '/api/claude-code/sessions'): Promise<{ status: number; body: unknown }> {
   if (b.stage || (Array.isArray(b.attachments) && b.attachments.length)) throw new HttpError(400, `Files cannot be sent to ${p.name} yet. Start without them.`)
   if (b.botId) throw new HttpError(400, `A Bot on this computer cannot join a session that ${p.name} owns.`)
   const { machineId: _m, botId: _b, stage: _s, attachments: _a, repoId, ...rest } = b
   if (repoId) rest.path = pathOnPeer(ctx, p, String(repoId))
   let r: Response
-  try { r = await call(ctx, p, '/api/claude-code/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(rest) }, 60_000) } catch (e) { throw new HttpError(503, `${reasonOf(e, p.name).replace(/\.$/, '')}, so nothing was started.`) }
+  try { r = await call(ctx, p, route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(rest) }, 60_000) } catch (e) { throw new HttpError(503, `${reasonOf(e, p.name).replace(/\.$/, '')}, so nothing was started.`) }
   const body = (await r.json().catch(() => ({}))) as { id?: string; error?: string; message?: string }
   if (r.ok && body.id) {
     ownerMap(ctx).set(body.id, p.id)

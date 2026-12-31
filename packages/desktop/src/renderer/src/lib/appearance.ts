@@ -49,7 +49,7 @@ export function themeVars(def: ThemeDef, accent?: Settings['accent']): Record<st
   // NM-003: controls have a bezel, not a 3:1 outline. The 3:1 colour stays as --control-border-hc and returns under prefers-contrast: more / html.hi-contrast (styles.css).
   v['--control-border-hc'] = controlBorder(def.t); v['--control-border'] = 'var(--control-bezel)'
   if (def.id === 'dark' || def.id === 'light') { v['--text'] = 'var(--label)'; v['--border'] = 'var(--sys-separator)' } // alpha labels and separators from macOS (NM-003); the hex stays the fallback in def.t and for contrast maths
-  v['--glass-rail-bg'] = FRAME[def.id] ?? FRAME[def.base] // the frame behind the inset panel
+  v['--glass-rail-bg'] = FRAME[def.id] ?? FRAME[def.base] // the frame beside the panel
   if (def.base === 'dark') v['--bg-sunk'] = v['--glass-rail-bg'] // the rail and tab strip
   if (def.id === 'midnight') { v['--frame-tint'] = '100%'; v['--rail-glass-bg'] = v['--glass-rail-bg'] } // sidebar and title area are solid black: no vibrancy show-through
   const st = STAGE[def.id]

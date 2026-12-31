@@ -29,7 +29,7 @@ export function SuggestionCard({ s }: { s: Suggestion }) {
     try { await fn() } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   return (
-    <div className={`suggestion${devMode && s.held ? ' held' : ''}`} role="group" aria-label={title}>
+    <div className={`suggestion g-card${devMode && s.held ? ' held' : ''}`} role="group" aria-label={title}>
       <div className="approval-head">
         <strong className="approval-title">{title}</strong>
         {s.status !== 'open' && <span className={`badge ${s.status === 'accepted' ? 'ok' : ''}`}>{STATUS[s.status]}</span>}

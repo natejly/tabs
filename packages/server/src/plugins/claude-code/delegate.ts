@@ -12,7 +12,8 @@ import { measuredLine, prLine } from './facts.js'
 import { git } from './git.js'
 import { commandRefusal } from './goal.js'
 import { admit, detail, fresh, safe, slide, table, untrusted, UNTRUSTED_NOTE, waitFor, type View } from './outside.js'
-import { delegateTarget, machineLines, remoteStatus, startRemote, type Target } from './delegatemachine.js'
+import { delegateTarget, machineLines, remoteCancel, remoteDetail, remoteLive, remoteStatus, remoteTasksOf, startRemote, taintBy, type Target } from './delegatemachine.js'
+import { AUTO_MACHINE, place } from './place.js'
 import { engineView, engineViews } from './ownerstart.js'
 import { continueOnMachine, moveProblem } from './movecode.js'
 import { listCodeMachines } from './machines.js'
@@ -79,18 +80,9 @@ export { canOrchestrate }
 const opt = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
 const need = (v: unknown, name: string): string => { const s = opt(v); if (!s) throw new Error(`"${name}" is required`); return s }
 const kids = (ctx: Ctx, id: string): Rec[] => sessions(ctx).list().filter((s) => s.delegatedBy === id && !s.discardedAt).map((s) => fresh(ctx, s))
-const liveKids = (ctx: Ctx, id: string): number => kids(ctx, id).filter((s) => s.live || s.state === 'queued').length
+const liveKids = (ctx: Ctx, id: string): number => kids(ctx, id).filter((s) => s.live || s.state === 'queued').length + remoteLive(ctx, id)
 const calls = new Map<string, number[]>()
 const starting = new Map<string, number>() // starts in flight per parent: the live count cannot see them yet
-
-/** A tainted helper's words taint the reader, as a Bot's read of a tainted status does. */
-function absorb(ctx: Ctx, parent: Rec, c: Rec): void {
-  if (!c.tainted) return
-  const p = liveRec(ctx, parent.id) ?? parent
-  p.tainted = true
-  p.taintSources = [...new Set([...(p.taintSources ?? []), ...(c.taintSources ?? [])])]
-  save(ctx, p)
-}
 
 const limitsText = (ctx: Ctx, parent: Rec): string => {
   return `Limits: at most ${LIMIT.children} live helpers per session (${liveKids(ctx, parent.id)} now); at most ${LIMIT.total} helpers over a session's lifetime; a helper cannot delegate; a very low free-memory level refuses a start.`
@@ -117,12 +109,18 @@ async function start(ctx: Ctx, parent: Rec, args: Record<string, unknown>, signa
   const effort = opt(args.effort) as Rec['effort']
   if (effort && !['low', 'medium', 'high', 'xhigh', 'max'].includes(effort)) throw new Error('"effort" must be low, medium, high, xhigh or max')
   const want = opt(args.machine)
+  const auto = want?.toLowerCase() === AUTO_MACHINE ? await place(ctx, repo, { worktree: true, peers: true, force: true, engine }).catch((e) => { throw new Error(`Not started: ${errMsg(e)}`) }) : undefined
+  try { return await startAt(ctx, parent, args, signal, touched, { repo, typed, task, title, engine, effort, want: auto ? auto.machine.id : want?.toLowerCase() === AUTO_MACHINE ? undefined : want }) } finally { auto?.release() }
+}
+
+async function startAt(ctx: Ctx, parent: Rec, args: Record<string, unknown>, signal: AbortSignal, touched: { id?: string }, o: { repo: NonNullable<ReturnType<typeof repoOf>>; typed: ReturnType<typeof parseSchema>; task: string; title?: string; engine: CodeEngineId; effort: Rec['effort']; want?: string }): Promise<string> {
+  const { repo, typed, task, title, engine, effort, want } = o
   const target: Target = want ? (() => { try { return delegateTarget(ctx, repo, want) } catch (e) { throw new Error(`Not started: ${errMsg(e)}`) } })() : { kind: 'here' }
   const model = opt(args.model)
   if (model && !/^[A-Za-z0-9][\w.:/[\]-]{0,99}$/.test(model)) throw new Error('"model" must be a model id (letters, digits and . : / - _ [ ]).') // never a flag
   // The limits count helpers. They are checked and the slot taken with no await in between: calls made together (parallel tool calls, several starts each waiting on a card) would otherwise all pass.
   const pending = starting.get(parent.id) ?? 0
-  if (kids(ctx, parent.id).length + pending >= LIMIT.total) throw new Error(`Not started: this session has already started ${LIMIT.total} helpers, the most it may. The owner can start more work themselves.`)
+  if (kids(ctx, parent.id).length + (parent.remoteHelpers ?? 0) + pending >= LIMIT.total) throw new Error(`Not started: this session has already started ${LIMIT.total} helpers, the most it may. The owner can start more work themselves.`)
   const live = liveKids(ctx, parent.id) + pending
   if (live >= LIMIT.children) throw new Error(`Not started: ${live} helpers of this session are already live (at most ${LIMIT.children}). Wait for one to finish, or stop one with task_cancel.`)
   starting.set(parent.id, pending + 1)
@@ -189,6 +187,7 @@ const NONE = 'No helpers started by this session.'
 
 async function run(ctx: Ctx, parent: Rec, name: Name, args: Record<string, unknown>, signal: AbortSignal, touched: { id?: string }): Promise<string> {
   const v = view(ctx, parent)
+  const away = (id: unknown) => remoteTasksOf(ctx, parent.id).find((r) => r.id === opt(id))
   switch (name) {
     case 'list_engines': return listEngines(ctx, parent)
     case 'delegate_task': return start(ctx, parent, args, signal, touched)
@@ -196,15 +195,18 @@ async function run(ctx: Ctx, parent: Rec, name: Name, args: Record<string, unkno
     case 'task_status': {
       const w = opt(args.wait)
       if (w && w !== 'any' && w !== 'all') throw new Error('"wait" must be any or all')
-      if (w) { const out = await waitFor(ctx, v, { session: args.task, timeoutSec: args.timeoutSec }, w as 'any' | 'all', signal); v.mine().forEach((c) => absorb(ctx, parent, c)); return out }
-      if (!opt(args.task)) { const all = v.mine(); all.forEach((c) => absorb(ctx, parent, c)); return [all.length ? v.list() : '', ...(await remoteStatus(ctx, parent.id))].filter(Boolean).join('\n') || NONE }
+      if (w) { const out = await waitFor(ctx, v, { session: args.task, timeoutSec: args.timeoutSec }, w as 'any' | 'all', signal); v.mine().forEach((c) => taintBy(ctx, parent, c)); return out }
+      if (!opt(args.task)) { const all = v.mine(); all.forEach((c) => taintBy(ctx, parent, c)); return [all.length ? v.list() : '', ...(await remoteStatus(ctx, parent.id))].filter(Boolean).join('\n') || NONE }
+      const far = away(args.task)
+      if (far) return remoteDetail(ctx, parent, far)
       const c = v.pick(args.task)
       touched.id = c.id
-      absorb(ctx, parent, c)
+      taintBy(ctx, parent, c)
       heard(ctx, parent, c)
       return detail(ctx, c)
     }
     case 'task_send': {
+      if (away(args.task)) throw new Error('Not sent: a helper on a linked computer takes no messages yet. Wait for its result, or stop it with task_cancel and start another.')
       const c = v.pick(args.task)
       touched.id = c.id
       const text = need(args.message, 'message')
@@ -227,6 +229,8 @@ async function run(ctx: Ctx, parent: Rec, name: Name, args: Record<string, unkno
     }
     case 'schedule_task': case 'list_scheduled_tasks': case 'delete_scheduled_task': case 'run_scheduled_task_now': return scheduleCall(ctx, parent, name, args, signal)
     case 'task_cancel': {
+      const far = away(args.task)
+      if (far) return remoteCancel(ctx, far)
       const c = v.pick(args.task)
       touched.id = c.id
       if (ownerActive(c)) throw new Error(`Not stopped: the owner sent "${safe(c.title)}" input in the last 10 minutes, so only they can stop it now. Do not retry.`)
@@ -289,7 +293,7 @@ async function attempt(ctx: Ctx, c: Rec): Promise<{ outcome: string; agent?: str
     if (p.discardedAt || p.continuedOn || p.state === 'stopped') return done('dropped: the parent was stopped, discarded or continued elsewhere')
     const live = !!liveRec(ctx, p.id)
     if (!live && p.state !== 'idle') return p.state === 'running' || p.state === 'waiting' || p.state === 'queued' ? done(`the parent is ${p.state}`, true) : done(`dropped: the parent is ${p.state}`) // not live yet running: sealing its turn or starting; a failed parent is the owner's to resume
-    absorb(ctx, p, c)
+    taintBy(ctx, p, c)
     const text = wakeText(c), by = { from: 'system' as const, wakeOf: c.id }
     if (live) await steer(ctx, p.id, text, 'next', undefined, undefined, by)
     else { const m = await resume(ctx, p.id, text, undefined, undefined, by); if (m) return done(`free memory is ${m.freeMemoryPct}%`, true) }

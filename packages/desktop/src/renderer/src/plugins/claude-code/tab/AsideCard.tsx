@@ -17,7 +17,7 @@ export function AsideCard({ sessionId, ask, onDone }: { sessionId: string; ask: 
     try { await tabApi.aside(sessionId, ask.id, body); onDone() } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   return (
-    <section className="ct-question ct-aside" data-testid="ct-aside" aria-label={t('Question from the agent')}>
+    <section className="ct-question ct-aside g-card" data-testid="ct-aside" aria-label={t('Question from the agent')}>
       <header className="ct-plan-head"><strong className="truncate">{t('The agent asks, and keeps working')}</strong></header>
       {ask.questions.map((q, i) => (
         <div key={i} className="ct-q">

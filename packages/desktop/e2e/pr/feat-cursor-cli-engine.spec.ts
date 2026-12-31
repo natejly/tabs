@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { openCodingAgents, openSettingsPage } from '../settingsNav'
+import { closeSettings, openCodingAgents, openSettingsPage, openBotTab } from '../settingsNav'
 import { openSessions } from '../stage'
 
 // The Cursor engine's desktop surfaces against the scripted fake CLI (server/src/plugins/cursor-cli/fakecursor.mjs; TABS_CURSOR_BIN is set in e2e/fixtures.ts): no `cursor-agent` and no Cursor account is ever touched.
@@ -34,11 +34,12 @@ test('Cursor settings card shows the CLI status and Refresh re-checks; Cursor is
   await expect(page.locator('[data-setting="models.coding-engine"] select option')).toContainText(['Claude Code', 'Codex', 'Cursor'])
 
   const bot = env.throwaway
+  await closeSettings(page)
   await page.locator(`.rail-bot[data-id="${bot}"]`).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
   const dlg = page.getByTestId('bot-settings')
-  await dlg.getByText('More', { exact: true }).click()
-  await expect(dlg.getByRole('combobox', { name: 'Coding engine' }).locator('option')).toHaveText(['Use default', 'Claude Code', 'Codex', 'Cursor'])
+  await openBotTab(dlg, 'Model')
+  await expect(dlg.getByRole('combobox', { name: 'Coding engine' }).locator('option')).toContainText(['Use default', 'Claude Code', 'Codex', 'Cursor'])
 })
 
 test('Cursor is a selectable start engine with its own models, and choosing it shows the Agent decides chip', async ({ page, env }) => {

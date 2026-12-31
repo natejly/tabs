@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test'
 import { call } from '../chatfix'
 import { devOn } from '../devMode'
 import { deleteBotsItCreates, expect, stubApi, test } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { openSettingsPage, openBotTab } from '../settingsNav'
 import { shotPath } from '../shot'
 import { openWaiting } from '../waiting'
 
@@ -47,10 +47,10 @@ test('Bot settings: fields are one size, lists look like lists, and Delete Bot a
   const bot = await call(env, 'POST', '/api/agents', { name: 'Fields' })
   await reload(page)
   const set = await settingsOf(page, bot.id)
-  await set.locator('details.ed-more').evaluateAll((els) => els.forEach((e) => ((e as HTMLDetailsElement).open = true)))
-  const name = await box(set.locator('input.ed-name'))
-  expect(name.height).toBe(32)
-  const selects = set.locator('.field select')
+  expect((await box(set.locator('input.ed-name'))).height).toBe(32)
+  await expect(set.getByRole('button', { name: 'Delete Bot', exact: true })).toBeVisible()
+  await openBotTab(set, 'Model')
+  const selects = set.locator('.set-row select')
   expect(await selects.count()).toBeGreaterThan(0)
   for (const s of await selects.all()) {
     expect((await box(s)).height).toBe(32)
@@ -59,10 +59,11 @@ test('Bot settings: fields are one size, lists look like lists, and Delete Bot a
   }
   await selects.first().scrollIntoViewIfNeeded()
   await shot(page, 'editor-fields', info.project.name)
+  await set.getByRole('tab', { name: 'General', exact: true }).click()
 
   const del = set.getByRole('button', { name: 'Delete Bot', exact: true }), save = set.locator('.ed-save')
   await expect(del).toBeVisible(); await expect(save).toBeVisible()
-  for (const [tab, saves] of [['Proactivity', true], ['Memory', false], ['Routines', false], ['Computer', false]] as const) {
+  for (const [tab, saves] of [['Permissions', false], ['Model', false], ['Proactivity', true], ['Memory', false], ['Routines', false], ['Computer', false]] as const) {
     await set.getByRole('tab', { name: tab, exact: true }).click()
     await expect(del, tab).toHaveCount(0)
     await expect(save, tab).toHaveCount(saves ? 1 : 0)

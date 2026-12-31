@@ -12,7 +12,7 @@ const words = (v: unknown, max: number): string => (typeof v === 'string' ? v.tr
 const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9.]+/g, ' ').trim()
 
 /** The Bot editor's tabs (desktop lib/nav.ts botTabOf). The registry also files rows under sections of its General tab. */
-const BOT_TABS = new Set(['general', 'proactivity', 'memory', 'routines', 'computer'])
+const BOT_TABS = new Set(['general', 'permissions', 'model', 'proactivity', 'memory', 'routines', 'computer'])
 
 /** The settings row that the words (or the id) name, as a link the app can open. A row only Dev mode or a Mac shows is left out: the button would lead nowhere. */
 export function settingLink(q: string, mac = process.platform === 'darwin'): ControlsCard['setting'] {

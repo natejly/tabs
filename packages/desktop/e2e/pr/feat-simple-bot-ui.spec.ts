@@ -20,12 +20,13 @@ test.beforeEach(async ({ page, env }) => {
 })
 test.afterEach(async ({ page, env }) => { await save(page, env, { composerControls: 'full' }) })
 
-test('message box: one line with +, the text, the mode, the model and Send; context is in the + menu', async ({ page }, info) => {
+test('message box: one line with +, the text, the mode, the model and Send; model and context are in the + menu', async ({ page }, info) => {
   const c = box(page)
-  await expect(c.locator('.mode-chip')).toBeVisible()
-  await expect(c.locator('.mp-trigger')).toBeVisible()
   await expect(c.locator('.ctx-btn')).toHaveCount(0)
-  const [plus, text, send] = [c.getByRole('button', { name: 'Attach files, mode and model' }), c.locator('textarea'), c.getByRole('button', { name: 'Send', exact: true })]
+  await expect(c.locator('.mp-trigger')).toBeVisible()
+  const mode = c.locator('.mode-chip')
+  await expect(mode, 'what the Bot may do without asking always shows').toBeVisible()
+  const [plus, text, send] = [c.getByRole('button', { name: 'Attach files, model and context' }), c.locator('textarea'), c.getByRole('button', { name: 'Send', exact: true })]
   const at = async () => { const [p, t, s, b] = await Promise.all([plus, text, send, c].map((l) => l.boundingBox())); return { p: p!, t: t!, s: s!, b: b! } }
   const one = await at()
   expect(one.p.x + one.p.width).toBeLessThanOrEqual(one.t.x + 1)
@@ -46,20 +47,19 @@ test('message box: one line with +, the text, the mode, the model and Send; cont
   await expect(menu.getByRole('menuitem', { name: 'Attach files…' })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: /^Model: / })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: /^Context: / })).toBeVisible()
-  await menu.getByRole('menuitem', { name: /^Mode: / }).click()
-  await expect(page.getByRole('menuitemcheckbox', { name: /Plan first/ })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: /^Mode: / }), 'one place for the mode').toHaveCount(0)
   await shoot(page, 'plus-menu', info.project.name)
+  await page.keyboard.press('Escape')
+  await mode.click()
   await page.getByRole('menuitemcheckbox', { name: /Plan first/ }).click()
-  await expect(c.locator('.mode-chip')).toContainText('Plan')
-  await plus.click()
-  await page.getByRole('menuitem', { name: /^Mode: / }).click()
+  await expect(mode).toContainText('Plan')
+  await mode.click()
   await page.getByRole('menuitemcheckbox', { name: /Plan first/ }).click()
-  await expect(c.locator('.mode-chip')).not.toContainText('Plan')
-  await expect(c.locator('.mode-chip')).toBeVisible() // the usual mode shows too
+  await expect(mode).not.toContainText('Plan')
 })
 
 test('the + menu opens the model picker; the chip shows a model picked for this chat, and the Bot\'s own after a reset', async ({ page }, info) => {
-  const c = box(page), plus = c.getByRole('button', { name: 'Attach files, mode and model' })
+  const c = box(page), plus = c.getByRole('button', { name: 'Attach files, model and context' })
   await plus.click()
   await page.getByRole('menuitem', { name: /^Model: / }).click()
   const card = page.getByRole('dialog', { name: 'Choose a model' })

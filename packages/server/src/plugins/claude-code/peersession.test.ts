@@ -12,6 +12,7 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ps-cfg-')) // never the real one
 import { kvGet, kvSet } from '../../db.js'
 import { seal } from '../../secrets.js'
+import { callOrch, LIMIT } from './delegate.js'
 import { remoteTick, startRemote } from './delegatemachine.js'
 import { done, Gate, init, installFake, newRec, say } from './fakesdk.js'
 import { mem } from './memory.js'
@@ -26,7 +27,7 @@ const TASKS = 'claude_code.remote_tasks'
 const MARK = 'the very last words'
 
 /** What the linked server does: `on` fails its single-session route, `down` everything; `wait` holds that route; `full` is what it answers instead of `far`; `asked` counts it. */
-interface Lost { on: boolean; down?: boolean; wait?: Promise<void>; full?: Rec; asked: number }
+interface Lost { on: boolean; down?: boolean; wait?: Promise<void>; full?: Rec; asked: number; /** The server is from before helpers had a route of their own. */ old?: boolean; started: Record<string, any>[]; stopped: string[] }
 /** One live, idle session here and a linked server that owns `far`. `o.whole`: that server is an older one, whose list carries whole records. */
 async function world(o: { whole?: boolean }, fn: (w: { ctx: ReturnType<typeof makeCtx>['ctx']; here: Rec; far: Rec; sent(): string[]; lost: Lost }) => Promise<void>): Promise<void> {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
@@ -35,11 +36,18 @@ async function world(o: { whole?: boolean }, fn: (w: { ctx: ReturnType<typeof ma
   g('init', '-q', '-b', 'main'); g('commit', '-q', '--allow-empty', '-m', 'init')
   saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: repo, base: 'main' }, { id: 'r2', label: 'Repo', path: '/srv/repo', base: 'main', machineId: 'peer:p1' }] })
   const far = newRec('their-bot', '/srv/repo', { id: 'far', title: 'Port the parser', phase: 'ready', state: 'idle', live: false, prompt: `${'p'.repeat(600)} END OF PROMPT`, result: { at: 1, message: `${'m'.repeat(900)} ${MARK}` } })
-  const lost: Lost = { on: false, asked: 0 }
+  const lost: Lost = { on: false, asked: 0, started: [], stopped: [] }
   const srv = http.createServer(async (req, res) => {
     const u = new URL(req.url!, 'http://x'), json = (d: unknown, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(d)) }
     if (lost.down) return json({}, 503)
-    if (u.pathname === '/api/claude-code/sessions') return req.method === 'POST' ? json({ id: 'second' }) : json([o.whole ? far : listRow(far)])
+    if (u.pathname === '/api/claude-code/start-helper' && !lost.old) {
+      let raw = ''
+      for await (const d of req) raw += d
+      lost.started.push(JSON.parse(raw))
+      return json({ id: lost.started.length > 1 ? `second${lost.started.length}` : 'second' })
+    }
+    if (u.pathname === '/api/claude-code/sessions') return json(req.method === 'POST' ? { id: 'unlimited' } : [o.whole ? far : listRow(far)])
+    if (u.pathname.endsWith('/stop')) { lost.stopped.push(u.pathname.split('/')[4]!); return json({}) }
     if (u.pathname === '/api/claude-code/sessions/far') { lost.asked++; await lost.wait; return lost.on ? json({}, 503) : json(lost.full ?? far) }
     if (u.pathname === '/api/claude-code/sessions/far/events') return json([])
     json({}, 404)
@@ -143,4 +151,54 @@ test('an older linked server\'s whole records become light rows here', { skip: !
   assert.equal(row!.prompt.length, 200)
   assert.equal(row!.result!.message, undefined)
   assert.equal(row!.peer!.label, 'Box')
+}))
+
+const orch = async (ctx: ReturnType<typeof makeCtx>['ctx'], here: Rec, name: string, args: Record<string, unknown>) => {
+  const r = await callOrch(ctx, here.id, name, args, new AbortController().signal)
+  return { text: r.content.map((x) => ('text' in x ? x.text : '')).join('\n'), bad: !!r.isError }
+}
+const toBox = { task: 'Port it', machine: 'peer:p1' }
+
+test('a helper on a linked server is started with its parent\'s mode and taint, never that server\'s default', { skip: !gitOk }, () => world({}, async ({ ctx, here, lost }) => {
+  await peerSessions(ctx)
+  here.startMode = 'ask'; here.tainted = true; here.taintSources = ['web']
+  assert.equal((await orch(ctx, here, 'delegate_task', toBox)).bad, false)
+  assert.equal(lost.started[0]!.mode, 'ask')
+  assert.deepEqual(lost.started[0]!.helper, { parent: here.id, title: here.title, source: 'user', tainted: true, taintSources: ['web'] })
+  delete here.startMode
+  ctx.agents.update(here.agentId, { skipPermissions: true })
+  here.noSkip = true // a workflow step: the Bot's Skip never covers it, so nor its helper
+  await orch(ctx, here, 'delegate_task', toBox)
+  assert.notEqual(lost.started[1]!.mode, 'skip')
+  assert.equal(lost.started[1]!.helper.noSkip, true)
+}))
+
+test('a linked server from before helpers had limits starts none', { skip: !gitOk }, () => world({}, async ({ ctx, here, lost }) => {
+  await peerSessions(ctx)
+  lost.old = true
+  const r = await orch(ctx, here, 'delegate_task', toBox)
+  assert.ok(r.bad)
+  assert.match(r.text, /Box is too old .* update Tabs there/)
+  assert.equal(kvGet(ctx.db, TASKS) ?? '[]', '[]')
+}))
+
+test('helpers on a linked server hold the parent\'s slots until they end or are stopped, and count for good towards its total', { skip: !gitOk }, () => world({}, async ({ ctx, here, lost }) => {
+  await peerSessions(ctx)
+  for (let i = 0; i < LIMIT.children; i++) assert.equal((await orch(ctx, here, 'delegate_task', toBox)).bad, false)
+  assert.match((await orch(ctx, here, 'delegate_task', toBox)).text, /already live/)
+  assert.match((await orch(ctx, here, 'task_cancel', { task: 'second' })).text, /Stopped .* on Box/)
+  assert.deepEqual(lost.stopped, ['second'])
+  assert.equal((await orch(ctx, here, 'delegate_task', toBox)).bad, false)
+  here.remoteHelpers = LIMIT.total
+  await orch(ctx, here, 'task_cancel', { task: 'second2' })
+  assert.match((await orch(ctx, here, 'delegate_task', toBox)).text, /the most it may/)
+}))
+
+test('what a tainted helper on a linked server says taints its parent', { skip: !gitOk }, () => world({}, async ({ ctx, here, far, sent, lost }) => {
+  kvSet(ctx.db, TASKS, JSON.stringify([task(here)]))
+  lost.full = { ...far, tainted: true, taintSources: ['web'] }
+  await remoteTick(ctx)
+  await waitFor(() => handed(sent) === 1)
+  assert.equal(liveRec(ctx, here.id)!.tainted, true)
+  assert.deepEqual(liveRec(ctx, here.id)!.taintSources, ['web'])
 }))

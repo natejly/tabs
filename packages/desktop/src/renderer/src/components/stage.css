@@ -253,7 +253,7 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 
 /* Full and a narrow window: the way back to the chat, on the chat's side, low in the window. At rest it is a slim mark in the frame's own margin, which is a little wider while it is there, so it never lies on the page. The pointer or the keyboard brings out the Bot's face; a click toggles the window. */
 .app:not([data-site]) .main:has(.chat-edge) { margin-right: var(--s-4); }
-.app:not([data-site]) .main:has([data-side='left'] > .cs-body > .chat-edge) { margin-right: var(--s-2); margin-left: var(--s-4); }
+.app:not([data-site]) .main:has([data-side='left'] > .cs-body > .chat-edge) { margin-right: 0; margin-left: var(--s-4); }
 .app:not([data-site]):has([data-side='left'] > .cs-body > .chat-edge) .window-row { padding-left: calc(var(--rail-live-w) + var(--s-4)); }
 .chat-edge { position: fixed; bottom: 96px; right: 0; z-index: 5; width: var(--s-4); height: 72px; padding: 0; display: grid; place-items: center; overflow: hidden; border: 0; border-radius: var(--radius-lg) 0 0 var(--radius-lg); background: none; color: var(--text); -webkit-app-region: no-drag; transition: width var(--dur-hover) var(--ease-out); } /* width is fine here: fixed, so only the tab itself lays out */
 .chat-edge::before { content: ''; position: absolute; width: 5px; height: 48px; border-radius: var(--radius-full); background: var(--bot-strong); }

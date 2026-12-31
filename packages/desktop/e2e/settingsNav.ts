@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { resolvePage, type SettingsPage } from '../src/renderer/src/lib/nav'
 
 /** Tab labels, mirroring CORE_PAGES in pages/Settings.tsx (src/test/settingsNavHelper.test.ts keeps the two equal). */
@@ -79,11 +79,25 @@ export async function enableDevMode(page: Page): Promise<void> {
   if ((await dev.getAttribute('aria-checked')) !== 'true') await dev.click()
 }
 
+/** Settings is a window over the app: close it to reach the sidebar again. */
+export async function closeSettings(page: Page): Promise<void> {
+  await page.locator('.settings-scrim').click({ position: { x: 4, y: 4 } })
+  await page.locator('.settings-scrim').waitFor({ state: 'detached' })
+}
+
 /** Open one Bot's editor (its rail menu, Bot settings) on a tab: where per-Bot memory and routines live now. */
-export async function openBotEditor(page: Page, botId: string, tab: 'General' | 'Proactivity' | 'Memory' | 'Routines' = 'General'): Promise<void> {
+export async function openBotEditor(page: Page, botId: string, tab: 'General' | 'Permissions' | 'Model' | 'Proactivity' | 'Memory' | 'Routines' = 'General'): Promise<void> {
   await page.locator(`.rail-bot[data-id="${botId}"]`).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
-  await page.getByRole('tab', { name: tab, exact: true }).click()
+  await openBotTab(page.getByTestId('bot-settings'), tab)
+}
+
+/** One tab of the open Bot settings. Permissions and Model are behind Advanced until it is pressed. */
+export async function openBotTab(settings: Locator, tab: string): Promise<void> {
+  await settings.getByRole('tab').first().waitFor()
+  const to = settings.getByRole('tab', { name: tab, exact: true })
+  if (!(await to.count())) await settings.getByRole('button', { name: 'Advanced', exact: true }).click()
+  await to.click()
 }
 
 /** The coding engine rows are on Settings > Coding agents, with the rarely used ones in its More group. */

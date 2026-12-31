@@ -84,6 +84,8 @@ export function ContinueDialog({ s, start = 'engine', onClose, onDone }: { s: Co
 /** "Helper of <parent>": read once (the title never changes under it). A parent that is gone is said so, not linked. */
 function HelperOf({ s, parent }: { s: CodeSession; parent: string }) {
   const p = usePoll(() => codeApi.session(parent), null, parent)
+  const far = (s as { parent?: { name?: string } }).parent?.name // the server's own record of who started it
+  if (p.err && far?.endsWith('on a linked computer')) return <span className="hint" data-testid="ct-helper-of">{t('Helper of {name}', { name: far })}</span>
   if (p.err) return <span className="hint" data-testid="ct-helper-of">{t('Helper of a session that no longer exists')}</span>
   const title = p.data?.title
   return <Button size="sm" variant="ghost" className="ct-link-btn" data-testid="ct-helper-of" disabled={!title} onClick={() => openSession(parent, s.agentId, title ?? 'Coding session', true)}>{title ? `Helper of ${title}` : t('Helper of …')}</Button>

@@ -48,7 +48,7 @@ import { save } from './save.js'
 import { saveWith } from './savehooks.js'
 import { followWorktree } from './followwt.js'
 import { contractFor, resolveShip } from './ship.js'
-import { balanced } from './balance.js'
+import { place } from './place.js'
 import { mem } from './memory.js'
 import { claudeExtraArgs, launchOf, RefsNeeded, warmLaunch, type Launch } from './enginelaunch.js'
 import { canUseToolFor } from './perms.js'
@@ -80,7 +80,7 @@ import { forgetProvider, resumeGone } from './resumefresh.js'
 import { movable, moveAside } from './steermove.js'
 import { cacheTtlOf } from './cachettl.js'
 import { intoHeld, mirrorCli, pullFromCli, type CliEntry } from './queuepause.js'
-import { clearLimited, markLimited, refusedDelay, startModel } from './limitpolicy.js'
+import { clearLimited, limitKey, markLimited, refusedDelay, startModel } from './limitpolicy.js'
 import { answered, giveBack, handed, keepStarting, lostWords, recoverStarting, resent, startingOf } from './unsent.js'
 import { awaited, cutNote, noteCut, restartRow, workRow } from './cutoff.js'
 import { mayAuto } from '../recovery/mode.js'
@@ -804,7 +804,7 @@ function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean)
     const d = refusedDelay(l.limitTries ?? 0)
     if (d !== undefined) { l.limitTries = (l.limitTries ?? 0) + 1; at = clock.now() + d }
   }
-  if (at) { markLimited(s.engine ?? 'claude-code', at); return pauseUntilReset(ctx, l, at, mode === 'snooze') }
+  if (at) { markLimited(limitKey(s), at); return pauseUntilReset(ctx, l, at, mode === 'snooze') }
   clearTimeout(l.steerEnd) // a result the owner's interrupt caused must not leave an older timer to close the session later
   l.steerEnd = undefined
   if (!byOwner) dropInCli(ctx, l, false) // an owner Stop leaves them: the CLI runs its queue as the next turn, and the echo clears each bubble
@@ -1014,7 +1014,7 @@ function turnEnded(ctx: Ctx, l: Live, text?: string): void {
   delete s.step
   delete l.toolSince
   l.retries = 0
-  l.limitTries = 0; l.afterLimit = false; clearLimited(s.engine ?? 'claude-code')
+  l.limitTries = 0; l.afterLimit = false; clearLimited(limitKey(s))
   endProblem(ctx, s) // a turn that ended cleanly closes a restart or a provider error
   l.idleAt = clock.now()
   armIdleCompact(ctx, l)
@@ -1283,7 +1283,7 @@ function pauseUntilReset(ctx: Ctx, l: Live, at: number, snooze = false): void {
   }
   l.limitTimer = setTimeout(() => {
     if (!l.snoozed) return l.liftLimit?.(false)
-    clearLimited(s.engine ?? 'claude-code')
+    clearLimited(limitKey(s))
     if (s.limitWait) s.limitWait.lifted = true
     setNotice(ctx, s, { kind: 'info', text: LIFTED })
     s.step = 'Limit lifted'
@@ -1857,7 +1857,7 @@ export function defaultWorkspace(ctx: Ctx, engine: CodeEngineId): 'new' | 'curre
   return c.interactive === true && c.auth === 'cli' ? 'new' : 'current'
 }
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; /** The computer to run on (a CodeMachine id); missing = the repo's computer, else the last one used, else the server's own. */ machineId?: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode; ownerMode?: true; /** The session whose agent started this one (delegate.ts), and the commit its worktree branches from instead of the fetched base. */ delegatedBy?: string; startRef?: string; /** The branch or ref a new worktree starts from instead of the repo's base (New tab). */ base?: string; /** Staged progress and cancel for a new worktree (wtsetup.ts). */ setup?: Setup; /** Files the start page attached (ownerstart.ts): ride the first message. */ extra?: Extra; /** Claude Code's own options for this session (ccopts.ts; already validated for who asked). */ cc?: CodeCcOptions; /** Run in bypassPermissions: refused unless the owner's switch allows it (bypass.ts). */ bypass?: boolean; /** Multi-repository worktree (taskfolder.ts): the project repositories (their folders) to give a worktree each. */ repos?: string[] }, /** Keep this id (a session moved here from another server). */ forceId?: string): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; /** The computer to run on (a CodeMachine id); missing = the repo's computer, else the last one used, else the server's own. */ machineId?: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode; ownerMode?: true; /** Full access never covers it. */ noSkip?: true; /** The session whose agent started this one (delegate.ts), and the commit its worktree branches from instead of the fetched base. */ delegatedBy?: string; startRef?: string; /** The branch or ref a new worktree starts from instead of the repo's base (New tab). */ base?: string; /** Staged progress and cancel for a new worktree (wtsetup.ts). */ setup?: Setup; /** Files the start page attached (ownerstart.ts): ride the first message. */ extra?: Extra; /** Claude Code's own options for this session (ccopts.ts; already validated for who asked). */ cc?: CodeCcOptions; /** Run in bypassPermissions: refused unless the owner's switch allows it (bypass.ts). */ bypass?: boolean; /** Multi-repository worktree (taskfolder.ts): the project repositories (their folders) to give a worktree each. */ repos?: string[] }, /** Keep this id (a session moved here from another server). */ forceId?: string): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
   const cmd = o.origin === 'user' ? undefined : commandRefusal(o.prompt) // every Bot- or routine-made session, however it starts
   if (cmd) throw new HttpError(400, `Not started: ${cmd}`)
@@ -1865,7 +1865,12 @@ export async function create(ctx: Ctx, o: { agentId: string; /** The computer to
   if (ask) return ask
   const id = forceId ?? uid()
   if (forceId && sessions(ctx).get(forceId)) throw new HttpError(409, 'This server already has that session')
-  return createAdmitted(ctx, o, id)
+  // Nobody named a computer: the owner's ranked list decides (place.ts). A folder, commit or conversation that exists only here stays here.
+  const free = !o.machineId && !o.resume && !o.scratch && !o.delegatedBy && !o.startRef && !o.repos?.length && (!o.worktree || o.worktree === 'new' || o.worktree === 'none') ? repoOf(ctx, o.repoId) : undefined
+  const at = free ? await place(ctx, free, { worktree: o.worktree !== 'none', peers: false }) : undefined
+  if (!at) return createAdmitted(ctx, o, id)
+  ctx.audit.log('claude_code_placed', o.agentId, { repo: at.repo.label, machine: at.machine.id })
+  try { return await createAdmitted(ctx, { ...o, repoId: at.repo.id, machineId: at.repo.machineId ?? at.machine.id }, id) } finally { at.release() }
 }
 /** Codex and Cursor on another computer: its own CLI and sign-in, started through its daemon. Refused plainly when the engine cannot run there, is off, has an account (a server-side home), or its CLI is not on that computer. */
 async function admitRemoteEngine(ctx: Ctx, engine: CodeEngineId, machine: { id: string; label: string }, profile?: string): Promise<void> {
@@ -1885,7 +1890,6 @@ function startsAway(ctx: Ctx, o: { machineId?: string; repoId: string; scratch?:
   } catch { return false } // the real resolution below says why
 }
 async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: string): Promise<Rec> {
-  { const r0 = !o.machineId && !o.resume && !o.scratch && !o.delegatedBy ? repoOf(ctx, o.repoId) : undefined; const pick = r0 ? balanced(ctx, r0) : undefined; if (pick) { o = { ...o, repoId: pick.repo.id, machineId: pick.machineId }; ctx.audit.log('claude_code_load_balanced', o.agentId, { repo: pick.repo.label, machine: pick.machineId }) } } // Settings > Serving > Load balancing (balance.ts)
   const engine = o.engine ?? pickEngine(ctx, o.agentId, { remote: startsAway(ctx, o) }) // throws when the chosen engine is not available (on another computer: when its plugin is off)
   const autoCompactAt = ctx.settings.get().codeAutoCompact || undefined // the owner's auto-compact threshold, unless the start named its own
   let start: ReturnType<typeof startModel>
@@ -1897,7 +1901,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
   const why0 = engineProblem(repo, engine, CODE_ENGINE_LABELS[engine])
   if (why0) throw new HttpError(409, why0) // this project switched the engine off: a new session never starts on it
   const pModel = o.model ?? (engine === 'claude-code' && repo ? String(effective(ctx, repo.id, 'model')) || undefined : undefined) // the project's (else all projects') default model, for a start that names none
-  start = startModel({ model: pModel, engine, fallback: repo ? String(effective(ctx, repo.id, 'fallbackModel')) : ctx.settings.get().codeFallbackModel, now: clock.now() }) // the fallback model while the plan is out of usage
+  start = startModel({ model: pModel, key: limitKey({ engine, ...(prof ? { profile: prof } : {}) }), fallback: repo ? String(effective(ctx, repo.id, 'fallbackModel')) : ctx.settings.get().codeFallbackModel, now: clock.now() }) // the fallback model while the plan is out of usage
   const plain = !!repo && vcsOf(repo) === 'none'
   if (!ctx.agents.get(o.agentId)) throw new HttpError(404, 'No such Bot')
   const idle = !o.prompt.trim() && !o.resume // no brief: the folder opens (files, diff, terminal) and nothing is sent until someone types
@@ -1991,7 +1995,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
   // .env and the like, before anything runs in the new worktree; only for work the owner started from their own words
   const included = repo && madeWt && !o.scratch && o.origin === 'user' && !o.tainted ? await copyIncluded(repo.path, madeWt).then(copiedLine, () => undefined) : undefined
   const rec: Rec = {
-    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode, ...(o.ownerMode ? { ownerMode: true as const } : {}) } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(plain ? { vcs: 'none' as const } : {}), ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || (idle ? '' : 'Continue.'), ...(start.model ? { model: start.model } : {}), ...(start.usingFallback ? { usingFallback: start.usingFallback } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), ...(engine === 'claude-code' && (o.cc || autoCompactAt) ? { cc: { ...o.cc, ...(autoCompactAt && o.cc?.autocompact === undefined ? { autocompact: autoCompactAt } : {}) } } : {}), ...(o.bypass ? { bypassPermissions: true as const } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
+    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode, ...(o.ownerMode ? { ownerMode: true as const } : {}) } : {}), ...(o.noSkip ? { noSkip: true as const } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(plain ? { vcs: 'none' as const } : {}), ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || (idle ? '' : 'Continue.'), ...(start.model ? { model: start.model } : {}), ...(start.usingFallback ? { usingFallback: start.usingFallback } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), ...(engine === 'claude-code' && (o.cc || autoCompactAt) ? { cc: { ...o.cc, ...(autoCompactAt && o.cc?.autocompact === undefined ? { autocompact: autoCompactAt } : {}) } } : {}), ...(o.bypass ? { bypassPermissions: true as const } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo?.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
   if (task) { rec.taskFolder = task.root; rec.taskRepos = task.repos; if (task.extraDirs.length && engine === 'claude-code') rec.cc = { ...rec.cc, addDirs: [...(rec.cc?.addDirs ?? []), ...task.extraDirs] } } // folders outside the project folder are the agent's extra folders
@@ -2250,7 +2254,7 @@ async function liftKept(ctx: Ctx, s: Rec, early: boolean): Promise<void> {
   if (lifting.has(s.id)) return
   lifting.add(s.id)
   try {
-    if (!early) clearLimited(s.engine ?? 'claude-code')
+    if (!early) clearLimited(limitKey(s))
     const r = await resume(ctx, s.id, CONTINUE_AFTER_PAUSE, undefined, undefined, { from: 'system', quiet: true })
     if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Try again once memory is free.`)
     const l = livesOf(ctx).get(s.id)

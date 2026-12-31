@@ -25,15 +25,15 @@ const open = async (page: Page, env: Env) => {
 
 test.beforeEach(async ({ page: _page, env }) => { // page first: its fixture puts the Bots back to their defaults when a new file starts
   const m = await main(env)
-  await api(env, 'PATCH', `/api/agents/${m.id}`, { autonomy: 'careful', skipPermissions: false, autoMode: false, planMode: false })
+  await api(env, 'PATCH', `/api/agents/${m.id}`, { autonomy: 'careful', skipPermissions: false, autoMode: false, planMode: false, lasting: true }) // lasting: the Bot's own mode too, which Bot settings shows
 })
 test.afterEach(async ({ env }) => { await layout(env, 'full') })
 
 test('simple message box (the default): the main Bot has a way to set the mode, and Auto sticks', async ({ page, env }, info) => {
   await layout(env, 'simple')
   const m = await open(page, env)
-  await box(page).getByRole('button', { name: 'Attach files, mode and model' }).click()
-  await page.getByRole('menuitem', { name: /^Mode: Ask first/ }).click()
+  await expect(chip(page)).toHaveAccessibleName('Mode: Ask first') // shown even when it is the usual one
+  await chip(page).click()
   await shoot(page, 'simple-menu', info.project.name)
   await page.getByRole('menuitemcheckbox', { name: /^Auto/ }).click()
   await expect(chip(page)).toHaveAccessibleName('Mode: Auto')
@@ -65,7 +65,8 @@ test('full message box: chip picks Auto and Act, survives reload, Mod+Shift+M cy
 })
 
 const settingsBox = (page: Page) => page.getByTestId('bot-settings')
-const modeSelect = (page: Page) => settingsBox(page).getByLabel('Permission mode')
+const modes = (page: Page) => settingsBox(page).getByRole('radiogroup', { name: 'Permission mode' })
+const mode = (page: Page, name: string) => modes(page).getByRole('radio', { name, exact: true })
 // At 900x600 Bot settings is a tab that covers the chat: close it to get back to the composer.
 const backToChat = async (page: Page) => {
   await page.keyboard.press('Escape')
@@ -74,20 +75,19 @@ const backToChat = async (page: Page) => {
   await expect(box(page)).toBeVisible()
 }
 
-test('Bot settings: Permission mode is on the General tab (not under More), sticks across New chat and reload, and matches the chat chip', async ({ page, env }, info) => {
+test('Bot settings: the Permissions tab lists the modes, a pick sticks across New chat and reload, and a chat that differs says so', async ({ page, env }, info) => {
   await layout(env, 'full')
   const m = await open(page, env)
-  await openBotEditor(page, m.id, 'General')
-  await expect(modeSelect(page)).toBeVisible()
-  await expect(settingsBox(page).locator('details.ed-more')).not.toHaveAttribute('open', '')
-  await expect(modeSelect(page).locator('option')).toHaveText(['Ask first', 'Auto (review, then act)', 'Act on its own', 'Skip permissions'])
-  await expect(modeSelect(page)).toHaveValue('ask')
-  await shoot(page, 'bot-settings-general', info.project.name)
+  await openBotEditor(page, m.id, 'Permissions')
+  await expect(modes(page).getByRole('radio')).toHaveCount(4)
+  for (const name of ['Ask first', 'Auto (review, then act)', 'Act on its own', 'Skip permissions']) await expect(mode(page, name)).toBeVisible()
+  await expect(mode(page, 'Ask first')).toBeChecked()
+  await shoot(page, 'bot-settings-permissions', info.project.name)
 
-  await modeSelect(page).selectOption('review')
+  await mode(page, 'Auto (review, then act)').click()
   await expect.poll(async () => (await main(env)).autoMode).toBe(true)
   expect((await main(env)).autonomy).toBe('balanced')
-  await expect(settingsBox(page).getByText(/A reviewer checks writes and sends/)).toBeVisible()
+  await expect(mode(page, 'Auto (review, then act)')).toBeChecked()
   await shoot(page, 'bot-settings-auto', info.project.name)
   await backToChat(page)
   await expect(chip(page)).toHaveAccessibleName('Mode: Auto') // the chat shows it at once
@@ -96,10 +96,10 @@ test('Bot settings: Permission mode is on the General tab (not under More), stic
   await chip(page).click()
   await page.getByRole('menuitemcheckbox', { name: /^Ask first/ }).click()
   await expect.poll(async () => (await main(env)).autonomy).toBe('careful')
-  await openBotEditor(page, m.id, 'General')
-  await expect(modeSelect(page)).toHaveValue('ask') // shows the chat's mode, and says new chats differ
-  await expect(settingsBox(page).getByText('New chats start with Auto.')).toBeVisible()
-  await expect(settingsBox(page).getByRole('button', { name: 'Keep for new chats' })).toBeVisible()
+  await openBotEditor(page, m.id, 'Permissions')
+  await expect(mode(page, 'Auto (review, then act)')).toBeChecked() // the Bot's own mode, not this chat's
+  await expect(settingsBox(page).getByText('This chat is set to Ask first. New chats start with Auto.')).toBeVisible()
+  await expect(settingsBox(page).getByRole('button', { name: 'Use Auto here too' })).toBeVisible()
   await shoot(page, 'bot-settings-chat-pick', info.project.name)
   await backToChat(page)
   await api(env, 'POST', `/api/agents/${m.id}/fresh`)
@@ -108,24 +108,24 @@ test('Bot settings: Permission mode is on the General tab (not under More), stic
   await page.locator(`.rail-bot[data-id="${m.id}"]`).click()
   await backToChat(page)
   await expect(chip(page)).toHaveAccessibleName('Mode: Auto')
-  await openBotEditor(page, m.id, 'General')
-  await expect(modeSelect(page)).toHaveValue('review')
+  await openBotEditor(page, m.id, 'Permissions')
+  await expect(mode(page, 'Auto (review, then act)')).toBeChecked()
 })
 
 test('Bot settings: Act on its own asks first; Skip permissions asks with the danger confirm', async ({ page, env }) => {
   await layout(env, 'full')
   const m = await open(page, env)
-  await openBotEditor(page, m.id, 'General')
-  await modeSelect(page).selectOption('act')
+  await openBotEditor(page, m.id, 'Permissions')
+  await mode(page, 'Act on its own').click()
   const dialog = page.getByRole('dialog', { name: 'Act on its own?' })
   await expect(dialog).toBeVisible()
   await dialog.getByRole('button', { name: 'Turn on', exact: true }).click()
   await expect.poll(async () => (await main(env)).autonomy).toBe('high')
-  await modeSelect(page).selectOption('skip')
+  await mode(page, 'Skip permissions').click()
   const danger = page.getByRole('alertdialog', { name: 'Skip permissions?' })
   await expect(danger).toBeVisible()
   await danger.getByRole('button', { name: 'Cancel' }).click()
-  await expect(modeSelect(page)).toHaveValue('act')
+  await expect(mode(page, 'Act on its own')).toBeChecked()
   await settingsBox(page).getByRole('switch', { name: 'Plan first' }).click()
   await expect.poll(async () => !!(await api(env, 'GET', '/api/agents')).find((a: any) => a.id === m.id).planMode).toBe(true)
 })

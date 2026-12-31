@@ -124,7 +124,7 @@ export function SafetyPage(props: PageProps) {
       {own.length > 0 && (
         <p className="hint">
           {own.length === 1 ? t('1 Bot has its own level: ') : `${own.length} Bots have their own level: `}
-          {own.map((b, i) => <span key={b.id}>{i > 0 && ', '}<Button variant="ghost" size="sm" onClick={() => setEditor({ agent: b, tab: 'general', more: true })}>{b.name}</Button></span>)}
+          {own.map((b, i) => <span key={b.id}>{i > 0 && ', '}<Button variant="ghost" size="sm" onClick={() => setEditor({ agent: b, tab: 'permissions' })}>{b.name}</Button></span>)}
         </p>
       )}
       <div className="stack gap"><span className="item-title">{t('Always ask me before')}</span><DangerList save={save} /></div>

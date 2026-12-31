@@ -74,9 +74,8 @@ test('"Always allow" saves the one tool it names, it is listed on the Bot, and r
   await expect(card).toHaveCount(0)
   const tools = async () => (await api<any[]>(env, '/api/agents')).find((a) => a.id === id).allowTools ?? []
   await expect.poll(tools).toEqual(['box_shell'])
-  await openBotEditor(page, id)
+  await openBotEditor(page, id, 'Permissions')
   const list = page.locator('fieldset[data-setting="autonomy.standing"]')
-  await page.locator('summary', { hasText: /^More$/ }).filter({ visible: true }).last().click()
   await expect(list).toContainText('Running commands on its computer')
   await list.scrollIntoViewIfNeeded()
   await shot(page, 'always-listed')

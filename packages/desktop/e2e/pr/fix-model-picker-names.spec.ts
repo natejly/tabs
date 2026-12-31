@@ -52,7 +52,7 @@ test('chat: names are whole, and the button stays when the Bot\'s own model is p
     const chip = box.getByRole('button', { name: /^Model:/ })
     const pop = page.getByRole('dialog', { name: 'Choose a model' })
     await expect(chip).toBeVisible() // the simple message box shows the model too
-    await page.locator(`${SHOWN_CHAT} form`).getByRole('button', { name: 'Attach files, mode and model' }).click()
+    await page.locator(`${SHOWN_CHAT} form`).getByRole('button', { name: 'Attach files, model and context' }).click()
     await page.getByRole('menuitem', { name: /^Model/ }).click()
     await pop.waitFor()
     await page.waitForTimeout(300)

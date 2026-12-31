@@ -46,7 +46,7 @@ export const Switch = forwardRef<HTMLInputElement, Native & { checked: boolean; 
 })
 
 /**
- * Pick-one list: a radio group over native radios, so Tab lands on the chosen option and the arrow keys move and choose. Each row is 32px with a 24px hit area.
+ * Pick-one list: a radio group over native radios, so Tab lands on the chosen option and the arrow keys move and choose. Each row is 32px with a 24px hit area; `desc` adds a line under the label for a choice that needs explaining.
  * @example
  * <RadioGroup label="Sync" value={mode} options={[{ value: 'auto', label: 'Automatic' }, { value: 'manual', label: 'Manual' }]} onChange={setMode} />
  */
@@ -54,22 +54,22 @@ export function RadioGroup<T extends string>({ label, value, options, onChange, 
   /** Accessible name of the group. */
   label: string
   value: T
-  options: { value: T; label: ReactNode; disabled?: boolean }[] | readonly T[]
+  options: { value: T; label: ReactNode; desc?: ReactNode; disabled?: boolean }[] | readonly T[]
   onChange: (v: T) => void
   disabled?: boolean
   className?: string
 }) {
   const name = useId()
-  const opts = (options as unknown[]).map((o) => (typeof o === 'string' ? { value: o as T, label: o as ReactNode, disabled: false } : (o as { value: T; label: ReactNode; disabled?: boolean })))
+  const opts = (options as unknown[]).map((o) => (typeof o === 'string' ? { value: o as T, label: o as ReactNode } : o) as { value: T; label: ReactNode; desc?: ReactNode; disabled?: boolean })
   return (
     <div className={cx('ui-radios', className)} role="radiogroup" aria-label={label}>
-      {opts.map((o) => (
-        <label key={o.value} className="ui-row" data-disabled={disabled || o.disabled || undefined}>
+      {opts.map((o, i) => (
+        <label key={o.value} className={cx('ui-row', !!o.desc && 'has-desc')} data-disabled={disabled || o.disabled || undefined}>
           <span className="ui-hit">
-            <input type="radio" name={name} value={o.value} checked={o.value === value} disabled={disabled || o.disabled} onChange={() => onChange(o.value)} />
+            <input type="radio" name={name} value={o.value} checked={o.value === value} disabled={disabled || o.disabled} onChange={() => onChange(o.value)} {...(o.desc ? { 'aria-labelledby': `${name}-${i}`, 'aria-describedby': `${name}-${i}d` } : {})} />
             <span className="ui-box ui-radio" aria-hidden="true"><i /></span>
           </span>
-          <span className="ui-row-label">{o.label}</span>
+          <span className="ui-row-label">{o.desc ? <><span id={`${name}-${i}`}>{o.label}</span><span className="ui-row-desc" id={`${name}-${i}d`}>{o.desc}</span></> : o.label}</span>
         </label>
       ))}
     </div>

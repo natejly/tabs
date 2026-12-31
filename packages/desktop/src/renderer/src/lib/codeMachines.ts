@@ -3,6 +3,9 @@ import { CODE_LOCAL_MACHINE, type CodeMachine, type CodeRepo, type Platform } fr
 /** Pure rules for the coding environment picker (which computer a session runs on). */
 export const platformLabel = (p: Platform | string): string => (p === 'darwin' ? 'Mac' : p === 'linux' ? 'Linux' : p === 'win32' ? 'Windows' : String(p))
 
+/** Sent as the computer of a start: the server picks from the owner's ranked list (place.ts). */
+export const AUTO_MACHINE = 'auto'
+
 export interface EnvOption { value: string; label: string; disabled?: boolean; reason?: string }
 /** One select row: "Name · Linux · online"; an offline or unable computer is disabled and says why. */
 export function envOptions(ms: CodeMachine[]): EnvOption[] {

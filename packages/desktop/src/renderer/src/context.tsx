@@ -62,7 +62,7 @@ import { t as tl } from '../../shared/i18n'
 export type { View }
 /** `by`: who wrote the version. `meta`: its pin or live-refresh link changed (no new version). */
 export type CanvasMsg = { type: 'updated'; id: string; version: number; by?: 'agent' | 'owner' } | { type: 'deleted'; id: string } | { type: 'meta'; id: string }
-export type BotEditorState = null | { mode?: 'bot'; agent?: Agent; /** Tab to open first (e.g. 'proactivity'). */ tab?: BotTab; /** Open the General tab's "More" group (a search result for the model or permissions row). */ more?: boolean }
+export type BotEditorState = null | { mode?: 'bot'; agent?: Agent; /** Tab to open first (e.g. 'proactivity'). */ tab?: BotTab; }
 export const nameForId = (agents: Agent[], crews: Crew[], id?: string): string => agents.find((a) => a.id === id)?.name ?? crews.find((c) => c.id === id)?.name ?? 'Bot'
 
 /** Toast an action failure; it stays until dismissed. For non-component code: `.catch(notifyError)`. */
@@ -354,7 +354,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const setEditor = useCallback((e: BotEditorState) => {
     if (!e?.agent) return setEditorState(e)
     select(e.agent.id)
-    aimSettings(e.agent.id, { tab: e.tab, more: e.more })
+    aimSettings(e.agent.id, { tab: e.tab })
     openPanel(e.agent.id, 'Details')
   }, [select])
   useEffect(() => noteSelected(selectedId), [selectedId])

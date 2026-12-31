@@ -1,4 +1,4 @@
-import { LOAD_WEIGHT_LABELS, LOAD_WEIGHTS, PAIR_SCOPE_LABELS, type BindStatus, type CommandsSetting, type Device, type JoinResult, type PairStartResponse, type TailscaleStatus } from '@tabs/protocol'
+import { PAIR_SCOPE_LABELS, type BindStatus, type CommandsSetting, type Device, type JoinResult, type PairStartResponse, type TailscaleStatus } from '@tabs/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText, getConnection } from '../../api'
 import { useApp } from '../../context'
@@ -114,30 +114,6 @@ export function DevicesPage() {
         ? <AddPhoneDialog onClose={() => { setAddPhone(false); load() }}>{(again, typing) => <PairDevice typed auto={typing} onOpen={again} />}</AddPhoneDialog>
         : <Dialog title={t('Add a phone')} size="md" onClose={() => { setAddPhone(false); load() }}><PairDevice title={t('Pairing code')} /></Dialog>)}
     </>
-  )
-}
-
-/** Settings > Serving > More: new coding sessions go to the least busy computer. */
-export function LoadBalancing() {
-  const { settings, patchSettings } = useApp()
-  const [devices, setDevices] = useState<Device[]>([])
-  const [err, setErr] = useState<string | null>(null)
-  useEffect(() => { if (settings.loadBalancing) api.devices().then(setDevices).catch((e) => setErr(errText(e))) }, [settings.loadBalancing])
-  const save = (patch: Parameters<typeof patchSettings>[0]) => { setErr(null); patchSettings(patch).catch((e) => setErr(errText(e))) }
-  return (
-    <Sec title={t('Load balancing')} setting="devices.load-balancing">
-      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      <SettingRow label={t('Spread sessions across computers')} desc={t('New sessions go to the least busy computer that has the project.')}>
-        <Switch checked={settings.loadBalancing} label={t('Spread sessions across computers')} onChange={(on) => save({ loadBalancing: on })} />
-      </SettingRow>
-      {settings.loadBalancing && devices.filter((d) => d.canRunAgents && d.kind !== 'phone').map((d) => (
-        <Field key={d.id} label={d.label}>{(id) => (
-          <select id={id} value={settings.loadWeights[d.id] ?? 'normal'} onChange={(e) => save({ loadWeights: { ...settings.loadWeights, [d.id]: e.target.value as (typeof LOAD_WEIGHTS)[number] } })}>
-            {LOAD_WEIGHTS.map((w) => <option key={w} value={w}>{LOAD_WEIGHT_LABELS[w]}</option>)}
-          </select>
-        )}</Field>
-      ))}
-    </Sec>
   )
 }
 

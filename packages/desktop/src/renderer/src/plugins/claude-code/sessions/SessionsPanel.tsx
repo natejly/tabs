@@ -32,6 +32,9 @@ import { Pinned, RailLines, RowCard, RowLines } from './RowLines'
 import { RAIL_MIN, setRail, useRail } from './rail'
 import { useWidth } from '../tab/ComposerContext'
 import { useCodeTheme } from '../useCodeTheme'
+import { nativeOpen, resumeCommand } from '../nativeApp'
+import { openNative } from '../openNative'
+import { useHereCheck } from '../useCodeMachines'
 import { byDate, byProject, inScope, moveBefore, moveFolder, rangeIds, recent, scopeOptions, snippetParts, stateLabel, stateOf, sweepRange, type RepoInfo, type SortBy } from './model'
 import { canMoveAway, copyText, copyPr, groupMany, markUnread, pinMany, regenTitles, settleMany, currentSessionId } from './actions'
 import { Capped, groupMark, ProjectMark, SectionHead } from './Folders'
@@ -273,6 +276,11 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
   }
 
   const copy = (ss: CodeSession[], what: 'id' | 'path' | 'branch') => copyText(ss.map((s) => (what === 'id' ? s.id : what === 'path' ? s.cwd : s.branch ?? '')).filter(Boolean).join('\n'), what === 'id' ? 'the thread ID' : what === 'path' ? 'the path' : 'the branch')
+  const isHere = useHereCheck()
+  const nativeItems = (s: CodeSession): MenuEntry[] => {
+    const n = window.desktop?.coding ? nativeOpen(s, isHere(s)) : undefined
+    return n ? [{ label: t('Open in {app}', { app: n.app }), icon: 'popout', ...(n.why ? { disabled: true, desc: n.why } : {}), onSelect: () => void openNative(s).catch(fail) }] : []
+  }
   const menuItems = (ss: CodeSession[]): MenuEntry[] => {
     const one = ss.length === 1 ? ss[0]! : undefined
     const n = ss.length > 1 ? ` (${ss.length})` : ''
@@ -301,13 +309,14 @@ export function SessionsPanel({ agent, rail }: { agent: Agent; /** Drawn as the 
     }
     if (one) {
       items.push('sep',
+        ...nativeItems(one),
         { label: t('Copy link'), icon: 'copy', onSelect: () => copyText(threadLink(one), t('the session link')) },
         ...(one.peer ? [] : [{ label: t('Move to project…'), icon: 'folder' as const, disabled: one.live && one.state !== 'idle', onSelect: () => setMoving({ s: one, to: '' }) }]),
         ...(one.scratch ? [{ label: t('Turn into project…'), disabled: one.live, onSelect: () => setPromoting(one) }] : one.peer ? [] : [{ label: t('New session on this worktree'), icon: 'plus' as const, onSelect: () => run(startHere(one).then(load)) }]),
         { label: t('Link pull request…'), onSelect: () => emit('code:link-pr', { id: one.id }) },
         ...(canMoveAway(one) ? [{ label: t('Continue on another computer…'), icon: 'laptop' as const, onSelect: () => emit('code:continue', { id: one.id }) }] : []),
         { label: t('Copy'), icon: 'copy', sub: [
-          { label: t('Link'), onSelect: () => copyText(threadLink(one), t('the session link')) }, { label: t('Thread ID'), onSelect: () => copy(ss, 'id') }, { label: t('Path'), onSelect: () => copy(ss, 'path') }, { label: t('Branch'), disabled: !one.branch, onSelect: () => copy(ss, 'branch') },
+          { label: t('Link'), onSelect: () => copyText(threadLink(one), t('the session link')) }, { label: t('Thread ID'), onSelect: () => copy(ss, 'id') }, { label: t('Path'), onSelect: () => copy(ss, 'path') }, { label: t('Terminal command'), disabled: !resumeCommand(one), onSelect: () => copyText(resumeCommand(one)!, t('the command that continues it in a terminal')) }, { label: t('Branch'), disabled: !one.branch, onSelect: () => copy(ss, 'branch') },
           { label: t('Pull request link'), shortcut: forPlatform('⌘⌥C'), onSelect: () => void copyPr(one.id, 'url') }, { label: t('Pull request number'), shortcut: forPlatform('⌘⌥K'), onSelect: () => void copyPr(one.id, 'number') },
         ] },
         { label: t('Project settings'), onSelect: () => navigate('settings:coding/git') },

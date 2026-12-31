@@ -24,7 +24,8 @@ test('settingLink: finds a row by words or id, and never one that only Dev mode 
   assert.equal(settingLink('chat.composer-controls')?.label, 'Message box')
   assert.equal(settingLink('no such thing at all'), undefined)
   assert.equal(settingLink('opentelemetry export'), undefined)
-  assert.equal(settingLink('models.per-bot')?.target, 'bot:general')
+  assert.equal(settingLink('models.per-bot')?.target, 'bot:model')
+  assert.equal(settingLink('autonomy.skip-permissions')?.target, 'bot:permissions')
 })
 
 test('pickModel: an id, a name or words of it; two that fit are no pick', () => {

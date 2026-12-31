@@ -80,3 +80,8 @@ html.glass .ct .ct-bubble { padding: 8px 16px; border-radius: var(--gr-bubble); 
 html.glass .ct .ct-text { align-self: stretch; max-width: 100%; box-sizing: border-box; padding: 8px 16px; background: var(--surface-2); border-radius: var(--gr-bubble); }
 html.glass .ct .ct-plan .ct-text { padding: 0; background: none; border-radius: 0; } /* a card is no reply: no bubble inside it */
 html.glass .ct .ct-text .codeblock { margin-inline: 0; }
+/* Settings > Computers for coding: the ranked list */
+.place-list { display: flex; flex-direction: column; gap: var(--s-2); margin: 0; padding: var(--s-2) 0; list-style: none; }
+.place-row { display: flex; align-items: center; gap: var(--s-2); }
+.place-row > .ui-select { width: 190px; }
+.place-row > .ui-combo { width: 110px; }

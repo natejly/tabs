@@ -48,7 +48,7 @@ export function PlanCard({ todos, dev }: { todos: PlanItem[]; dev: boolean }) {
     )
   }
   return (
-    <div className="plan-card" role="list" aria-label={tl('Plan')}>
+    <div className="plan-card g-card" role="list" aria-label={tl('Plan')}>
       {open.map(card)}
       {done.length > 0 && (
         <>

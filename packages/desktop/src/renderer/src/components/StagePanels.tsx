@@ -175,7 +175,7 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
       )}
       {/* What you set once and rarely look at stays folded, so the panel opens on the Bot and its work. */}
       <div className="bd-folds">
-        <div ref={settingsRef}><Fold id="settings" title={t('Bot settings')} force={aim?.n}><Suspense fallback={null}><BotEditor key={`${agent.id}:${aim?.n ?? 0}`} embed={{ agent, tab: aim?.tab, more: aim?.more }} /></Suspense></Fold></div>
+        <div ref={settingsRef}><Fold id="settings" title={t('Bot settings')} force={aim?.n}><Suspense fallback={null}><BotEditor key={`${agent.id}:${aim?.n ?? 0}`} embed={{ agent, tab: aim?.tab }} /></Suspense></Fold></div>
         {setup > 0 && <Fold id="setup" title={t('Computer and logins')}><PluginPanels slot="bot-setup" agentId={agent.id} /></Fold>}
         {past.length > 0 && (
           <Fold id="past" title={t('Past threads')} count={past.length}>

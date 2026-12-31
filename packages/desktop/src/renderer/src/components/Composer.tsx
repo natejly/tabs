@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
 import { cardInView, revealCard } from '../lib/transcriptScroll'
-import { isModeCycleKey, modeLabel, nextMode, updateAgentOptimistic, type ComposerMode as Mode } from '../lib/composerMode'
+import { isModeCycleKey, nextMode, updateAgentOptimistic, type ComposerMode as Mode } from '../lib/composerMode'
 import { useBotMode } from '../lib/botMode'
 import { enterSend, isApproveKey } from '../lib/choiceKeys'
 import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
@@ -35,7 +35,7 @@ import { askConfirm, Avatar, Banner, Button, CrewAvatar, Popover, Tip } from '..
 import { ContextMenu, type MenuEntry } from '../ui/Menu'
 import { ContextBar } from './ContextBar'
 import { ComposerModel, type ComposerCtl } from './ComposerModel'
-import { ComposerMode, modeItems } from './ComposerMode'
+import { ComposerMode } from './ComposerMode'
 import './composer-fidelity.css'
 import { modelOptions, useProviders } from './ModelSelect'
 
@@ -563,7 +563,7 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
   }
 
   const mac = window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
-  // The simple message box keeps the chat's controls here; each row says what it is set to now.
+  // The simple message box keeps the chat's context here, and the model as a second way in; each row says what it is set to now. The mode and the model have their own chips.
   const simple = settings.composerControls !== 'full'
   const attachItems: MenuEntry[] = [
     { label: t('Attach files…'), icon: 'file', onSelect: () => fileInput.current?.click() },
@@ -571,13 +571,12 @@ export function Composer({ history, queuedTail, agentId, crewId, isCrew, ctxTick
     ...(!simple || pages.length ? [{ label: t('Open pages'), icon: 'globe' as const, sub: pages.map((p) => ({ label: pageLabel(p), onSelect: () => pickPage(p.tabId) })) }] : []),
     ...(simple && !isCrew ? [
       'sep' as const,
-      { label: t('Mode: {mode}', { mode: modeLabel(mode, plan) }), icon: 'lock' as const, sub: modeItems(mode, plan, mac, (m) => { setMode(m).catch((e) => setError(errText(e))) }, (on) => { setPlan(on).catch((e) => setError(errText(e))) }) },
       ...(modelCtl.current ? [{ label: t('Model: {model}', { model: modelCtl.current.label }), icon: 'brain' as const, onSelect: () => modelCtl.current?.open() }] : []),
       ...(ctxCtl.current ? [{ label: t('Context: {used}', { used: ctxCtl.current.label }), icon: 'info' as const, onSelect: () => ctxCtl.current?.open() }] : []),
     ] : []),
   ]
   const plusMenu = pages.length > 0 || (simple && !isCrew)
-  const plusLabel = simple && !isCrew ? t('Attach files, mode and model') : pages.length ? t('Attach') : t('Attach files')
+  const plusLabel = simple && !isCrew ? t('Attach files, model and context') : pages.length ? t('Attach') : t('Attach files')
   const stash = useComposerStash({
     mac, glass,
     snapshot: () => { const refs = docs.flatMap((d) => (d.ref ? [d.ref] : [])); return text.trim() || refs.length || images.length ? { text, docs: refs, images, meta: chips } : null },

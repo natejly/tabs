@@ -37,9 +37,9 @@ Type in the composer and press Enter to send (Shift+Enter adds a new line). Past
 - Select words in a reply to Quote, Explain, Shorten, Rewrite or Copy them. All but Copy fill the message box; you send. In a long chat the right edge lists your questions, to jump to one.
 - If a send fails, Retry sends that same message again, once. Text you have typed since stays in the box. The banner says "Something went wrong." The same sentence is used when a chat will not load. Dev mode shows the server's own words.
 
-- **Model and permission mode**: two buttons beside the text in every Bot's message box show what this chat uses now. Click one to change it for this chat. The **+** menu has the same two, and the context meter.
+- **Model and permission mode**: two buttons beside the text in every Bot's message box show what this chat uses now. Click one to change it for this chat. The **+** menu also opens the model list and the context meter.
 - **Message box size**: Settings > Chat > Message box. **Simple** (the default) is one line, with context in the + menu. **Full** is taller and shows context too.
-- **For every chat with one Bot**: Bot settings > General has **Permission mode** at the top and **Model** under More. For every Bot: Settings > Safety and Settings > Models.
+- **For every chat with one Bot**: **Bot settings > Permissions** and **Bot settings > Model** (press **Advanced** if you don't see them). For every Bot: Settings > Safety and Settings > Models.
 - **Ask the Bot for the buttons**: say "switch the model" or "where is that setting", and it can post a card (`show_controls`) with the model, thinking effort and permission mode of this chat, or a link to one setting. Only your click changes anything. The card needs the Tabs app on the computer that is your home device; a phone shows it as text.
 
 ## Slash commands
