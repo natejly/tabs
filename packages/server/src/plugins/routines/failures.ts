@@ -1,8 +1,11 @@
 import type { InboxFix, InboxItem, InboxPublish } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { clean } from '../../inbox.js'
+import { redactSecrets } from '../../redact.js'
 import { NotStarted } from '../claude-code/routinerun.js'
-import { doneEvents, holdOf, setResume } from './hold.js'
+import { doneEvents, holdOf, setResume, waitsForOwner } from './hold.js'
+import { listRuns, RUNS_KEEP, type RunRec } from './runs.js'
 import type { Notifier, Stored } from './triggers.js'
 
 /** Why an unattended run did not happen, in the kinds the owner can act on. By-design skips (off, quiet hours, nothing to do, rate limit) never come here. `budget` is historical: a card a spending limit left behind, cleared like the rest. `off` is no failure: errors paused the routine and no other card says so. */
@@ -112,6 +115,9 @@ const cardsOf = (ctx: Ctx, routineId: string): { item: InboxItem; members?: Memb
   return [...(own ? [{ item: own }] : []), ...(shared ? [{ item: shared, members: membersOf(ctx, w) }] : [])]
 })
 
+/** Does an open card speak for this routine? */
+export const hasCard = (ctx: Ctx, routineId: string): boolean => cardsOf(ctx, routineId).length > 0
+
 /** Errors do not keep this routine off (any more): its cards stop saying so. What they say about the failure still holds. */
 function unsayPaused(ctx: Ctx, routineId: string): void {
   for (const { item, members = {} } of cardsOf(ctx, routineId)) {
@@ -160,11 +166,18 @@ function leave(ctx: Ctx, routineId: string, why: Why): void {
   kvSet(ctx.db, countKey(routineId, why), '0')
   const cur = ctx.inbox.get(id(ALL, why))
   if (!cur) return
-  const ids = Object.keys(rest)
-  if (!ids.length) return ctx.inbox.retract(id(ALL, why))
-  const names = ids.map((x) => rest[x]!.name).join(', ')
-  const reason = cur.title.slice(cur.title.indexOf(': ') + 2)
-  ctx.inbox.publish({ ...cur, title: `${ids.length > 1 ? `${ids.length} routines` : names} did not run: ${reason}`, summary: `Still waiting: ${names}.${pausedText(ctx, rest)}${ids.some((x) => rest[x]!.acted) ? ` ${MAY_HAVE_ACTED}` : ''}` })
+  if (!Object.keys(rest).length) return ctx.inbox.retract(id(ALL, why))
+  stillWaiting(ctx, cur, rest)
+}
+
+/** After the last ` did not run: `: the name before it may hold any words. */
+const reasonIn = (title: string): string => title.split(' did not run: ').at(-1)!
+
+/** Write a shared card again for the routines it still stands for. */
+function stillWaiting(ctx: Ctx, cur: InboxItem, members: Members, reason = reasonIn(cur.title)): void {
+  const ids = Object.keys(members)
+  const names = ids.map((x) => members[x]!.name).join(', ')
+  ctx.inbox.publish({ ...cur, title: `${ids.length > 1 ? `${ids.length} routines` : names} did not run: ${reason}`, summary: `Still waiting: ${names}.${pausedText(ctx, members)}${ids.some((x) => members[x]!.acted) ? ` ${MAY_HAVE_ACTED}` : ''}` })
 }
 
 /** Inbox `act` for the card's buttons. A second press starts nothing: a routine already running is left alone. */
@@ -185,11 +198,13 @@ export async function actOn(ctx: Ctx, item: InboxItem, actionId: string): Promis
   }
 }
 
-/** Does any open card of this routine say that a repeat could double something? */
+/** Does the card say that a repeat could double something? The button too: a long error can push the sentence out of the summary. */
+const warns = (card: InboxItem): boolean => card.summary.includes(MAY_HAVE_ACTED) || !!card.actions?.some((a) => a.id === 'run' && a.label === 'Run again')
+
+/** Does any open card of this routine say so? */
 const mayDouble = (ctx: Ctx, routineId: string): boolean => WHYS.some((w) => {
   const card = ctx.inbox.get(id(routineId, w))
-  // The button too: a long error can push the sentence out of the summary.
-  return !!card && (card.summary.includes(MAY_HAVE_ACTED) || !!card.actions?.some((a) => a.id === 'run' && a.label === 'Run again'))
+  return !!card && warns(card)
     || (SHARED.includes(w) && !!ctx.inbox.get(id(ALL, w)) && !!membersOf(ctx, w)[routineId]?.acted)
 })
 
@@ -213,7 +228,83 @@ export function releaseBudgetHolds(ctx: Ctx): void {
   }
 }
 
-/** Boot: keep the items of routines that still exist; items of deleted routines are retracted by core. */
+const wentWell = (x: RunRec): boolean => x.status === 'ok' || x.status === 'queued'
+
+/** When this routine last ran well, as far as is on record; 0 when it is not. */
+function lastGood(ctx: Ctx, r: Stored): number {
+  const runs = listRuns(ctx, r.id)
+  const good = runs.find(wentWell)
+  if (good) return good.endedAt ?? 0
+  // The record is short, and a gate script that often says no fills it with skips: the row still knows. Not with any other run on record: a crew's row says `quiet` before its run is over.
+  return runs.every((x) => x.status === 'skipped') && (r.lastResult?.outcome === 'quiet' || r.lastResult?.outcome === 'reported') ? r.lastResult.at : 0
+}
+
+/** Does an event of this routine wait with nothing that says so? A card of its own does, and closeStaleRuns puts one up for a run the app cut off. */
+const waitsUnsaid = (ctx: Ctx, r: Stored): boolean => waitsForOwner(holdOf(ctx, r.id), r.state === 'active') && !hasCard(ctx, r.id) && !listRuns(ctx, r.id).some((x) => x.status === 'running')
+
+/** A run and the card about it are written in one step, so they are at most this far apart. */
+const CARD_LAG_MS = 60_000
+/** Is what this routine did at that time off its record, which keeps only the last runs? */
+const offRecord = (ctx: Ctx, r: Stored, at: number): boolean => {
+  const runs = listRuns(ctx, r.id)
+  return runs.length >= RUNS_KEEP && runs.at(-1)!.startedAt > at
+}
+
+/** What a shared card says went wrong when no title has it whole. */
+const REASONS: Partial<Record<Why, string>> = { provider: 'the model provider could not be used', unreachable: 'the model could not be reached', plan: 'the Claude plan is out' }
+
+/**
+ * Boot, before closeStaleRuns: past fifty cards of one kind of outage, an older version gave every routine a card of its own and remembered only the last
+ * one that failed. The start closes all of them but the newest, so that one, or a new one when the owner closed it, has to name every routine that is still down.
+ */
+export function rejoinShared(ctx: Ctx): void {
+  const open = ctx.inbox.list({ includeArchived: true })
+  for (const why of SHARED) {
+    const cards = open.filter((i) => i.id === id(ALL, why))
+    const newest = ctx.inbox.get(id(ALL, why))
+    const last = membersOf(ctx, why)
+    // The newest alone is as it should be, unless it stands for nobody: then a newer one went away with its Bot.
+    if (!cards.length || (Object.keys(last).length && cards.every((c) => c.href === newest?.href))) continue
+    const members: Members = newest ? { ...last } : {} // no newest: the owner closed the card of the last one, so that one is dealt with
+    const known = Object.keys(members).length
+    const routines = (ctx.scheduler.list() as Stored[]).map((r) => ({ r, start: clean(redactSecrets(`${r.name} did not run:`), 120).slice(0, 119) })) // as a title is stored: cleaned, and cut at 120
+    const said = known ? [newest!] : [] // the cards that speak for the members
+    const used = new Set<string>()
+    for (const card of cards) {
+      // The card has no routine id: its Bot and its title tell. A crew's card is in the main Bot's chat.
+      const named = routines.filter(({ r, start }) => card.title.startsWith(start) && (card.agentId === r.agentId || !ctx.agents.get(r.agentId))).map(({ r }) => r)
+      // Of routines with one name, it is about the one whose run went wrong as it was put up (a plan that is out skips the run). A run has one card.
+      const run = named.length < 2 ? undefined : named.flatMap((r) => listRuns(ctx, r.id).filter((x) => x.endedAt && x.status === (why === 'plan' ? 'skipped' : 'failed') && !used.has(x.id)).map((x) => ({ r, id: x.id, off: Math.abs(x.endedAt! - card.createdAt) })))
+        .filter((x) => x.off < CARD_LAG_MS).sort((a, b) => a.off - b.off)[0]
+      if (run) used.add(run.id)
+      // No such run: only one whose record does not go back that far can have had it.
+      const about = named.length < 2 ? named : run ? [run.r] : named.filter((r) => offRecord(ctx, r, card.createdAt))
+      const r = about.find((x) => !last[x.id] && !members[x.id] && Number(kvGet(ctx.db, countKey(x.id, why))) && (card.createdAt > lastGood(ctx, x) || waitsUnsaid(ctx, x)))
+      if (!r) continue
+      members[r.id] = { name: r.name, agentId: r.agentId, ...(warns(card) ? { acted: true } : {}) }
+      said.push(card)
+    }
+    const ids = Object.keys(members)
+    if (ids.length === known) continue
+    kvSet(ctx.db, countKey(ALL, why), JSON.stringify(members))
+    const whole = said.find((c) => !c.title.endsWith('…'))
+    stillWaiting(ctx, { ...said[0]!, actions: buttons(ctx, ids, ids.some((x) => members[x]!.acted)) }, members, whole ? reasonIn(whole.title) : REASONS[why])
+  }
+}
+
+/**
+ * Is this a routine's own card that a good run should have taken away? An older version could not close one that had come back more than fifty times.
+ * The last result alone does not tell: a slot missed while the app was closed, or an approval nobody answered, puts a card up beside a good result.
+ */
+function outlived(ctx: Ctx, card: InboxItem): boolean {
+  const [who, why] = card.id.slice(PREFIX.length).split(':') as [string, Why]
+  const r = ctx.scheduler.get(who) as Stored | undefined
+  if (!r || autoPaused(r) || holdOf(ctx, who)?.events.length) return false
+  if (Number(kvGet(ctx.db, countKey(who, why)) ?? 1) > 1) return false // it was updated in place, so it was never lost, and may be newer than it looks
+  return card.createdAt < lastGood(ctx, r)
+}
+
+/** Boot: keep the items of routines that still exist, unless what they say is over; items of deleted routines are retracted by core. */
 export function liveItems(ctx: Ctx): InboxPublish[] {
-  return ctx.inbox.list({ includeArchived: true }).filter((i) => i.pluginId === 'routines' && i.id.startsWith(PREFIX) && onCard(ctx, i).some((x) => ctx.scheduler.get(x)))
+  return ctx.inbox.list({ includeArchived: true }).filter((i) => i.pluginId === 'routines' && i.id.startsWith(PREFIX) && onCard(ctx, i).some((x) => ctx.scheduler.get(x)) && !outlived(ctx, i))
 }

@@ -102,6 +102,7 @@ const tabsBrowser: PluginManifest = {
       else if (action.id === 'skip' || action.id === 'cancel') skipAsk(ctx, id) // 'cancel': a card posted before Skip existed
       else throw new HttpError(400, 'Unknown action')
     },
+    reconcile: () => [], // a request waits in memory only: at a start nobody is waiting behind an old card, and a run that goes on asks again
   },
   upgrades: (ctx) => [...viewUpgrades(ctx), ...peekUpgrades(ctx), ...relayUpgrades(ctx)],
   routes(app, ctx) {

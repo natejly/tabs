@@ -80,3 +80,5 @@ export function setKept(ctx: Ctx, routineId: string, refs: string[] | undefined,
 export const setSlot = (ctx: Ctx, routineId: string, agentId: string, slot: true | undefined): void => edit(ctx, routineId, agentId, (h) => ({ ...h, slot }))
 /** Does this routine run by itself later, for what it holds? */
 export const comesBack = (h: Hold | undefined): boolean => !!h && (h.resumeAt != null || !!h.slot || h.events.some((e) => e.kept))
+/** Does it hold an event that no start runs by itself, so only the owner can? What a stop kept runs once the routine is on, and a set time brings all of it. */
+export const waitsForOwner = (h: Hold | undefined, on: boolean): boolean => !!h && h.resumeAt == null && h.events.some((e) => !on || !e.kept)

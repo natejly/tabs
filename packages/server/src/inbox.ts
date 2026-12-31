@@ -67,20 +67,23 @@ export class Inbox {
     return this.ctx.agents.get(agentId) ?? this.ctx.agents.list().find((a) => a.isMain)
   }
 
-  /** The newest card for an item id (a re-surfaced item has a numbered successor). */
-  private latest(id: string): WidgetEntry | undefined {
-    let last: WidgetEntry | undefined
-    for (let g = 0; g < 50; g++) {
-      const e = this.ctx.tx.get(entryId(id, g))
-      if (!e) break
-      last = e as WidgetEntry
-    }
-    return last
+  /**
+   * The newest card for an item id (a re-surfaced item has a numbered successor) and the number the next one gets, with no limit on how often an
+   * item comes back. Numbers can have holes: a card goes with its Bot, and older versions then filled the hole. So the newest is the last one written, not the highest number.
+   */
+  private cards(id: string): { last?: WidgetEntry; next: number } {
+    const first = entryId(id, 0)
+    // One range of the primary key holds them all: `first`, `first-1`, `first-2`, ... ('.' sorts right after '-').
+    const r = this.ctx.db.prepare(`SELECT e.data, m.top FROM (SELECT MAX(rowid) AS at, MAX(CAST(substr(entry_id,?) AS INTEGER)) AS top FROM entries WHERE entry_id>=? AND entry_id<?) m JOIN entries e ON e.rowid=m.at`)
+      .get(first.length + 2, first, `${first}.`) as { data: string; top: number } | undefined
+    return r ? { last: JSON.parse(r.data) as WidgetEntry, next: r.top + 1 } : { next: 0 }
   }
-  private gen(id: string): number {
-    let g = 0
-    while (this.ctx.tx.get(entryId(id, g))) g++
-    return g
+  private latest(id: string): WidgetEntry | undefined { return this.cards(id).last }
+
+  /** Every notice card that was not closed, last touched first, optionally of one Bot. */
+  private unclosed(agentId?: string): WidgetEntry[] {
+    const rows = this.ctx.db.prepare(`SELECT data FROM entries WHERE kind='widget' AND json_extract(data,'$.body.type')=?${agentId ? ' AND agent_id=?' : ''} ORDER BY updated_seq DESC`).all(NOTICE, ...(agentId ? [agentId] : []))
+    return rows.map((r) => JSON.parse((r as { data: string }).data) as WidgetEntry).filter((e) => !(e.body.data as NoticeData).closed)
   }
 
   /** Only an approval card of a built-in plugin that declares `inbox.approvalSummaryMax` may exceed the default; the value is clamped to [default, ceiling]. */
@@ -109,7 +112,7 @@ export class Inbox {
       ...(p.actions ? { actions: p.actions.slice(0, 6).map(({ url, navigate, ...a }) => ({ ...a, label: clean(a.label, 40), ...(url && url.length <= 2000 && /^https:\/\/[^\s]+$/.test(url) ? { url } : {}), ...(navigate && navigable(navigate) ? { navigate } : {}) })) } : {}),
     }
     if (p.carded || HAS_CARD.test(p.id)) return { ...data, agentId: bot.id, href: p.href, createdAt: data.createdAt! }
-    const cur = this.latest(p.id)
+    const { last: cur, next } = this.cards(p.id)
     if (p.quiet || !p.actions?.length) {
       // Nothing for the owner to click: keep the state, post no card, and (unless quiet) have the Bot say it in words.
       if (cur && !(cur.body.data as NoticeData).closed) this.close(cur, 'Updated')
@@ -128,7 +131,7 @@ export class Inbox {
       e = this.ctx.tx.update(cur.entryId, { data: { ...data, createdAt: prev.createdAt }, fallback, state: cur.body.state === 'failed' ? 'failed' : state } as never)
     } else {
       if (cur && prev && !prev.closed && cur.body.state === 'active') this.ctx.tx.update(cur.entryId, { state: 'done', note: 'Updated below', data: { ...prev, closed: true } } as never)
-      e = this.ctx.tx.add(bot.id, bot.currentSessionId, { kind: 'widget', pluginId: 'core', type: NOTICE, data, fallback, state }, undefined, entryId(p.id, cur ? this.gen(p.id) : 0))
+      e = this.ctx.tx.add(bot.id, bot.currentSessionId, { kind: 'widget', pluginId: 'core', type: NOTICE, data, fallback, state }, undefined, entryId(p.id, next))
     }
     return { ...data, agentId: bot.id, href: `chat/${bot.id}?entry=${e!.entryId}`, createdAt: data.createdAt }
   }
@@ -198,9 +201,7 @@ export class Inbox {
 
   /** Every live notice (open ones and info lines that were not retracted), newest first, optionally of one Bot. */
   list(o: { agentId?: string; includeArchived?: boolean } = {}): InboxItem[] {
-    const rows = this.ctx.db.prepare(`SELECT data FROM entries WHERE kind='widget' AND json_extract(data,'$.body.type')=?${o.agentId ? ' AND agent_id=?' : ''} ORDER BY updated_seq DESC`).all(NOTICE, ...(o.agentId ? [o.agentId] : []))
-    const cards = rows.map((r) => JSON.parse((r as { data: string }).data) as WidgetEntry).filter((e) => !(e.body.data as NoticeData).closed)
-      .map((e) => ({ ...(e.body.data as NoticeData), agentId: e.agentId, href: `chat/${e.agentId}?entry=${e.entryId}` }))
+    const cards = this.unclosed(o.agentId).map((e) => ({ ...(e.body.data as NoticeData), agentId: e.agentId, href: `chat/${e.agentId}?entry=${e.entryId}` }))
     return [...[...this.soft.values()].filter((i) => !o.agentId || i.agentId === o.agentId).reverse(), ...cards]
   }
 
@@ -211,6 +212,23 @@ export class Inbox {
       return { ...d, agentId: e.agentId, href: `chat/${e.agentId}?entry=${e.entryId}`, createdAt: d.createdAt }
     })
     return [...[...this.soft.values()].filter((i) => i.actionable && (!agentId || i.agentId === agentId)), ...cards]
+  }
+
+  /**
+   * Boot: a notice has one open card, the newest. A version that lost track of a notice after fifty cards left every later one open, and nothing could
+   * close them. The newest stays: its plugin (below) or the next retract closes it when the cause is gone.
+   */
+  private closeRepeats(): void {
+    try {
+      const newest = new Map<string, string | undefined>()
+      this.ctx.db.transaction(() => {
+        for (const e of this.unclosed()) {
+          const { id } = e.body.data as NoticeData
+          if (!newest.has(id)) newest.set(id, this.latest(id)?.entryId)
+          if (newest.get(id) !== e.entryId) this.close(e, 'Updated below')
+        }
+      })()
+    } catch (e) { log.error('inbox', `[inbox] closing repeated cards failed, will retry next boot: ${e instanceof Error ? e.message : e}`) }
   }
 
   /**
@@ -225,6 +243,7 @@ export class Inbox {
 
   private reconcileAll(): void {
     const plugins = this.ctx.plugins
+    this.closeRepeats() // first: a hook may list what is open, and each id must be there once
     for (const m of plugins.list()) {
       if (!m.inbox?.reconcile) continue
       try {

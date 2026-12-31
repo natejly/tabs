@@ -124,6 +124,93 @@ test('boot reconcile re-posts what still waits and closes what does not', () => 
   } finally { s.cleanup() }
 })
 
+type Cards = ReturnType<typeof mk>
+const noticesOf = (s: Cards) => s.cards().map((e) => e.body as unknown as { state: string; data: { closed?: boolean; summary: string } })
+const openOf = (s: Cards) => noticesOf(s).filter((b) => b.state === 'active' || !b.data.closed)
+const cycle = (s: Cards, n: number) => { for (let i = 0; i < n; i++) { s.ctx.inbox.publish(s.item()); s.ctx.inbox.retract('probe:1') } }
+
+test('a notice that came back 60 times still updates in place, runs its button and closes', async () => {
+  const s = mk()
+  try {
+    cycle(s, 60)
+    assert.deepEqual([s.cards().length, openOf(s).length], [60, 0])
+    s.ctx.inbox.publish(s.item())
+    const live = s.ctx.inbox.get('probe:1')
+    assert.equal(live?.href, `chat/${s.main.id}?entry=${s.cards().at(-1)!.entryId}`, 'get finds the live card')
+    s.ctx.inbox.publish(s.item({ summary: 'Still waiting' }))
+    assert.equal(s.cards().length, 61, 'a repeat adds no card')
+    assert.deepEqual(openOf(s).map((b) => b.data.summary), ['Still waiting'])
+    assert.equal(await s.ctx.inbox.act('probe:1', 'go'), true)
+    assert.deepEqual(acted, ['probe:1:go'])
+    assert.equal(openOf(s).length, 0)
+    s.ctx.inbox.publish(s.item())
+    s.ctx.inbox.retract('probe:1')
+    assert.deepEqual([s.cards().length, openOf(s).length], [62, 0])
+  } finally { s.cleanup() }
+})
+
+/** What an older version left behind: past fifty cards nothing closed the next ones, so they are all still open. */
+const stuck = (s: Cards) => {
+  cycle(s, 54)
+  for (const e of s.cards().slice(50)) s.ctx.tx.update(e.entryId, { state: 'active', note: undefined, data: { ...(e.body as { data: object }).data, closed: undefined } } as never)
+  assert.equal(openOf(s).length, 4)
+}
+
+test('boot closes the cards an older version left open past the fiftieth, except the newest while it still waits', () => {
+  const s = mk()
+  try {
+    stuck(s)
+    want = [s.item({ summary: 'Still waiting' })]
+    s.ctx.inbox.reconcile()
+    assert.equal(s.cards().length, 54, 'no new card')
+    assert.deepEqual(openOf(s).map((b) => b.data.summary), ['Still waiting'])
+    assert.equal(noticesOf(s).at(-1)!.state, 'active', 'the newest is the one that stays')
+    s.ctx.inbox.retract('probe:1')
+    assert.equal(openOf(s).length, 0, 'and it closes like any other')
+  } finally { s.cleanup() }
+})
+
+test('boot closes all of them when the cause is gone, or when the newest was already answered', async () => {
+  const s = mk()
+  try {
+    stuck(s)
+    s.ctx.inbox.reconcile() // the plugin wants none
+    assert.equal(openOf(s).length, 0)
+  } finally { s.cleanup() }
+  const t = mk()
+  try {
+    stuck(t)
+    want = [t.item({ id: 'probe:other' })]
+    await runWidgetAction(t.ctx, t.cards().at(-1)!.entryId, 'act', { action: 'go' })
+    t.ctx.inbox.reconcile()
+    assert.deepEqual(t.ctx.inbox.open().map((i) => i.id), ['probe:other'])
+  } finally { t.cleanup() }
+})
+
+test('holes in the numbers (a deleted Bot took its cards along) hide no card and give no number twice', () => {
+  const s = mk()
+  try {
+    const other = s.ctx.agents.create({ name: 'Other' })
+    const post = (agentId: string) => { s.ctx.inbox.publish(s.item({ agentId })); s.ctx.inbox.retract('probe:1') }
+    post(other.id); post(s.main.id); post(other.id); post(s.main.id)
+    const [second, fourth] = s.cards().map((e) => e.entryId)
+    s.ctx.tx.removeAgent(other.id)
+    s.ctx.inbox.publish(s.item())
+    assert.ok(s.ctx.inbox.get('probe:1'))
+    assert.equal(openOf(s).length, 1)
+    s.ctx.inbox.retract('probe:1')
+    assert.equal(openOf(s).length, 0)
+    // An older version put its next card in the hole: the last one written is the live one, whatever its number.
+    const { data } = s.cards()[0]!.body as unknown as { data: { closed?: boolean } }
+    const hole = second!.replace(/-1$/, '-2')
+    assert.ok(hole !== second && hole !== fourth)
+    s.ctx.tx.add(s.main.id, s.main.currentSessionId, { kind: 'widget', pluginId: 'core', type: 'core.notice', data: { ...data, closed: undefined }, fallback: 'x', state: 'active' } as never, undefined, hole)
+    assert.ok(s.ctx.inbox.get('probe:1'))
+    s.ctx.inbox.retract('probe:1')
+    assert.equal(openOf(s).length, 0)
+  } finally { s.cleanup() }
+})
+
 test('legacy inbox rows are re-posted once (actionable, unarchived) and the table is dropped', () => {
   const s = mk()
   try {
