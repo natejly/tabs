@@ -23,7 +23,7 @@ export function settingLink(q: string, mac = process.platform === 'darwin'): Con
 }
 
 /** One connected model by its id or by words of its name; undefined when none or more than one fits. */
-export function pickModel(list: ModelInfo[], q: string): ModelInfo | undefined {
+export function modelByName(list: ModelInfo[], q: string): ModelInfo | undefined {
   const want = norm(q)
   const exact = list.filter((m) => m.id === q || norm(m.label) === want)
   if (exact.length) return exact[0]
@@ -62,7 +62,7 @@ export const showControls: ToolDef = {
     let suggest: ControlsCard['suggest']
     if (wantModel) {
       const models = (await allProviders(c.ctx)).flatMap((p) => p.models.filter((m) => m.pays === 'plan' || p.connected))
-      const m = pickModel(models, wantModel)
+      const m = modelByName(models, wantModel)
       if (!m) throw new Error(`No single connected model matches "${wantModel}". Connected: ${models.map((x) => x.label).slice(0, 30).join(', ') || 'none'}.`)
       suggest = { model: m.id, label: m.label }
       if (!show.includes('model')) show.unshift('model')

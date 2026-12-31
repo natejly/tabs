@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { ModelInfo } from '@tabs/protocol'
 import { targetOf } from './gateapi.js'
 import { createApp } from './http.js'
-import { CONTROLS, controlsWidget, pickModel, settingLink, showControls } from './plugins/chatprefs/controls.js'
+import { CONTROLS, controlsWidget, modelByName, settingLink, showControls } from './plugins/chatprefs/controls.js'
 import { planConfig, setPlanConfig } from './plugins/claude-plan/status.js'
 import { setCliProvider } from './providers/keys.js'
 import { buildSnapshot } from './snapshot.js'
@@ -28,13 +28,13 @@ test('settingLink: finds a row by words or id, and never one that only Dev mode 
   assert.equal(settingLink('autonomy.skip-permissions')?.target, 'bot:permissions')
 })
 
-test('pickModel: an id, a name or words of it; two that fit are no pick', () => {
+test('modelByName: an id, a name or words of it; two that fit are no pick', () => {
   const list = [{ id: 'a:sonnet-5-6', label: 'Sonnet 5.6' }, { id: 'a:sonnet-5-5', label: 'Sonnet 5.5' }, { id: 'a:opus', label: 'Opus 5.6' }] as ModelInfo[]
-  assert.equal(pickModel(list, 'a:opus')?.id, 'a:opus')
-  assert.equal(pickModel(list, 'sonnet 5.6')?.id, 'a:sonnet-5-6')
-  assert.equal(pickModel(list, 'OPUS')?.id, 'a:opus')
-  assert.equal(pickModel(list, 'sonnet'), undefined)
-  assert.equal(pickModel(list, 'gemini'), undefined)
+  assert.equal(modelByName(list, 'a:opus')?.id, 'a:opus')
+  assert.equal(modelByName(list, 'sonnet 5.6')?.id, 'a:sonnet-5-6')
+  assert.equal(modelByName(list, 'OPUS')?.id, 'a:opus')
+  assert.equal(modelByName(list, 'sonnet'), undefined)
+  assert.equal(modelByName(list, 'gemini'), undefined)
 })
 
 test('show_controls posts a card and changes nothing; Done puts it away', async () => {
