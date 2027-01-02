@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { callSecret, SECRET_NAME, secretTool } from './secrettool.js'
+import { callSecret, SECRET_NAME, secretTool, writeSecretFile } from './secrettool.js'
 
 test('request_secret takes a name, a kind and a note, never a session id; an ended session is refused', async () => {
   const t = secretTool()
@@ -45,4 +45,25 @@ test('a typed secret is never shared by send_to_owner: by path, by a link, by a 
     const { ctx, cleanup } = makeCtx(new FakeClaude([]))
     try { closeBrowserMcp(ctx, sid); assert.equal(fs.existsSync(t), false) } finally { cleanup() }
   } finally { fs.rmSync(t, { recursive: true, force: true }); fs.rmSync(wt, { recursive: true, force: true }) }
+})
+
+test('the value goes to a new owner-only file in the session temp folder', async () => {
+  const fs = await import('node:fs'), path = await import('node:path'), os = await import('node:os')
+  const { dropTemp, tempOf, SECRETS_DIR } = await import('./sendmedia.js')
+  const sid = `sf-${process.pid}-${Date.now()}`, dir = path.join(tempOf(sid), SECRETS_DIR)
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-other-'))
+  try {
+    const f = writeSecretFile(sid, 'key', 'made-up-1')
+    assert.equal(f, path.join(dir, 'key')); assert.equal(fs.readFileSync(f, 'utf8'), 'made-up-1'); assert.equal(fs.statSync(f).mode & 0o777, 0o600)
+    fs.chmodSync(f, 0o644); writeSecretFile(sid, 'key', 'made-up-2') // asked for again: a new file
+    assert.equal(fs.readFileSync(f, 'utf8'), 'made-up-2'); assert.equal(fs.statSync(f).mode & 0o777, 0o600)
+    // whatever has the name is replaced, not written to
+    fs.writeFileSync(path.join(other, 'note.txt'), 'as it was')
+    fs.rmSync(f); fs.symlinkSync(path.join(other, 'note.txt'), f); writeSecretFile(sid, 'key', 'made-up-3')
+    assert.equal(fs.readFileSync(path.join(other, 'note.txt'), 'utf8'), 'as it was'); assert.ok(fs.lstatSync(f).isFile())
+    // a folder that is not a plain one is refused
+    fs.rmSync(dir, { recursive: true }); fs.symlinkSync(other, dir)
+    assert.throws(() => writeSecretFile(sid, 'key', 'made-up-4'), /not safe to use/)
+    assert.deepEqual(fs.readdirSync(other), ['note.txt'])
+  } finally { dropTemp(sid); fs.rmSync(other, { recursive: true, force: true }) }
 })

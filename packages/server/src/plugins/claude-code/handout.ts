@@ -9,10 +9,11 @@ import { HttpError } from '../../util.js'
  */
 const base = (): string => path.join(os.tmpdir(), `tabs-attach-${process.getuid?.() ?? 'u'}`)
 
-function own(dir: string): string {
+/** A plain folder of this user's own, made if missing; anything else at the name is refused. */
+export function own(dir: string): string {
   try { fs.mkdirSync(dir, { mode: 0o700 }) } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e }
   const st = fs.lstatSync(dir)
-  if (!st.isDirectory() || (process.getuid && st.uid !== process.getuid())) throw new HttpError(409, 'The attachment folder is not safe to use.')
+  if (!st.isDirectory() || (process.getuid && st.uid !== process.getuid())) throw new HttpError(409, 'The temporary folder is not safe to use.')
   return dir
 }
 

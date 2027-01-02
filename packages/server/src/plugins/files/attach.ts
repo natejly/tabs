@@ -3,7 +3,7 @@ import path from 'node:path'
 import { MESSAGE_IMAGE_BYTES, MESSAGE_IMAGES, type AttachmentRef, type ImageInput, type UploadKind, type WebPageRef } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
 import { diskFiles } from './disk.js'
-import { assertUnder, BOX_FILES, filesDir } from './paths.js'
+import { BOX_FILES, filesDir, held, heldAsync, mkHeld, rmHeld } from './paths.js'
 import { log } from '../../log.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { copyWhole, copyWholeAsync } from '../../uploads/filestream.js'
@@ -40,8 +40,9 @@ const ATT_DIR = '.attachments' // a dot folder: the files scanner, watcher and l
 export const boxPath = (a: { id: string; name: string }) => `${BOX_FILES}/${ATT_DIR}/${a.id}/${path.basename(a.name)}`
 /** A bigger copy takes long enough to notice, so it is made while the turn waits for it (`inBox`), not while the server answers the send. */
 const COPY_NOW_MAX = 64 * MB
+interface BoxTarget { root: string; dst: string; src?: string; there?: boolean }
 /** Where the copy goes, with its folder made and checked; `there` when it is already made. No `src`: the row's text is the file (empty for an empty one). */
-function boxTarget(ctx: Ctx, a: Attachment): { dst: string; src?: string; there?: boolean } {
+function boxTarget(ctx: Ctx, a: Attachment): BoxTarget {
   const root = filesDir(ctx.cfg.dataRoot, { id: a.agentId, shared: false })
   const dir = path.join(root, ATT_DIR, a.id), dst = path.join(dir, path.basename(a.name))
   // The box writes this folder: a link planted for .attachments, <id> or the file would make the host write outside it. Remove the link itself, never its target (as disk.ts hidden()).
@@ -50,20 +51,21 @@ function boxTarget(ctx: Ctx, a: Attachment): { dst: string; src?: string; there?
     cur = path.join(cur, seg)
     const st = fs.lstatSync(cur, { throwIfNoEntry: false })
     if (!st) break
-    if (st.isSymbolicLink() || (cur !== dst && !st.isDirectory())) { fs.rmSync(cur, { force: true }); break }
+    if (st.isSymbolicLink() || (cur !== dst && !st.isDirectory())) { rmHeld(root, cur); break }
   }
-  if (fs.existsSync(dst)) return { dst, there: true }
+  if (fs.existsSync(dst)) return { root, dst, there: true }
   const src = a.blobId ? blobPath(ctx.cfg.dataRoot, a.blobId) : undefined
   if (!src && !a.text && a.size) throw new Error('nothing of it is stored') // never an empty file in its place
-  fs.mkdirSync(dir, { recursive: true })
-  assertUnder(root, dir)
-  return { dst, ...(src ? { src } : {}) }
+  mkHeld(root, dir)
+  return { root, dst, ...(src ? { src } : {}) }
 }
+/** Makes the copy, in the folder that is there now and never through a link. */
+const copyNow = (t: BoxTarget, a: Attachment): void => held(t.dst, t.root, (p) => { if (t.src) copyWhole(t.src, p); else fs.writeFileSync(p, a.text, { flag: 'wx' }) })
 /** Copy of the original in the Bot's files folder (hidden), so its computer can open it. A copy, not a link: the box can write there and must not touch the blob. Best effort; returns the file (always whole) or undefined. */
 export function materialize(ctx: Ctx, a: Attachment): string | undefined {
   try {
     const t = boxTarget(ctx, a)
-    if (!t.there) { if (t.src) copyWhole(t.src, t.dst); else fs.writeFileSync(t.dst, a.text, { flag: 'wx' }) }
+    if (!t.there) copyNow(t, a)
     return t.dst
   } catch { return undefined }
 }
@@ -71,7 +73,7 @@ export function materialize(ctx: Ctx, a: Attachment): string | undefined {
 async function inBox(ctx: Ctx, a: Attachment): Promise<string> {
   try {
     const t = boxTarget(ctx, a)
-    if (!t.there) { if (!t.src) fs.writeFileSync(t.dst, a.text, { flag: 'wx' }); else if (a.size > COPY_NOW_MAX) await copyWholeAsync(t.src, t.dst); else copyWhole(t.src, t.dst) }
+    if (!t.there) { const { src } = t; if (src && a.size > COPY_NOW_MAX) await heldAsync(t.dst, t.root, (p) => copyWholeAsync(src, p)); else copyNow(t, a) }
     return `; in your computer at ${boxPath(a)}`
   } catch (e) {
     log.warn('files', `[files] an attachment was not copied into the Bot's computer: ${errMsg(e)}`)
@@ -81,7 +83,7 @@ async function inBox(ctx: Ctx, a: Attachment): Promise<string> {
 }
 /** Drops the copy made by `materialize`. */
 export const unmaterialize = (ctx: Ctx, a: Attachment): void => {
-  try { fs.rmSync(path.join(filesDir(ctx.cfg.dataRoot, { id: a.agentId, shared: false }), ATT_DIR, a.id), { recursive: true, force: true }) } catch { /* nothing to drop */ }
+  try { const root = filesDir(ctx.cfg.dataRoot, { id: a.agentId, shared: false }); rmHeld(root, path.join(root, ATT_DIR, a.id)) } catch { /* nothing to drop */ }
 }
 const line = (s: unknown, n: number): string => String(s ?? '').replace(/\s+/g, ' ').replace(/[<>]/g, '').trim().slice(0, n)
 /** The page fields a client sent with a `web` upload, bounded and one-line (page data: a page can name itself anything). Undefined when there is no address. */

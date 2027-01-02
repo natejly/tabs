@@ -15,6 +15,7 @@ import { execQuiet } from '../botcomputer/procs.js'
 import { logActivity, saveSettings, settingsOf } from '../botcomputer/state.js'
 import { push } from '../notify/push.js'
 import { fetchPage, isBlockedIp } from '../web/tools.js'
+import { inPlace, readWatchedLog } from './place.js'
 import { BRANCH, poll, REPO, type Deps } from './poll.js'
 import { clampEvery, LIMITS, sanitize, watchesOf, type Watch, type WatchKind } from './store.js'
 
@@ -31,18 +32,7 @@ export function liveDeps(ctx: Ctx, w: Watch, signal?: AbortSignal): Deps {
     git: (args) => execP('git', args, gitEnv, os.tmpdir()),
     gh: (args) => execP('gh', args, pick(['PATH', 'HOME', 'USER', 'LANG', 'XDG_CONFIG_HOME', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_HOST'])),
     fetchText: (url) => fetchPage(url, { deadlineMs: 15_000, signal }),
-    readLog: async (file, offset) => {
-      const fd = await fs.promises.open(file, 'r')
-      try {
-        const size = (await fd.stat()).size
-        const reset = offset > size && offset !== Number.MAX_SAFE_INTEGER
-        const start = reset || offset === Number.MAX_SAFE_INTEGER ? (offset === Number.MAX_SAFE_INTEGER ? size : 0) : offset
-        const n = Math.min(size - start, 256 * 1024)
-        const buf = Buffer.alloc(n)
-        if (n > 0) await fd.read(buf, 0, n, start)
-        return { size, text: buf.toString('utf8'), end: start + n, reset }
-      } finally { await fd.close() }
-    },
+    readLog: async (file, offset) => readWatchedLog(ctx, w, file, offset),
     command: async (x) => {
       const home = ensureHome(ctx, x.agentId)
       const r = await execQuiet(ctx, { agentId: x.agentId, command: x.config.command!, cwd: home, timeoutMs: 30_000 })
@@ -212,7 +202,7 @@ export async function checkWatch(ctx: Ctx, w0: Watch, o: TickOpts = {}): Promise
   const sent = w.pending && ctx.triggers.eventState(w.pending.routineId, w.pending.ref)
   if (sent === 'running') return { ...w, nextAt: now + w.everyMs } // changes fold into the next event
   if (sent === 'done') w = { ...w, state: w.pending!.state, seen: w.pending!.seen, pending: undefined }
-  const d = (o.deps ?? ((x) => liveDeps(ctx, x)))(w)
+  const d = (o.deps ?? ((x) => inPlace(ctx, x, liveDeps(ctx, x))))(w)
   let res
   try { res = await poll(w, d) } catch (e) {
     const failures = w.failures + 1

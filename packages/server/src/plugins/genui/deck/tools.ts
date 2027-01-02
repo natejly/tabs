@@ -7,7 +7,7 @@ import { S, str, type ToolCtx, type ToolDef } from '../../../tools/types.js'
 import { atomicWrite } from '../../files/disk.js'
 import { adoptDelivered, deliveredFile, postDelivered, unreadNote } from '../../files/deliver.js'
 import { noteJob, taintJob, taintReadable } from '../../files/readable.js'
-import { cleanRel, filesDir, readFileSafe } from '../../files/paths.js'
+import { cleanRel, filesDir, readFileSafe, rmHeld } from '../../files/paths.js'
 
 /**
  * Approval: deckAutoAllow (toolpipeline.ts) lets these four tools, by exact name and only as the `deck` plugin's, skip the card. They run
@@ -74,10 +74,11 @@ const build: ToolDef = {
     atomicWrite(file, script, files)
     const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: job, runtime: lock, cmd: js ? lock.node.bin : python(rt), args: [file], signal: c.signal })
     const made = changedSince(before, snapshotDir(outDir)).filter((n) => !n.includes('/') && /\.pptx$/i.test(n)) // a .pptx left by an earlier build does not count
-    if (r.killedFor === 'abort') { for (const rel of changedSince(before, snapshotDir(outDir))) if (!before.has(rel) && rel !== path.basename(file)) fs.rmSync(path.join(outDir, rel), { force: true }); throw new Error('The build was stopped') }
+    const dropNew = () => { for (const rel of changedSince(before, snapshotDir(outDir))) if (!before.has(rel) && rel !== path.basename(file)) try { rmHeld(files, path.join(outDir, rel)) } catch { /* the job folder was replaced: what is there now is not this build's */ } }
+    if (r.killedFor === 'abort') { dropNew(); throw new Error('The build was stopped') }
     if (r.code !== 0 || r.killedFor || !made.length) {
       // A failed build leaves nothing new for the files scanner to adopt later as a clean file (the script itself stays).
-      for (const rel of changedSince(before, snapshotDir(outDir))) if (!before.has(rel) && rel !== path.basename(file)) fs.rmSync(path.join(outDir, rel), { force: true })
+      dropNew()
     }
     if (r.code !== 0 || r.killedFor || !made.length) throw r.code === 0 && !r.killedFor ? new Error(`The script ran but saved no .pptx in its current directory.\n${tail(r.stdout)}`) : failure('The build', r)
     const rows = []
@@ -143,7 +144,7 @@ const view: ToolDef = {
     const mediaType = /\.png$/i.test(d.abs) ? 'image/png' : /\.jpe?g$/i.test(d.abs) ? 'image/jpeg' : undefined
     if (!mediaType) throw new Error('Only .png, .jpg and .jpeg files can be viewed')
     if (!c.attach) throw new Error('Images cannot be shown in this context')
-    const buf = readFileSafe(d.abs, MAX_IMAGE)
+    const buf = readFileSafe(d.abs, MAX_IMAGE, d.files)
     if (!buf) throw new Error(`${d.rel} cannot be read (missing, not a plain file, or over 5 MB)`)
     const magic = mediaType === 'image/png' ? [0x89, 0x50, 0x4e, 0x47] : [0xff, 0xd8, 0xff]
     if (!magic.every((b, k) => buf[k] === b)) throw new Error(`${d.rel} is not a real ${mediaType === 'image/png' ? 'PNG' : 'JPEG'} image`)

@@ -5,7 +5,7 @@ import path from 'node:path'
 import { after, test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
 import { disk } from '../../uploads/blobs.js'
-import { classify, LIMITS, mediaTool, NAME, readMedia, Refused, resolveShare, shareFiles, pageText, storePage, summarize, tempOf } from './sendmedia.js'
+import { classify, LIMITS, mediaTool, NAME, readMedia, Refused, resolveShare, shareFiles, pageText, readCapped, storePage, summarize, tempOf } from './sendmedia.js'
 
 const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(32, 1)])
 const made: string[] = []
@@ -35,6 +35,15 @@ test('a symlink that leaves the worktree is refused, one that stays is fine', ()
   refusal(() => resolveShare('esc.png', [wt]), /Outside/)
   refusal(() => resolveShare('dir/b.png', [wt]), /Outside/)
   assert.equal(resolveShare('ok.png', [wt]), path.join(wt, 'real.png'))
+})
+
+test('the file that is read is the one that was checked, also when a folder above it was replaced', () => {
+  const wt = tmp(), out = tmp()
+  fs.mkdirSync(path.join(wt, 'shots')); fs.writeFileSync(path.join(wt, 'shots', 'a.txt'), 'mine'); fs.writeFileSync(path.join(out, 'a.txt'), 'made-up-note-4417')
+  const rp = resolveShare('shots/a.txt', [wt])
+  assert.equal(readCapped(rp, 100).toString(), 'mine')
+  fs.renameSync(path.join(wt, 'shots'), path.join(wt, 'before')); fs.symlinkSync(out, path.join(wt, 'shots'))
+  assert.throws(() => readCapped(rp, 100))
 })
 
 test('secrets are refused by name, by link and by folder', () => {

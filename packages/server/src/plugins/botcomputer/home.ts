@@ -1,32 +1,43 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
+import { removeTree } from '../../regularfile.js'
 import { HttpError } from '../../util.js'
 import { real } from '../claude-code/realpath.js'
 import { secretRoots, under } from '../claude-code/secretpaths.js'
+import { ensureLogs } from './logfile.js'
 
 /** A Bot's own computer: a folder under the data root. Everything the Bot runs, clones and writes lives here; nothing of the owner's is mounted in. */
 export const DEFAULT_QUOTA_MB = 2048
 const ID = /^[A-Za-z0-9_-]{1,100}$/
 export const SUBDIRS = ['repos', 'work', 'tmp', '.config']
 
-/** `<dataRoot>/bots/<agentId>`: home/ is the Bot's HOME; logs/ holds process output the Bot cannot rewrite from its shell. */
+/** `<dataRoot>/bots/<agentId>`: home/ is the Bot's HOME; logs/ holds process output. The sandbox shows only home/. */
 export function botRoot(ctx: Ctx, agentId: string): string {
   if (!ID.test(agentId)) throw new HttpError(400, 'Bad Bot id')
   return path.join(ctx.cfg.dataRoot, 'bots', agentId)
 }
 export const homeOf = (ctx: Ctx, agentId: string): string => path.join(botRoot(ctx, agentId), 'home')
 export const logsOf = (ctx: Ctx, agentId: string): string => path.join(botRoot(ctx, agentId), 'logs')
+/** Beside the home, so out of the sandbox's reach: clones the server makes itself, until they are whole (procs.ts). */
+export const incomingOf = (ctx: Ctx, agentId: string): string => path.join(real(botRoot(ctx, agentId)), 'incoming')
+
+/** Refuses a home that is a link: everything here takes the folder it names for the Bot's own. */
+export function notInPlace(home: string): void {
+  if (fs.lstatSync(home, { throwIfNoEntry: false })?.isSymbolicLink()) throw new HttpError(409, 'The home folder is not where it should be, so nothing was done in it.')
+}
 
 export function ensureHome(ctx: Ctx, agentId: string, botName = 'Bot'): string {
   const root = botRoot(ctx, agentId)
   const home = homeOf(ctx, agentId)
   fs.mkdirSync(path.join(ctx.cfg.dataRoot, 'bots'), { recursive: true, mode: 0o700 })
-  for (const d of [root, home, logsOf(ctx, agentId), ...SUBDIRS.map((s) => path.join(home, s))]) fs.mkdirSync(d, { recursive: true, mode: 0o700 })
+  notInPlace(home)
+  for (const d of [root, home, ...SUBDIRS.map((s) => path.join(home, s))]) fs.mkdirSync(d, { recursive: true, mode: 0o700 })
+  ensureLogs(logsOf(ctx, agentId))
   const gc = path.join(home, '.gitconfig')
-  if (!fs.existsSync(gc)) {
+  if (!fs.lstatSync(gc, { throwIfNoEntry: false })) {
     // A commit identity that is plainly the Bot's: the watches plugin ignores commits made under it, so a Bot never wakes itself.
-    fs.writeFileSync(gc, `[user]\n\tname = ${botName.replace(/[^\w .-]/g, '') || 'Bot'}\n\temail = ${botEmail(agentId)}\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n[credential]\n\thelper =\n`, { mode: 0o600 })
+    fs.writeFileSync(gc, `[user]\n\tname = ${botName.replace(/[^\w .-]/g, '') || 'Bot'}\n\temail = ${botEmail(agentId)}\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n[credential]\n\thelper =\n`, { mode: 0o600, flag: 'wx' })
   }
   return home
 }
@@ -88,15 +99,16 @@ export function diskUsage(dir: string, fresh = false, now = Date.now()): { bytes
 }
 export const forgetUsage = (dir: string): void => void cache.delete(dir)
 
-/** Delete everything in the Bot's home (never the folder's parent, never through a link) and recreate the skeleton. */
+/** Delete everything in the Bot's home (never the folder's parent, never through a link) and recreate the skeleton. End its processes first (endAll). */
 export function wipeHome(ctx: Ctx, agentId: string, botName?: string): void {
   const root = botRoot(ctx, agentId)
   const botsDir = path.join(ctx.cfg.dataRoot, 'bots')
   const target = homeOf(ctx, agentId)
   if (fs.existsSync(target)) {
     if (fs.lstatSync(target).isSymbolicLink() || path.dirname(real(root)) !== real(botsDir)) throw new HttpError(409, 'The home folder is not where it should be; not deleting it.')
-    fs.rmSync(target, { recursive: true, force: true })
+    removeTree(path.join(real(root), 'home'))
   }
+  removeTree(incomingOf(ctx, agentId))
   forgetUsage(target)
   ensureHome(ctx, agentId, botName)
 }

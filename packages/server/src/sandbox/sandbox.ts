@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { filesDir } from '../plugins/files/paths.js'
+import { inFolder, inHeld } from '../regularfile.js'
 import { runtimeDir, type SandboxLock } from './runtime.js'
 
 export interface SandboxOpts {
@@ -133,17 +134,17 @@ function which(name: string): string | null {
   return null
 }
 
-/** Delete anything in `dir` that could act as an escape for a later reader. Returns the removed paths. */
+/** Delete anything in `dir` that could act as an escape for a later reader. Returns the removed paths. Each folder is held while it is cleaned: one that was exchanged with a link is refused, not followed. */
 export function sanitizeOut(dir: string): string[] {
   const gone: string[] = []
-  const walk = (d: string) => {
-    for (const n of fs.readdirSync(d)) {
-      const p = path.join(d, n), st = fs.lstatSync(p)
-      if (st.isDirectory()) walk(p)
-      else if (!st.isFile() || st.nlink > 1) { fs.rmSync(p, { force: true }); gone.push(path.relative(dir, p)) }
+  const walk = (at: string, rel: string) => {
+    for (const n of fs.readdirSync(at)) {
+      const p = path.join(at, n), r = path.join(rel, n), st = fs.lstatSync(p)
+      if (st.isDirectory()) inHeld(p, (d) => walk(d, r))
+      else if (!st.isFile() || st.nlink > 1) { fs.rmSync(p, { force: true }); gone.push(r) }
     }
   }
-  walk(dir)
+  inFolder(dir, (at) => walk(at, ''))
   return gone
 }
 /** Every regular file under `dir` as `rel -> mtime:size`, skipping dot names (a job's hidden script and inputs). Used to tell what a run wrote. */

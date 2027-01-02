@@ -70,7 +70,7 @@ export function queueAction(ctx: Ctx, a: { agentId: string; kind: QueuedAction['
 export const publishAction = (ctx: Ctx, a: QueuedAction): void => void ctx.inbox.publish(actionItem(ctx, a))
 /** Where an approved command runs, as plain fact for the card. Approved commands skip the sandbox on this computer (they use the owner's git and gh sign-in); on a linked computer they run in its sandbox only when it has one. */
 const placeNote = (ctx: Ctx, agentId: string): string => {
-  if (!hostedElsewhere(ctx, agentId)) return 'It runs on this computer outside the sandbox, with your own git and gh sign-in.'
+  if (!hostedElsewhere(ctx, agentId)) return 'It runs on this computer outside the sandbox, with your own git and gh sign-in. Git runs no hooks or helper programs from the Bot\'s repositories. It can push to a web or ssh address, or to a folder on this computer that you allowed as a clone source. Other programs and scripts the command starts are not limited.'
   const iso = remoteInfoOf(agentId)?.isolation
   return iso === 'sandbox' ? 'It runs on the linked computer inside its sandbox.' : 'It runs on the linked computer with no sandbox, as the user that runs Tabs there.'
 }
@@ -97,8 +97,8 @@ export async function decideAction(ctx: Ctx, id: string, decision: 'approve' | '
   logActivity(ctx, a.agentId, 'approved', `You approved: ${a.title}`, true)
   ctx.inbox.retract(`botaction:${a.id}`)
   try {
-    ensureHome(ctx, a.agentId, ctx.agents.get(a.agentId)?.name)
-    const cwd = fs.existsSync(a.cwd) ? a.cwd : homeOf(ctx, a.agentId)
+    const home = ensureHome(ctx, a.agentId, ctx.agents.get(a.agentId)?.name)
+    const cwd = fs.existsSync(a.cwd) ? resolveIn(home, a.cwd) : home // the folder may have changed since it was asked for
     const r = await run(ctx, { agentId: a.agentId, command: a.command, cwd, timeoutMs: 300_000, ownerEnv: true })
     const ok = r.exitCode === 0
     const done = actionsOf(ctx).put({ ...actionsOf(ctx).get(id)!, status: ok ? 'done' : 'failed', result: r.output.slice(-600) })
@@ -152,10 +152,10 @@ export async function cloneForBot(ctx: Ctx, i: { agentId: string; source: string
   if (!remote) {
     const abs = path.resolve(src)
     const owners = (s.cloneSources ?? []).map((p) => path.resolve(p))
-    let inHome = false
-    try { resolveIn(home, abs); inHome = true } catch { /* not in the home */ }
-    if (!inHome && !owners.includes(abs)) throw new Error('That path is not on your computer. Ask the owner to add it as a repository source.')
-    source = abs
+    let own: string | undefined
+    try { own = resolveIn(home, abs) } catch { /* not in the home */ }
+    if (!own && !owners.includes(abs)) throw new Error('That path is not on your computer. Ask the owner to add it as a repository source.')
+    source = own ?? abs
   } else if (s.autonomy === 'workspace' && i.tainted) {
     const q = queueAction(ctx, { agentId: i.agentId, kind: 'shell', command: `git clone ${shq(src)}`, cwd: home, risk: 'network', why: 'Cloning a new remote after reading untrusted content could carry data out', title: `Clone ${src.slice(0, 80)}`, tainted: true })
     return `Not cloned yet: queued for the owner (request ${q.id.slice(0, 8)}).`
@@ -170,7 +170,8 @@ export async function cloneForBot(ctx: Ctx, i: { agentId: string; source: string
   return `Cloned into repos/${name}. Work on a branch named bot/<topic>; use ws_run with cwd "repos/${name}".`
 }
 
+/** The push names the branch it updates, so that nothing in the clone (a setting, a branch that stands for another one) makes it a different one. */
 export function prCommand(branch: string, base: string, title: string, body: string): string {
-  return `git push -u origin ${shq(branch)} && gh pr create --head ${shq(branch)} --base ${shq(base)} --title ${shq(title)} --body ${shq(body)}`
+  return `git push -u origin ${shq(`refs/heads/${branch}:refs/heads/${branch}`)} && gh pr create --head ${shq(branch)} --base ${shq(base)} --title ${shq(title)} --body ${shq(body)}`
 }
 export const protectedCheck = (b: string, s: BotComputer): boolean => isProtectedBranch(b, s.extraProtected)

@@ -14,6 +14,7 @@ import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { CODE_ENGINE_LABELS, engineLabel, scrubSecrets, stepPhrase, type CodeAttachmentRef, type CodeCcOptions, type CodeWithdrawn, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeResult, type CodeShip, type Initiator, type CodeMode } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
+import { readPlain } from '../../regularfile.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { resolveClaudeCli } from './cli.js'
 import { adoptRemote, remoteSpawner } from './remotespawn.js'
@@ -1393,7 +1394,7 @@ export const REPO_RULES_WARNING = 'This repo ships its own Claude Code allow rul
 export function repoShipsRules(dir: string): boolean {
   return ['settings.json', 'settings.local.json'].some((f) => {
     try {
-      const j = JSON.parse(fs.readFileSync(path.join(dir, '.claude', f), 'utf8')) as { permissions?: { allow?: unknown[] }; hooks?: unknown }
+      const j = JSON.parse(readPlain(path.join(dir, '.claude', f), 4_000_000)) as { permissions?: { allow?: unknown[] }; hooks?: unknown }
       return !!j.permissions?.allow?.length || !!j.hooks
     } catch { return false }
   })

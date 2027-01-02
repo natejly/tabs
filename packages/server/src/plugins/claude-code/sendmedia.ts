@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { CODE_PAGE_BYTES, type CodeMediaKind, type CodeMediaRef } from '@tabs/protocol'
 import type { Ctx } from '../../ctx.js'
+import { openRegular } from '../../regularfile.js'
 import { freeBytes } from '../../uploads/blobs.js'
 import { cleanName } from '../../uploads/detect.js'
 import { readAt, saveOpen } from '../../uploads/filestream.js'
@@ -148,17 +149,13 @@ const usage = (ctx: Ctx, sid: string): { n: number; bytes: number } => {
 }
 
 const tooLarge = (size: number, most: number, why = 'the most allowed'): Refused => new Refused(`Too large (${(size / MB).toFixed(1)} MB; ${why} is ${Math.round(most / MB)} MB)`)
-/** The (already resolved) file, opened: never a link put there since. Close `fd`. */
+/** The (already resolved) file, opened: never a link put there since, at its name or in a folder above it. Close `fd`. */
 function openShare(rp: string): { fd: number; size: number } {
-  const fd = fs.openSync(rp, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0))
-  try {
-    const st = fs.fstatSync(fd), at = fs.lstatSync(rp)
-    if (!st.isFile() || at.isSymbolicLink() || at.ino !== st.ino || at.dev !== st.dev) throw new Refused('The file changed while it was read')
-    return { fd, size: st.size }
-  } catch (e) { fs.closeSync(fd); throw e }
+  const fd = openRegular(rp, fs.constants.O_RDONLY, { hardLinks: true })
+  try { return { fd, size: fs.fstatSync(fd).size } } catch (e) { fs.closeSync(fd); throw e }
 }
 /** Read it once, whole; never more than `most` is read. */
-function readCapped(rp: string, most: number): Buffer {
+export function readCapped(rp: string, most: number): Buffer {
   const { fd, size } = openShare(rp)
   try {
     if (size > most) throw tooLarge(size, most)

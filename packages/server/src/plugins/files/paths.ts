@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { inFolder, inFolderAsync, openRegular, removeHeld } from '../../regularfile.js'
 import { assertRoomFor, diskError, roomWatch } from '../../uploads/blobs.js'
 
 /**
@@ -99,7 +100,7 @@ export function resolveIn(root: string, rel: string, make = false): { abs: strin
       if (st.isSymbolicLink()) throw new Error(`"${segs.slice(0, i + 1).join('/')}" is a symbolic link; links are not followed`)
       if (!last && !st.isDirectory()) throw new Error(`"${segs.slice(0, i + 1).join('/')}" is a file, not a folder`)
     } else if (!last && make) {
-      fs.mkdirSync(next, { mode: 0o755 })
+      held(next, root, (p) => fs.mkdirSync(p, { mode: 0o755 }))
     }
     real.push(name)
     cur = next
@@ -119,21 +120,46 @@ export function assertUnder(root: string, dir: string): void {
   if (d !== r && !d.startsWith(r + path.sep)) throw new Error('Refusing to touch anything outside the files folder')
 }
 
+/** The files folder `abs` is in, by its spelling (see filesDir). */
+const filesRootOf = (abs: string): string | undefined => {
+  const s = abs.split(path.sep), i = s.findIndex((x, n) => (x === BOT_DIR || x === SHARED_DIR) && ID.test(s[n + 1] ?? '') && s[n + 2] === 'files')
+  return i > 0 && s.length > i + 3 ? s.slice(0, i + 3).join(path.sep) : undefined
+}
+/** `abs` with the files folder it is in spelled as its real path. What is above that folder is ours; below it the box can change any name at any time, so no name there is resolved. */
+function placed(abs: string, root = filesRootOf(abs)): string {
+  if (!root || !inside(root, abs)) throw new Error('Refusing to touch anything outside the files folder')
+  return path.join(fs.realpathSync.native(root), path.relative(root, abs))
+}
+
+/** Runs `f` with a name for `abs` (in the files folder `root`) that keeps meaning this name in this very folder, also when a folder above it is replaced meanwhile. */
+export function held<T>(abs: string, root: string, f: (p: string) => T): T {
+  const at = placed(abs, root)
+  return inFolder(path.dirname(at), (dir) => f(path.join(dir, path.basename(at))))
+}
+/** The same until the promise of `f` is settled: for a copy too big to hold up the server. */
+export async function heldAsync<T>(abs: string, root: string, f: (p: string) => Promise<T>): Promise<T> {
+  const at = placed(abs, root)
+  return inFolderAsync(path.dirname(at), (dir) => f(path.join(dir, path.basename(at))))
+}
+/** Removes `abs` with everything in it, by the folders that are there now. A missing one is nothing to remove. */
+export const rmHeld = (root: string, abs: string): void => { try { held(abs, root, (p) => removeHeld(p)) } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e } }
+/** Makes the folder `abs` and those above it, each in the folder that was checked. Anything but a folder on the way is refused. */
+export function mkHeld(root: string, abs: string): void {
+  fs.mkdirSync(root, { recursive: true, mode: 0o755 })
+  let at = root
+  for (const s of path.relative(root, abs).split(path.sep)) held((at = path.join(at, s)), root, (p) => { if (!fs.lstatSync(p, { throwIfNoEntry: false })?.isDirectory()) fs.mkdirSync(p, { mode: 0o755 }) })
+}
+
 /**
- * Open a regular file the Bot's box could have swapped: never follows a link at the end (O_NOFOLLOW), never blocks on a fifo
- * (O_NONBLOCK), and refuses anything that is not a regular file. The caller closes `fd`. Undefined when it is refused or missing.
+ * Open a regular file the Bot's box could have swapped: never follows a link at the end or in a folder above it, never blocks on a fifo,
+ * and refuses anything that is not a regular file. The caller closes `fd`. Undefined when it is refused or missing, and for a path that is in no files folder.
+ * `root`: the folder no link may be below, when it is not the files folder `abs` spells. A file of the server's own needs it.
  */
 export function openFileSafe(abs: string, root?: string): { fd: number; size: number } | undefined {
   let fd: number | undefined
   try {
-    fd = fs.openSync(abs, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0))
-    const st = fs.fstatSync(fd)
-    let ok = st.isFile()
-    if (ok && root) { // a parent swapped for a link between the listing and this open: the opened inode must be the one at the real path, inside the root
-      const real = fs.realpathSync.native(abs), r = fs.realpathSync.native(root), at = fs.lstatSync(real)
-      ok = real.startsWith(r + path.sep) && at.ino === st.ino && at.dev === st.dev
-    }
-    if (ok) return { fd, size: st.size }
+    fd = openRegular(placed(abs, root), fs.constants.O_RDONLY, { hardLinks: true })
+    return { fd, size: fs.fstatSync(fd).size }
   } catch { /* refused below */ }
   if (fd !== undefined) fs.closeSync(fd)
   return undefined
@@ -149,7 +175,7 @@ export function readFileSafe(abs: string, max = Infinity, root?: string): Buffer
 const CHUNK = 1_048_576
 /** Whether such a file holds the same bytes as `ours` (a file of the server's own), at any size, a chunk at a time. */
 export function sameBytes(abs: string, ours: string, root?: string): boolean {
-  const a = openFileSafe(abs, root), b = a && openFileSafe(ours)
+  const a = openFileSafe(abs, root), b = a && openFileSafe(ours, path.dirname(ours))
   try {
     if (!a || !b || a.size !== b.size) return false
     const x = Buffer.allocUnsafe(Math.min(CHUNK, a.size)), y = Buffer.allocUnsafe(x.length)
@@ -163,15 +189,23 @@ export function sameBytes(abs: string, ours: string, root?: string): boolean {
     return true
   } catch { return false } finally { if (a) fs.closeSync(a.fd); if (b) fs.closeSync(b.fd) }
 }
-/** Copy such a file of any size to `dest`, which must not exist yet, a chunk at a time and with the free space checked. Throws when it cannot be read or does not fit; nothing half-written stays. */
-export function copyFileSafe(abs: string, dest: string, root?: string): void {
-  const f = openFileSafe(abs, root), dir = path.dirname(dest)
+/**
+ * Copy such a file of any size to `dest`, in the files folder `root`, which must not exist yet, a chunk at a time and with the free space checked.
+ * Throws when it cannot be read or does not fit; nothing half-written stays. `from`: the folder no link may be below on the way to `abs`, when it is not `root`.
+ */
+export function copyFileSafe(abs: string, dest: string, root: string, from = root): void {
+  const f = openFileSafe(abs, from)
   if (!f) throw new Error('That file could not be read')
-  let out: number | undefined
   try {
-    assertRoomFor(dir, f.size)
-    out = fs.openSync(dest, 'wx')
-    const b = Buffer.allocUnsafe(CHUNK), room = roomWatch(dir) // it may still grow while it is read
-    for (let n; (n = fs.readSync(f.fd, b, 0, CHUNK, null)) > 0;) { room(n); fs.writeFileSync(out, b.subarray(0, n)) } // on a descriptor this appends, and never writes short
-  } catch (e) { if (out !== undefined) fs.rmSync(dest, { force: true }); throw diskError(e, dir) } finally { fs.closeSync(f.fd); if (out !== undefined) fs.closeSync(out) }
+    held(dest, root, (to) => {
+      const dir = path.dirname(to)
+      let out: number | undefined
+      try {
+        assertRoomFor(dir, f.size)
+        out = fs.openSync(to, 'wx')
+        const b = Buffer.allocUnsafe(CHUNK), room = roomWatch(dir) // it may still grow while it is read
+        for (let n; (n = fs.readSync(f.fd, b, 0, CHUNK, null)) > 0;) { room(n); fs.writeFileSync(out, b.subarray(0, n)) } // on a descriptor this appends, and never writes short
+      } catch (e) { if (out !== undefined) fs.rmSync(to, { force: true }); throw diskError(e, dir) } finally { if (out !== undefined) fs.closeSync(out) }
+    })
+  } finally { fs.closeSync(f.fd) }
 }

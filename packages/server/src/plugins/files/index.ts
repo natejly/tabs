@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { HttpError } from '../../util.js'
+import { log } from '../../log.js'
+import { errMsg, HttpError } from '../../util.js'
 import { dataTitle } from '../versioned.js'
 import type { PluginManifest } from '../types.js'
 import { crewsOf } from '../crew/store.js'
@@ -71,7 +72,7 @@ const plugin: PluginManifest = {
   attachments: content,
   boxMounts: (ctx, id) => [{ host: diskFiles(ctx).ensure({ id, shared: false }), dest: BOX_FILES }],
   onAgentDelete: (ctx, id) => {
-    diskFiles(ctx).purgeOwner({ id, shared: false })
+    try { diskFiles(ctx).purgeOwner({ id, shared: false }) } catch (e) { log.warn('files', `[files] ${id}: folder not removed yet: ${errMsg(e)}`) } // a process of the Bot still writes there: the Bot computer ends it, then removes the folder
     attachments(ctx).delByAgent(id)
     stopTranscripts(ctx, new Set(attachments(ctx).list().map((a) => a.blobId)))
     sweep(ctx)

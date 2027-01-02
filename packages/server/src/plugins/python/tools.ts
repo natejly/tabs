@@ -4,11 +4,11 @@ import { ensureRuntime } from '../../sandbox/runtime.js'
 import { changedSince, failure, prepareOutDir, runSandboxed, snapshotDir, tail } from '../../sandbox/sandbox.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { freeBytes } from '../../uploads/blobs.js'
-import { copyWholeAsync } from '../../uploads/filestream.js'
+import { saveOpen } from '../../uploads/filestream.js'
 import { attachments, materialize } from '../files/attach.js'
 import { atomicWrite, diskFiles } from '../files/disk.js'
 import { adoptDelivered, deliveredFile, postDelivered } from '../files/deliver.js'
-import { cleanSegment, filesDir, resolveIn } from '../files/paths.js'
+import { cleanSegment, filesDir, heldAsync, openFileSafe, resolveIn, rmHeld } from '../files/paths.js'
 import { taint } from '../files/tools.js'
 import { CARD_FILES } from '../files/widgets.js'
 import { noteJob, taintJob, taintReadable } from '../files/readable.js'
@@ -23,7 +23,7 @@ const JOB = /^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/
 export function dropIfEmptyJob(outDir: string, keepInputs = false): void {
   try {
     if (!fs.readdirSync(outDir).every((n) => n === SCRIPT || (n === IN && !(keepInputs && fs.readdirSync(path.join(outDir, IN)).length)))) return
-    fs.rmSync(outDir, { recursive: true, force: true })
+    rmHeld(path.dirname(path.dirname(outDir)), outDir) // <files>/runs/<job>
     fs.rmdirSync(path.dirname(outDir)) // throws (ignored) unless empty
   } catch { /* gone, or runs/ still has jobs */ }
 }
@@ -49,7 +49,7 @@ const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).t
  * write there, and a link would let it reach the original. Paths go through resolveIn (links, `..`, dot folders refused). A name already
  * taken gets a numeric suffix. Returns what landed where, and the bytes (so inputs never count against the output cap).
  */
-async function stageInputs(c: ToolCtx, files: string, outDir: string, items: unknown[], cap: number): Promise<{ lines: string[]; bytes: number }> {
+export async function stageInputs(c: ToolCtx, files: string, outDir: string, items: unknown[], cap: number): Promise<{ lines: string[]; bytes: number }> {
   const ref = { id: c.t.agent.id, shared: false }, inDir = path.join(outDir, IN), lines: string[] = []
   let bytes = 0
   if (!items.length) return { lines, bytes }
@@ -75,10 +75,12 @@ async function stageInputs(c: ToolCtx, files: string, outDir: string, items: unk
     const ext = path.extname(name), stem = name.slice(0, name.length - ext.length)
     let dst = name
     for (let n = 2; fs.lstatSync(path.join(inDir, dst), { throwIfNoEntry: false }); n++) dst = `${stem} (${n})${ext}`
-    const size = fs.statSync(src).size
-    if (bytes + size > cap) throw new Error(`${item} is too large to pass in: inputs take at most ${kb(cap)} together (it follows the free disk). Files in your folder can be read in place through the FILES env var`)
-    await copyWholeAsync(src, path.join(inDir, dst), 0o644)
-    bytes += size
+    const f = openFileSafe(src)
+    if (!f) throw new Error(`${item} changed while it was read`)
+    try {
+      if (bytes + f.size > cap) throw new Error(`${item} is too large to pass in: inputs take at most ${kb(cap)} together (it follows the free disk). Files in your folder can be read in place through the FILES env var`)
+      bytes += await heldAsync(path.join(inDir, dst), files, (p) => saveOpen(f, p, { mode: 0o644, replace: false }))
+    } finally { fs.closeSync(f.fd) }
     lines.push(`${IN}/${dst} (from ${from})`)
   }
   return { lines, bytes }
@@ -117,7 +119,7 @@ const run: ToolDef = {
     atomicWrite(path.join(outDir, SCRIPT), script, files)
     const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: job, runtime: lock, cmd: path.join(rt, 'venv', 'bin', 'python'), args: [SCRIPT], maxOutputBytes: cap + staged.bytes, signal: c.signal, ...RUN_LIMITS })
     const changed = changedSince(before, snapshotDir(outDir))
-    const rm = (rel: string) => fs.rmSync(path.join(outDir, rel), { force: true })
+    const rm = (rel: string) => { try { rmHeld(files, path.join(outDir, rel)) } catch { /* the job folder was replaced: what is there now is not this run's */ } }
     if (r.killedFor === 'abort') { changed.forEach(rm); dropIfEmptyJob(outDir, true); throw new Error('The run was stopped') } // Stop: nothing is adopted and no card is posted
     if (r.killedFor === 'size') { changed.forEach(rm); throw new Error(`${failure('The script', r).message}\nIts files passed ${kb(cap)} (the limit follows the free disk), so what it wrote was removed.`) } // a bomb's output is not kept
     // Whatever the run wrote is either added to the files now (with this turn's taint) or removed: nothing is left for the files scanner to adopt later as a clean file.

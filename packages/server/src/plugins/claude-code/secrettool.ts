@@ -2,11 +2,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
+import { openRegular } from '../../regularfile.js'
 import { uid } from '../../util.js'
 import { errResult, type McpResult, type McpTool } from '../claude-plan/mcphost.js'
 import { byName, KINDS, load } from '../vault/store.js'
 import { requestSecret } from '../vault/tools.js'
+import { own } from './handout.js'
 import { targetFor } from './perms.js'
+import { real } from './realpath.js'
 import { liveRec } from './runner.js'
 import { SECRETS_DIR, tempOf } from './sendmedia.js'
 
@@ -33,6 +36,15 @@ export const secretTool = (): McpTool => ({
   },
 })
 
+/** Writes the value to a new owner-only file in the session's temp folder and returns its path. A file already there is replaced, never written through. */
+export function writeSecretFile(sid: string, name: string, text: string): string {
+  const dir = own(path.join(own(tempOf(sid)), SECRETS_DIR)), file = path.join(dir, name)
+  fs.rmSync(file, { force: true })
+  const fd = openRegular(path.join(real(os.tmpdir()), path.relative(os.tmpdir(), file)), fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL)
+  try { fs.writeFileSync(fd, text) } finally { fs.closeSync(fd) }
+  return file
+}
+
 /** The call as the host receives it. The owner's card decides; nothing runs without them typing the value. */
 export async function callSecret(ctx: Ctx, sid: string, args: Record<string, unknown>, signal: AbortSignal): Promise<McpResult> {
   const rec = liveRec(ctx, sid)
@@ -45,11 +57,8 @@ export async function callSecret(ctx: Ctx, sid: string, args: Record<string, unk
     const s = typeof args.name === 'string' ? byName(ctx, args.name) : undefined
     if (!s || !out.startsWith('Saved')) return { content: [{ type: 'text', text: out }] }
     const fields = await load(ctx, s)
-    const dir = path.join(tempOf(sid), SECRETS_DIR)
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    const file = path.join(dir, s.name)
     const entries = Object.entries(fields)
-    fs.writeFileSync(file, entries.length === 1 && entries[0]![0] === 'value' ? entries[0]![1] : entries.map(([k, v]) => `${k}=${v}`).join('\n') + '\n', { mode: 0o600 })
+    const file = writeSecretFile(sid, s.name, entries.length === 1 && entries[0]![0] === 'value' ? entries[0]![1] : entries.map(([k, v]) => `${k}=${v}`).join('\n') + '\n')
     setTimeout(() => fs.rmSync(file, { force: true }), SECRET_KEEP_MS).unref()
     void ctx.audit.log('claude_code_request_secret', rec.agentId, { sessionId: rec.id, name: s.name, kind: s.kind })
     return { content: [{ type: 'text', text: `Saved. The value is in ${file} (owner-only, deleted after 24 hours); read it from a shell command, never print it. It is also saved in the vault as ${s.name}.` }] }
